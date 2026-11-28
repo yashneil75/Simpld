@@ -1,460 +1,344 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#fafafa" />
   <meta name="description" content="Simpld is a free, open-source desktop AI chat app that runs entirely on your GPU. No cloud, no account — the model lives on your disk." />
-  <meta name="theme-color" content="#F7F9FC" />
-  <meta property="og:title" content="Simpld — your assistant, your GPU" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Simpld — Your assistant. Your GPU." />
   <meta property="og:description" content="A free, open-source desktop chat app that runs entirely on your machine. No cloud, no account — the model lives on your disk." />
-  <title>Simpld — your assistant, your GPU</title>
-  <link rel="icon" type="image/png" href="assets/logo-light.png" />
+  <title>Simpld — Your assistant. Your GPU.</title>
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet" />
-  <style>
-    /* ASCII pasture: the hero is the sky photo rendered as colored text.
-       One saturated field per region — the sky, then the closing band.
-       Paper carries everything else. No radius anywhere. */
-    :root {
-      --paper: #F7F9FC;
-      --cloud: #F6F9FC;
-      --sky: #2E5FC8;
-      --sky-deep: #24499B;
-      --gold: #C99B4E;
-      --green: #4E7A3F;
-      --ink: #132A4A;
-      --ink-soft: #46608A;
-      --display: "Hanken Grotesk", "Segoe UI", sans-serif;
-      --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
-    }
-
-    * { box-sizing: border-box; }
-
-    html { background: var(--paper); }
-
-    body {
-      margin: 0;
-      background: var(--paper);
-      color: var(--ink);
-      font: 17px/1.6 var(--display);
-      -webkit-font-smoothing: antialiased;
-    }
-
-    ::selection { background: var(--sky); color: var(--cloud); }
-
-    a { color: inherit; }
-
-    :focus-visible {
-      outline: 3px solid var(--sky);
-      outline-offset: 3px;
-    }
-
-    /* ---------- nav ---------- */
-    .nav {
-      position: absolute;
-      inset: 0 0 auto 0;
-      z-index: 2;
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      padding: 22px clamp(20px, 4vw, 48px);
-      color: var(--cloud);
-    }
-
-    .wordmark {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 800;
-      font-size: 1.25rem;
-      letter-spacing: -0.02em;
-      text-decoration: none;
-    }
-
-    .wordmark .mark {
-      width: 1.3rem;
-      height: 1.3rem;
-      flex: none;
-      transform: translateY(1px);
-    }
-
-    .nav-links {
-      display: flex;
-      gap: clamp(16px, 3vw, 32px);
-      font-weight: 500;
-      font-size: 0.95rem;
-    }
-
-    .nav-links a {
-      text-decoration: none;
-      border-bottom: 2px solid transparent;
-      padding-bottom: 2px;
-      transition: border-color .12s ease;
-    }
-
-    .nav-links a:hover,
-    .nav-links a:focus-visible { border-bottom-color: var(--cloud); }
-
-    /* ---------- hero ---------- */
-    .hero {
-      position: relative;
-      min-height: 100vh;
-      /* canvas-off fallback: a darker memory of the same field, so the
-         white copy keeps AA contrast even with no canvas under it */
-      background: linear-gradient(
-        to bottom,
-        #2B58B8 0%, #24499B 46%, #3A67BE 55%,
-        #46502C 62%, #3F5D33 100%
-      );
-    }
-
-    .hero canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-
-    /* a sky-tinted veil keeps the headline readable over passing clouds */
-    .hero::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 1;
-      pointer-events: none;
-      background:
-        radial-gradient(64rem 42rem at 12% 88%, rgba(19, 42, 74, .35), transparent 70%),
-        radial-gradient(70rem 46rem at 16% 20%, rgba(21, 52, 115, .45), transparent 72%),
-        linear-gradient(to bottom, rgba(15, 30, 60, .28), transparent 34%);
-    }
-
-    .hero-content {
-      position: relative;
-      z-index: 2;
-      max-width: 56rem;
-      padding: clamp(6.5rem, 16vh, 10rem) clamp(22px, 5vw, 56px) clamp(3rem, 8vh, 5rem);
-      color: var(--cloud);
-    }
-
-    .hero h1 {
-      margin: 0;
-      font-size: clamp(2.4rem, 7.5vw, 4.6rem);
-      font-weight: 800;
-      line-height: 1.02;
-      letter-spacing: -0.03em;
-      max-width: 13ch;
-    }
-
-    .hero .sub {
-      margin: 1.4rem 0 0;
-      max-width: 32rem;
-      font-size: clamp(1.05rem, 1.6vw, 1.25rem);
-      line-height: 1.55;
-      color: var(--cloud);
-    }
-
-    .cta-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 1rem;
-      margin-top: 2.4rem;
-    }
-
-    .cta {
-      display: inline-block;
-      padding: 15px 34px;
-      background: var(--cloud);
-      color: var(--ink);
-      font-weight: 700;
-      font-size: 1.05rem;
-      text-decoration: none;
-      transition: background .12s ease, transform .12s ease;
-    }
-
-    .cta:hover,
-    .cta:focus-visible {
-      background: #fff;
-      transform: translateY(-1px);
-    }
-
-    .cta-quiet {
-      font-weight: 700;
-      font-size: 1.05rem;
-      text-decoration: underline;
-      text-underline-offset: 4px;
-      text-decoration-color: rgba(246, 249, 252, .55);
-      transition: text-decoration-color .12s ease;
-    }
-
-    .cta-quiet:hover,
-    .cta-quiet:focus-visible { text-decoration-color: currentColor; }
-
-    .hero .detail {
-      margin: 2.2rem 0 0;
-      font-size: 0.9rem;
-      color: rgba(246, 249, 252, .85);
-    }
-
-    .hero .detail code {
-      font: 0.85em var(--mono);
-      color: var(--cloud);
-    }
-
-    /* ---------- promise: the spec sheet ---------- */
-    .promise {
-      max-width: 64rem;
-      margin: 0 auto;
-      padding: clamp(4.5rem, 10vh, 7rem) clamp(20px, 4vw, 48px) clamp(3rem, 6vh, 4rem);
-    }
-
-    .promise h2 {
-      margin: 0 0 1.4rem;
-      font-size: clamp(1.7rem, 3.4vw, 2.4rem);
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      max-width: 24ch;
-    }
-
-    .promise .lead {
-      margin: 0 0 3rem;
-      max-width: 42rem;
-      color: var(--ink-soft);
-      font-size: 1.1rem;
-    }
-
-    .specs { border-top: 2px solid var(--ink); }
-
-    .spec {
-      display: grid;
-      grid-template-columns: minmax(7.5rem, 1fr) 2.2fr;
-      gap: 6px 32px;
-      padding: 1.35rem 0;
-      border-bottom: 1px solid #D5DEEC;
-    }
-
-    .spec dt {
-      font-weight: 800;
-      font-size: 1.05rem;
-      letter-spacing: -0.01em;
-    }
-
-    .spec dd {
-      margin: 0;
-      color: var(--ink-soft);
-      font-size: 0.97rem;
-      line-height: 1.6;
-      max-width: 48rem;
-    }
-
-    .spec dd strong {
-      color: var(--ink);
-      font-weight: 700;
-    }
-
-    .promise .fp {
-      margin: 2.4rem 0 0;
-      font-size: 0.9rem;
-      color: var(--ink-soft);
-      max-width: 46rem;
-    }
-
-    .promise .fp strong { color: var(--ink); }
-
-    /* ---------- get: the closing field over ASCII sky ---------- */
-    .get {
-      position: relative;
-      overflow: hidden;
-      color: var(--cloud);
-      /* canvas-off fallback keeps the band on the horizon blue */
-      background: var(--sky);
-      padding: clamp(4rem, 9vh, 6rem) clamp(20px, 4vw, 48px);
-    }
-
-    .get canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-
-    /* an ink veil keeps copy readable over passing clouds */
-    .get::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 1;
-      pointer-events: none;
-      background:
-        radial-gradient(58rem 34rem at 14% 42%, rgba(19, 42, 74, .55), transparent 72%),
-        linear-gradient(to right, rgba(15, 30, 60, .38), rgba(15, 30, 60, .12));
-    }
-
-    .get-inner {
-      position: relative;
-      z-index: 2;
-      max-width: 64rem;
-    }
-
-    .get h2 {
-      margin: 0 0 0.8rem;
-      font-size: clamp(2rem, 4.5vw, 3.2rem);
-      font-weight: 800;
-      letter-spacing: -0.02em;
-    }
-
-    .get p {
-      margin: 0 0 2.2rem;
-      max-width: 36rem;
-      font-size: 1.08rem;
-      color: rgba(246, 249, 252, .88);
-    }
-
-    .get .cta-row { margin-top: 0; }
-
-    .get .cta { box-shadow: 0 3px 14px rgba(10, 22, 48, .25); }
-
-    .get .cta-quiet { color: var(--cloud); }
-
-    .get .all-releases {
-      display: inline-block;
-      margin-top: 2.2rem;
-      font-size: 0.92rem;
-      color: rgba(246, 249, 252, .88);
-      text-decoration: underline;
-      text-underline-offset: 4px;
-      text-decoration-color: rgba(246, 249, 252, .5);
-    }
-
-    .get .all-releases:hover,
-    .get .all-releases:focus-visible { color: #fff; }
-
-    /* ---------- footer ---------- */
-    footer {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px 36px;
-      justify-content: space-between;
-      align-items: baseline;
-      max-width: 64rem;
-      margin: 0 auto;
-      padding: 2.2rem clamp(20px, 4vw, 48px) 2.6rem;
-      font-size: 0.92rem;
-      color: var(--ink-soft);
-    }
-
-    footer .sign {
-      margin: 0;
-      font-weight: 700;
-      color: var(--ink);
-    }
-
-    footer nav {
-      display: flex;
-      gap: 22px;
-    }
-
-    footer a {
-      text-decoration: underline;
-      text-underline-offset: 3px;
-      text-decoration-color: rgba(70, 96, 138, .45);
-    }
-
-    footer a:hover,
-    footer a:focus-visible { color: var(--ink); }
-
-    /* ---------- narrow ---------- */
-    @media (max-width: 620px) {
-      .spec { grid-template-columns: 1fr; }
-      .cta-row { gap: 0.9rem; }
-      .nav { padding-top: 16px; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .cta, .cta-quiet, .nav-links a { transition: none; }
-      .cta:hover { transform: none; }
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/site.css" />
 </head>
-<body>
-  <header class="nav">
-    <a class="wordmark" href="./index.html"><img class="mark" src="assets/logo-light.png" alt="" width="21" height="21" /> Simpld</a>
-    <nav class="nav-links" aria-label="Site">
-      <a href="https://github.com/yashneil75/Simpld">GitHub</a>
-      <a href="./downloads.html">Downloads</a>
-    </nav>
+<body data-page="home">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <a class="launch-strip" href="./downloads.html">
+    <span class="launch-dot" aria-hidden="true"></span> Free &amp; open source <span class="launch-sep" aria-hidden="true">·</span> <span class="launch-cta">Download for Windows, macOS &amp; Linux →</span>
+  </a>
+
+  <!-- ===================== NAV ===================== -->
+  <header class="nav" id="top">
+    <div class="nav-inner">
+      <a class="brand" href="./index.html" aria-label="Simpld home">
+        <img src="assets/mark.svg" alt="" width="22" height="22" />
+        <span class="brand-word">Simpld</span>
+      </a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="#modes">Product</a>
+        <a href="#hardware">Hardware</a>
+        <a href="#models">Models</a>
+        <a href="#price">Price</a>
+        <a href="./downloads.html">Downloads</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld">GitHub</a>
+        <a class="btn btn-sm btn-primary" href="./downloads.html">Download <span class="chev">›</span></a>
+      </div>
+    </div>
   </header>
 
-  <section class="hero" aria-label="Simpld introduction">
-    <canvas id="sky" class="ascii-field" data-ascii data-src="assets/sky-field.jpg" aria-hidden="true"></canvas>
-    <div class="hero-content">
-      <h1>Your assistant. Your GPU. Open to everyone.</h1>
-      <p class="sub">A free, open-source desktop chat app that runs entirely on your machine. No cloud, no account — the model lives on your disk.</p>
-      <div class="cta-row">
-        <a class="cta" href="./downloads.html">Get Simpld</a>
-        <a class="cta-quiet" href="./downloads.html">All downloads</a>
+  <main id="main">
+    <!-- ===================== HERO ===================== -->
+    <section class="hero" aria-labelledby="hero-title">
+      <canvas class="hero-dither" id="hero-dither" aria-hidden="true"></canvas>
+      <div class="frame hero-frame">
+        <div class="hero-copy">
+          <h1 class="display" id="hero-title">Your assistant.<br /><span class="hl">Your GPU.</span></h1>
+          <p class="lede">A free, open-source desktop chat app that runs entirely on your machine. <strong>No cloud, no account</strong> — the model lives on your disk.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="./downloads.html">Get Simpld <span class="chev">›</span></a>
+            <a class="btn" href="https://github.com/yashneil75/Simpld"><span class="glyph" aria-hidden="true">{ }</span> Read the source</a>
+          </div>
+        </div>
+
+        <div class="window hero-window" aria-label="Illustrated Simpld conversation">
+          <div class="window-bar">
+            <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="url"><span aria-hidden="true">⌁</span> simpld · localhost · offline-ready</div>
+            <span class="bar-spacer" aria-hidden="true"></span>
+          </div>
+          <div class="console">
+            <div class="console-pane">
+              <div class="pane-head">
+                <div class="seg" role="tablist" aria-label="Example">
+                  <button role="tab" data-mode="ask" aria-selected="true">Ask</button>
+                  <button role="tab" data-mode="code" aria-selected="false">Code</button>
+                  <button role="tab" data-mode="offline" aria-selected="false">Offline</button>
+                </div>
+                <span class="pane-file" id="demo-file">you</span>
+              </div>
+              <div class="pane-body" id="demo-input"></div>
+            </div>
+            <div class="console-arrow" aria-hidden="true"><span>→</span></div>
+            <div class="console-pane out">
+              <div class="pane-head">
+                <span class="pane-title"><span class="pulse" aria-hidden="true"></span> Simply</span>
+                <span class="pane-file">bonsai-2.5-27b</span>
+              </div>
+              <pre class="code pane-code" id="demo-output" aria-live="polite"></pre>
+            </div>
+          </div>
+          <div class="console-status">
+            <span class="ok"><span class="status-dot" aria-hidden="true"></span> Running locally</span>
+            <span>GPU · CUDA</span>
+            <span>0 servers</span>
+            <span class="push">Illustration</span>
+          </div>
+        </div>
       </div>
-      <p class="detail">Builds for Windows, macOS and Linux — <code>CUDA</code>, <code>Vulkan</code> and <code>Metal</code> lifts included.</p>
-    </div>
-  </section>
-
-  <main>
-    <section class="promise">
-      <h2>Runs on your side of the screen</h2>
-      <p class="lead">Simpld is one window around Simply, an assistant that answers from model weights stored on your own hardware. Here is exactly what that buys you.</p>
-
-      <dl class="specs">
-        <div class="spec">
-          <dt>Everything local</dt>
-          <dd>Your code, files and questions never leave the machine. What Simply reads, <strong>only Simply reads</strong>.</dd>
-        </div>
-        <div class="spec">
-          <dt>Switchable offline</dt>
-          <dd>Once the weights are on disk the internet can be switched off entirely. <strong>The router can die mid-question</strong> and nothing about your workflow changes.</dd>
-        </div>
-        <div class="spec">
-          <dt>One GPU, any vendor</dt>
-          <dd>Simpld loads the model you choose onto your own graphics card: <strong>CUDA</strong> on NVIDIA, <strong>Vulkan</strong> on AMD and Intel, <strong>Metal</strong> on Apple Silicon.</dd>
-        </div>
-        <div class="spec">
-          <dt>Sized to your machine</dt>
-          <dd>The built-in library runs several tiers, from small files that lift on almost anything to full-size weights for capable GPUs. <strong>Download only what your hardware can carry.</strong></dd>
-        </div>
-        <div class="spec">
-          <dt>Free, forever</dt>
-          <dd>No account, no subscription, no telemetry. <strong>Open source</strong>, so you can read every line while your answers generate.</dd>
-        </div>
-      </dl>
-
-      <p class="fp"><strong>Model weights are not bundled.</strong> Download Bonsai 2.5 27B in Settings → Models.</p>
     </section>
 
-    <section class="get">
-      <canvas class="ascii-field" data-ascii data-src="assets/sky-closing.jpg" data-focal="0.5 0.72" data-ground="#2E5FC8" aria-hidden="true"></canvas>
-      <div class="get-inner">
-        <h2>Get Simpld</h2>
-        <p>Pick the build that matches your GPU. Windows SmartScreen may warn about unsigned builds — that instruction is on the downloads page too, so you are never stuck.</p>
-        <div class="cta-row">
-          <a class="cta" href="./downloads.html">Open downloads</a>
-          <a class="cta-quiet" href="./downloads.html">Compare every build</a>
+    <!-- ===================== STACK STRIP ===================== -->
+    <section class="frame ruled strip" aria-label="Runs on your hardware">
+      <div class="strip-label">Runs on<br />your hardware</div>
+      <ul class="strip-cells">
+        <li><span class="sglyph">Nv</span> CUDA</li>
+        <li><span class="sglyph">Vk</span> Vulkan</li>
+        <li><span class="sglyph">Mt</span> Metal</li>
+        <li><span class="sglyph">Win</span> Windows</li>
+        <li><span class="sglyph">Mac</span> macOS</li>
+        <li><span class="sglyph">Lx</span> Linux</li>
+      </ul>
+    </section>
+
+    <!-- ===================== 01 MODES ===================== -->
+    <section class="frame ruled section-intro dots-bg" id="modes" aria-labelledby="modes-title">
+      <span class="tag">Product</span>
+      <h2 class="display sm" id="modes-title">Three modes.<br /><span class="hl">Your rules.</span></h2>
+      <p class="lede">Simply can read your files, edit your code and run commands. You decide how much it does before it asks.</p>
+    </section>
+
+    <section class="frame ruled grid-3" aria-label="Permission modes">
+      <article class="cell">
+        <p class="eyebrow"><b>01</b> / Read only</p>
+        <h3>Ask and read</h3>
+        <p>Simply reads files and searches the web. Anything that writes asks first.</p>
+        <div class="mini panel">
+          <div class="panel-head"><span>auth.ts</span><span>→ answer</span></div>
+          <div class="mini-body">
+            <p class="mini-text">“Why does <mark>refreshToken()</mark> fire twice after <mark>login</mark>?”</p>
+            <div class="mini-fields"><code>read_file</code><code>search_web</code><code>web_fetch</code></div>
+          </div>
         </div>
-        <a class="all-releases" href="https://github.com/yashneil75/Simpld/releases">Browse all releases on GitHub</a>
+      </article>
+      <article class="cell">
+        <p class="eyebrow"><b>02</b> / Accept edits</p>
+        <h3>Let it write</h3>
+        <p>Edits and new files go straight through. Shell commands still ask first.</p>
+        <div class="mini panel">
+          <div class="panel-head"><span>date.ts</span><span>→ edit_file</span></div>
+          <div class="mini-body diff">
+            <div class="ctx">  function daysBetween(a, b) {</div>
+            <div class="del">-   return diff(a, b) + 1;</div>
+            <div class="add">+   return diff(a, b);</div>
+            <div class="ctx">  }</div>
+          </div>
+        </div>
+      </article>
+      <article class="cell">
+        <p class="eyebrow"><b>03</b> / Allow all</p>
+        <h3>Hand it the shell</h3>
+        <p>Runs commands in your project — PowerShell on Windows — each with a 60-second timeout.</p>
+        <div class="mini panel">
+          <div class="panel-head"><span>shell</span><span>→ project</span></div>
+          <div class="mini-body receipt-mini">
+            <div class="receipt-paper" aria-hidden="true">
+              <b>$ npm test</b>
+              <span>date.test.ts <i class="ok">pass</i></span>
+              <span class="rule"></span>
+              <span>TIMEOUT <i>60 s</i></span>
+            </div>
+            <div class="mini-fields col"><code>shell</code><code>write_file</code><code>edit_file</code></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ===================== 02 HARDWARE ===================== -->
+    <section class="frame ruled split" id="hardware" aria-labelledby="hw-title">
+      <div class="split-copy">
+        <p class="eyebrow"><b>02</b> / Hardware</p>
+        <h2 class="display sm" id="hw-title">One GPU.<br /><span class="blue">Any vendor.</span></h2>
+        <p class="lede">Simpld loads the model you choose onto your own graphics card. If it has drivers, it runs.</p>
+        <ul class="feature-list">
+          <li><span class="fglyph" aria-hidden="true">Nv</span><div><b>CUDA on NVIDIA</b><span>The fastest path, every shader lit.</span></div></li>
+          <li><span class="fglyph" aria-hidden="true">Vk</span><div><b>Vulkan on AMD and Intel</b><span>And anything else that can push triangles.</span></div></li>
+          <li><span class="fglyph" aria-hidden="true">Mt</span><div><b>Metal on Apple Silicon</b><span>Intel Macs aren't supported yet.</span></div></li>
+        </ul>
+        <div class="row-actions">
+          <a class="btn btn-primary" href="./downloads.html">Pick your build <span class="chev">›</span></a>
+        </div>
+      </div>
+      <div class="split-visual">
+        <div class="window code-window">
+          <div class="window-bar">
+            <div class="seg" role="tablist" aria-label="Platform">
+              <button role="tab" data-tab="windows" aria-selected="true">Windows</button>
+              <button role="tab" data-tab="macos" aria-selected="false">macOS</button>
+              <button role="tab" data-tab="linux" aria-selected="false">Linux</button>
+            </div>
+            <button class="btn btn-xs" id="copy-snippet" type="button">Copy</button>
+          </div>
+          <pre class="code" id="snippet"></pre>
+        </div>
+        <div class="panel response-panel">
+          <div class="panel-head"><span><span class="status-dot" aria-hidden="true"></span>&nbsp; Then, Settings → Models</span><span>bonsai-2.5-27b</span></div>
+          <pre class="code" data-lang="json">{
+  "model": "Bonsai 2.5 27B",
+  "download_gb": 7.67,
+  "min_vram_gb": 8,
+  "context": 131072
+}</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== MODELS ===================== -->
+    <section class="frame ruled section-intro" id="models" aria-labelledby="models-title">
+      <span class="tag">Models</span>
+      <h2 class="display sm" id="models-title">Sized to<br /><span class="hl">your machine.</span></h2>
+      <p class="lede">Weights aren't bundled. Download only what your hardware can carry, once, and Simpld loads it straight from disk.</p>
+    </section>
+
+    <section class="frame dash-preview-wrap" aria-label="Model library illustration">
+      <div class="window dash-preview">
+        <div class="window-bar">
+          <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="url">Simpld — Settings → Models</div>
+          <span class="bar-note">Illustration</span>
+        </div>
+        <div class="dp">
+          <aside class="dp-side" aria-hidden="true">
+            <div class="dp-brand"><img src="assets/mark.svg" alt="" width="14" height="14" /> simpld</div>
+            <span class="dp-nav">Chat</span>
+            <span class="dp-nav">Projects</span>
+            <span class="dp-nav on">Models</span>
+            <span class="dp-nav">Settings</span>
+          </aside>
+          <div class="dp-main">
+            <div class="dp-stats">
+              <div><span>Download</span><b>7.67 GB</b><em>Bonsai 2.5 27B</em></div>
+              <div><span>Min VRAM</span><b>8 GB</b><em>on your GPU</em></div>
+              <div><span>Min RAM</span><b>10 GB</b><em>system memory</em></div>
+              <div><span>Context</span><b>131K</b><em class="up">tokens in view</em></div>
+            </div>
+            <div class="dp-progress">
+              <div class="dp-progress-head"><code>Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf → ~/.simpld</code><b>4.91 / 7.67 GB</b></div>
+              <div class="dp-bar"><i></i></div>
+            </div>
+            <div class="dp-keys">
+              <div class="dp-row head"><span>Model</span><span>Download</span><span>Min VRAM</span><span>Status</span></div>
+              <div class="dp-row"><span>Bonsai 2.5 27B</span><code>7.67 GB</code><span>8 GB</span><span class="pill-ok">Default</span></div>
+              <div class="dp-row"><span>Ornith 1.5 9B</span><code>6.64 GB</code><span>8 GB</span><span class="pill-off">Available</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="frame ruled grid-3 feature-cells" aria-label="Model features">
+      <article class="cell">
+        <span class="fglyph" aria-hidden="true">↓</span>
+        <h3>Download once</h3>
+        <p>Weights land in <code>~/.simpld</code>. After that, the internet is optional.</p>
+      </article>
+      <article class="cell">
+        <span class="fglyph" aria-hidden="true">▤</span>
+        <h3>Know before you fetch</h3>
+        <p>Every model lists its size, VRAM and RAM before you download a byte.</p>
+      </article>
+      <article class="cell">
+        <span class="fglyph" aria-hidden="true">≡</span>
+        <h3>Long memory</h3>
+        <p>Up to 131K tokens of context — whole files, long threads.</p>
+      </article>
+    </section>
+
+    <!-- ===================== 03 PRICE ===================== -->
+    <section class="frame ruled pricing" id="price" aria-labelledby="price-title">
+      <div class="price-copy">
+        <p class="eyebrow"><b>03</b> / Price</p>
+        <h2 class="display sm" id="price-title">One price.<br /><span class="blue">Zero.</span></h2>
+        <div class="price-big"><span class="cur">$</span>0</div>
+        <p class="price-unit">forever</p>
+        <dl class="price-scale">
+          <div><dt>Account</dt><dd>None</dd></div>
+          <div><dt>Subscription</dt><dd>None</dd></div>
+          <div><dt>Telemetry</dt><dd>None</dd></div>
+        </dl>
+        <div class="row-actions">
+          <a class="btn btn-primary" href="./downloads.html">Get Simpld <span class="chev">›</span></a>
+        </div>
+      </div>
+
+      <div class="panel calc" aria-labelledby="checks-title">
+        <div class="panel-head"><span id="checks-title">What $0 gets you</span><span>simpld</span></div>
+        <ul class="checks">
+          <li><span class="ck" aria-hidden="true">✓</span><code>source</code><span class="t">Open, read every line</span><span class="v">GitHub</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>builds</code><span class="t">Windows, macOS, Linux</span><span class="v">5</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>models</code><span class="t">In-app library</span><span class="v">2</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>context</code><span class="t">Tokens in view</span><span class="v">131K</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>tools</code><span class="t">Files, shell, web</span><span class="v">6</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>offline</code><span class="t">After the download</span><span class="v">Yes</span></li>
+        </ul>
+        <div class="checks-foot"><span>Your machine, your weights</span><span class="okc">● nothing to pay</span></div>
+      </div>
+    </section>
+
+    <!-- ===================== CLOSING ===================== -->
+    <section class="closing" aria-labelledby="closing-title">
+      <div class="frame ruled closing-frame">
+        <h2 class="display sm" id="closing-title">Stop renting answers.<br /><span class="blue">Run your own.</span></h2>
+        <p class="lede">Pick the build that matches your GPU. Free for Windows, macOS and Linux.</p>
+        <div class="row-actions center">
+          <a class="btn btn-primary" href="./downloads.html">Get Simpld <span class="chev">›</span></a>
+          <a class="btn" href="https://github.com/yashneil75/Simpld/releases">All releases <span class="chev">›</span></a>
+        </div>
+      </div>
+      <div class="closing-art">
+        <canvas class="closing-dither" id="closing-dither" aria-hidden="true"></canvas>
+        <div class="frame closing-term-wrap">
+          <div class="window closing-term">
+            <div class="window-bar">
+              <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+              <div class="url">~/Downloads — zsh</div>
+              <span class="bar-spacer" aria-hidden="true"></span>
+            </div>
+            <pre class="code term" id="term"></pre>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
-  <footer>
-    <p class="sign"><img class="mark" src="assets/logo.png" alt="" width="15" height="15" style="vertical-align:-2px" /> Simpld — yours, offline, always</p>
-    <nav aria-label="Footer">
-      <a href="https://github.com/yashneil75/Simpld">GitHub</a>
-      <a href="https://github.com/yashneil75/Simpld/releases">Releases</a>
-      <a href="./downloads.html">Downloads</a>
-    </nav>
+  <!-- ===================== FOOTER ===================== -->
+  <footer class="footer">
+    <div class="frame ruled footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="./index.html" aria-label="Simpld home">
+          <img src="assets/mark.svg" alt="" width="22" height="22" />
+          <span class="brand-word">Simpld</span>
+        </a>
+        <p>Your assistant. Your GPU.</p>
+        <span class="tag"><span class="status-dot" aria-hidden="true"></span> Free &amp; open source</span>
+      </div>
+      <nav class="footer-col" aria-label="Product"><h4>Product</h4><a href="#modes">Modes</a><a href="#hardware">Hardware</a><a href="#models">Models</a><a href="#price">Price</a></nav>
+      <nav class="footer-col" aria-label="Download"><h4>Download</h4><a href="./downloads.html#windows">Windows</a><a href="./downloads.html#macos">macOS</a><a href="./downloads.html#linux">Linux</a></nav>
+      <nav class="footer-col" aria-label="Project"><h4>Project</h4><a href="https://github.com/yashneil75/Simpld">GitHub</a><a href="https://github.com/yashneil75/Simpld/releases">Releases</a><a href="https://github.com/yashneil75/Simpld/issues">Report an issue</a></nav>
+    </div>
+    <div class="frame ruled footer-base">
+      <span>© <span id="year">2026</span> Simpld</span>
+      <span>Model weights are not bundled — download them in Settings → Models.</span>
+    </div>
   </footer>
 
-  <script src="assets/ascii-field.js" defer></script>
+  <script src="assets/dither.js" defer></script>
+  <script src="assets/site.js" defer></script>
 </body>
 </html>
