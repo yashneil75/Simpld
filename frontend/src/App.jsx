@@ -8,6 +8,7 @@ import ChatThread from './components/ChatThread.jsx';
 import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
+import Dither from './components/Dither.jsx';
 import { api, desktop, streamChat } from './api.js';
 
 const idle = { phase: 'idle' };
@@ -393,6 +394,7 @@ export default function App() {
               />
             }
           />
+          {isHero && <Dither className="pane-dither" />}
           {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} startedAt={reply.startedAt} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} />}
           {error && (
             <div className="dock" style={{ paddingBottom: 0 }}>
@@ -401,7 +403,10 @@ export default function App() {
           )}
 
           <div className="dock">
-            <h1 className="hero">What next?</h1>
+            <div className="hero-head">
+              <p className="eyebrow"><b>Simply</b> / {model?.label || 'No model loaded'}</p>
+              <h1 className="hero">What <span className="hl">next?</span></h1>
+            </div>
             {approval && <section className="permission-card" role="region" aria-label="Permission request" aria-live="polite">
               <div className="permission-heading">Allow {approval.name.replaceAll('_', ' ')}?</div>
               <div className="permission-project">{approval.project}</div>
@@ -436,7 +441,7 @@ export default function App() {
                   disabled={reply.phase !== 'idle'}
                   onClick={() => setMenu(menu === 'reasoning' || modelOpen ? null : hasEffort ? 'reasoning' : 'model')}
                 >
-                  <span>{model?.label || 'Select model'} {hasEffort && <span style={{ color: 'var(--muted)' }}>{reasoningOptions.find((option) => option.name === reasoningLevel)?.label}</span>}</span>
+                  <span>{model?.label || 'Select model'} {hasEffort && <span className="trigger-sub">{reasoningOptions.find((option) => option.name === reasoningLevel)?.label}</span>}</span>
                 </button>
                 {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} />}
                 <EffortMenu open={hasEffort && menu === 'reasoning' && reply.phase === 'idle'} options={reasoningOptions} value={reasoningLevel} modelLabel={model?.label}

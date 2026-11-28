@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BIN, PEN, GEAR, FOLDER, SEARCH } from './icons.jsx';
-import logo from '../../../Logo.png';
+import logo from '../assets/mark.svg';
 
 /* Sidebar layout mirrors the reference: brand, New chat, Settings, a
  * "Sessions" header with an inline search, a New project row, chat groups,

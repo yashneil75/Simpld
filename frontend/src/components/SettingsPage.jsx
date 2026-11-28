@@ -74,7 +74,7 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
 
       <div className="model-actions">
         {!model.downloaded && !downloading && (
-          <button type="button" className="btn" disabled={busy || loading} onClick={() => run(() => api.startDownload(model.id))}>
+          <button type="button" className="btn btn-primary" disabled={busy || loading} onClick={() => run(() => api.startDownload(model.id))}>
             {['error', 'cancelled'].includes(download?.status) ? 'Retry download' : 'Download'}
           </button>
         )}
@@ -84,12 +84,12 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
           </button>
         )}
         {model.downloaded && !current && (
-          <button type="button" className="btn" disabled={busy} onClick={() => run(async () => onUsed(await api.selectModel(model.id)))}>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(async () => onUsed(await api.selectModel(model.id)))}>
             Use
           </button>
         )}
         {model.downloaded && current && phase !== 'ready' && !loading && (
-          <button type="button" className="btn" disabled={busy} onClick={() => run(api.loadModel)}>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(api.loadModel)}>
             {phase === 'failed' ? 'Retry load' : 'Load'}
           </button>
         )}

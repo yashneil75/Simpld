@@ -108,9 +108,9 @@ function createWindow(port) {
     // native strip blends into the pane instead of reading as a separate bar.
     titleBarStyle: 'hidden',
     ...(process.platform === 'win32'
-      ? { titleBarOverlay: { color: '#00000000', symbolColor: '#c9c9c6', height: 40 } }
+      ? { titleBarOverlay: { color: '#00000000', symbolColor: '#27272a', height: 40 } }
       : {}),
-    backgroundColor: '#232323',
+    backgroundColor: '#fafafa',
     icon: path.join(__dirname, '..', 'Logo.png'),
     show: false, // show when ready, no white flash
     webPreferences: {
