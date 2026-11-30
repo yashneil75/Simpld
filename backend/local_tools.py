@@ -3,7 +3,10 @@ import asyncio
 import os
 from pathlib import Path
 
-from backend import web_tools
+from backend import code_map, web_tools
+
+# The tool returns more of the map than fits in the system prompt.
+CODE_MAP_BUDGET = 40_000
 
 
 def schema(name, description, properties, required):
@@ -17,11 +20,18 @@ TOOLS = web_tools.TOOLS + [
     schema("write_file", "Create or replace a UTF-8 file. Creates parent directories.", {"path": "File path", "content": "Complete file content"}, ["path", "content"]),
     schema("edit_file", "Replace one exact occurrence of old_text in a UTF-8 file. Fails if the match is missing or ambiguous.", {"path": "File path", "old_text": "Exact text to replace", "new_text": "Replacement text"}, ["path", "old_text", "new_text"]),
     schema("shell", "Run a shell command in the current project (PowerShell on Windows). Commands time out after 60 seconds.", {"command": "Command to execute"}, ["command"]),
+    schema("new_code_map", "Re-scan the project and return a fresh code map: folders, files, functions with line numbers, "
+           "where each function is called from, and what it calls. Use it to find code, to see what a change affects, "
+           "or after edits. Large maps keep the most-used and most relevant functions.",
+           {"path": "Optional folder to map, relative to the project. Default: the whole project.",
+            "query": "Optional names or words to focus on. Keeps only matching functions and their direct callers and callees."},
+           []),
 ]
 NAMES = {tool["function"]["name"] for tool in TOOLS}
+READS = {"read_file", "search_web", "web_fetch", "new_code_map"}
 AUTO = {
-    "read_only": {"read_file", "search_web", "web_fetch"},
-    "accept_edits": {"read_file", "search_web", "web_fetch", "write_file", "edit_file"},
+    "read_only": READS,
+    "accept_edits": READS | {"write_file", "edit_file"},
     "allow_all": NAMES,
 }
 
@@ -68,9 +78,25 @@ def execute_file(name, arguments, project):
     return {"path": str(path), "characters_written": len(content)}
 
 
+def execute_code_map(arguments, project):
+    if not project:
+        raise ValueError("Open a project folder first.")
+    query = arguments.get("query", "").strip()
+    mapped = code_map.build(project, arguments.get("path", "").strip(), focus=query)
+    if not mapped.languages:
+        raise ValueError("Code mapping is unavailable: tree-sitter is not installed.")
+    return {
+        "files": len(mapped.files),
+        "functions": sum(1 for symbol in mapped.symbols if symbol.kind != "class"),
+        "map": code_map.render(mapped, CODE_MAP_BUDGET, focus=query, strict=bool(query)),
+    }
+
+
 async def execute(name, arguments, project):
     if name in {"search_web", "web_fetch"}:
         return await asyncio.wait_for(asyncio.to_thread(web_tools.execute, name, arguments), 30)
+    if name == "new_code_map":
+        return await asyncio.wait_for(asyncio.to_thread(execute_code_map, arguments, project), 60)
     if name != "shell":
         return await asyncio.to_thread(execute_file, name, arguments, project)
     if not arguments["command"].strip():

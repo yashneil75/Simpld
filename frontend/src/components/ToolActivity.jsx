@@ -1,4 +1,4 @@
-import { EDIT, FILE, GLOBE, IDEA, SEARCH, TERMINAL } from './icons.jsx';
+import { EDIT, FILE, GLOBE, IDEA, SEARCH, TERMINAL, TREE } from './icons.jsx';
 import { useLayoutEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -10,7 +10,16 @@ const TOOLS = {
   write_file: { icon: EDIT, verb: 'Write ' },
   edit_file: { icon: EDIT, verb: 'Edit ' },
   shell: { icon: TERMINAL, verb: 'Run ' },
+  new_code_map: { icon: TREE, verb: 'Mapped ' },
 };
+
+function target(run) {
+  const args = run.arguments || {};
+  if (run.name === 'new_code_map') {
+    return `${args.path || 'the project'}${args.query ? ` for "${args.query}"` : ''}`;
+  }
+  return args.query || args.url || args.path || args.command || run.name;
+}
 
 const STATUS = {
   awaiting_permission: 'Needs permission', denied: 'Denied', running: 'Running…', error: 'Failed', cancelled: 'Stopped',
@@ -23,7 +32,7 @@ function ActivityText({ content }) {
 function summarize(runs, streaming) {
   const has = (...names) => runs.some((run) => names.includes(run.name));
   const ran = has('shell');
-  const files = has('read_file', 'write_file', 'edit_file');
+  const files = has('read_file', 'write_file', 'edit_file', 'new_code_map');
   const searched = has('search_web');
   const fetched = has('web_fetch');
   if (runs.some((run) => run.status === 'awaiting_permission')) return ['Waiting for permission', ran ? TERMINAL : EDIT];
@@ -33,7 +42,8 @@ function summarize(runs, streaming) {
   }
   if (files || ran) {
     const parts = [files && 'Worked with files', ran && (files ? 'ran commands' : 'Ran commands'), (searched || fetched) && 'browsed the web'];
-    return [parts.filter(Boolean).join(', '), ran && !files ? TERMINAL : has('write_file', 'edit_file') ? EDIT : FILE];
+    const icon = ran && !files ? TERMINAL : has('write_file', 'edit_file') ? EDIT : has('read_file') ? FILE : TREE;
+    return [parts.filter(Boolean).join(', '), icon];
   }
   if (searched && fetched) return ['Searched the web, read pages', SEARCH];
   if (searched) return ['Searched the web', SEARCH];
@@ -55,10 +65,11 @@ export default function ToolActivity({ runs = [], thinking = '', streaming = fal
     <summary>{icon}<span>{title}</span>{running && <span className="spinner" />}<span className="tool-chevron">›</span></summary>
     <div className="tool-activity-list" ref={list} onScroll={(event) => { const el = event.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>{runs.map((run) => run.type === 'message' ? <ActivityText key={run.id} content={run.content} /> : <div className="tool-activity-row" key={run.id}>
       {TOOLS[run.name]?.icon ?? IDEA}<div>
-        <div className="tool-activity-label">{TOOLS[run.name]?.verb}{run.arguments?.query || run.arguments?.url || run.arguments?.path || run.arguments?.command || run.name}
+        <div className="tool-activity-label">{TOOLS[run.name]?.verb}{target(run)}
           <span className="tool-run-status">{STATUS[run.status] ?? ''}</span>
         </div>
         {run.result?.error && <div className="tool-run-error">{run.result.error}</div>}
+        {run.result?.map != null && <div className="tool-run-note">{run.result.files} files, {run.result.functions} functions</div>}
         {run.result?.output != null && <pre className="tool-output">{run.result.output}{run.result.truncated ? '\n[Output truncated]' : ''}{`\nExit code: ${run.result.exit_code}`}</pre>}
         {run.result?.results?.map((result, index) => <a key={index} className="tool-source" href={result.url} target="_blank" rel="noopener noreferrer">{result.title || result.url}</a>)}
         {run.name === 'web_fetch' && run.result?.url && <a className="tool-source" href={run.result.url} target="_blank" rel="noopener noreferrer">{run.result.url}</a>}

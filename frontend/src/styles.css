@@ -1189,6 +1189,7 @@ button.foot-status:hover { background: var(--surface); color: var(--ink); box-sh
 .msg .tool-source { display: block; margin-top: 3px; color: var(--accent-ink); font-size: 12px; text-decoration: none; overflow-wrap: anywhere; }
 .msg .tool-source:hover { text-decoration: underline; }
 .tool-run-error { margin-top: 3px; color: var(--danger); font-size: 12px; }
+.tool-run-note { margin-top: 3px; color: var(--muted); font-size: 12px; }
 .activity-model-message { padding: 6px 8px 10px 0; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
 .activity-model-message p { margin: 4px 0 10px; }
 
