@@ -60,6 +60,7 @@ MODELS = {
         "min_ram_gb": 8,
         "arch": "Nanbeige",
         "quant": "Q8_0",
+        "kv_cache": "q8_0",
         "description": "Compact 3B reasoning and agentic model (bartowski Q8_0 GGUF)",
         # Nanbeige card: temp 0.6 for reasoning/chat (1.0 for agentic), top_p 0.95, top_k 20.
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,

@@ -18,8 +18,8 @@ GIB = 1024**3
 
 # ggml_backend_dev_type
 _DEV_GPU, _DEV_IGPU = 1, 2
-# Bytes per element of the Q4_0 KV cache that model.py requests.
-_KV_BYTES_PER_ELEMENT = 18 / 32
+# Bytes per element of each KV cache type that model.py can request.
+KV_BYTES_PER_ELEMENT = {"q4_0": 18 / 32, "q8_0": 34 / 32}
 # Compute buffers, CUDA/Vulkan context, and headroom for the desktop.
 _RESERVE = int(1.25 * GIB)
 # Never shrink the context below this to fit memory; agents need the room.
@@ -79,7 +79,7 @@ def gpu() -> dict | None:
             "free_bytes": free, "total_bytes": total}
 
 
-def _shape(path: Path) -> tuple[int, float, int]:
+def _shape(path: Path, kv_type: str = "q4_0") -> tuple[int, float, int]:
     """(layer count, KV bytes per context token, trained context) from GGUF metadata."""
     import llama_cpp
 
@@ -115,7 +115,7 @@ def _shape(path: Path) -> tuple[int, float, int]:
         else:
             interval = (ints(f"{arch}.full_attention_interval") or [1])[0]
             elements = (layers // max(interval, 1)) * kv_heads[0] * (key + value)
-        return layers, elements * _KV_BYTES_PER_ELEMENT, trained
+        return layers, elements * KV_BYTES_PER_ELEMENT[kv_type], trained
     finally:
         llama_cpp.llama_model_free(model)
 
@@ -135,7 +135,7 @@ def _ram_available() -> int:
     return psutil.virtual_memory().available
 
 
-def settings(path: Path, n_ctx: int) -> dict:
+def settings(path: Path, n_ctx: int, kv_type: str = "q4_0") -> dict:
     """Llama() keyword arguments for this machine."""
     devices = _gpu_devices()
     discrete = [free for kind, free, *_ in devices if kind == _DEV_GPU]
@@ -146,7 +146,7 @@ def settings(path: Path, n_ctx: int) -> dict:
             **_threads(on_gpu)}
 
     try:
-        layers, kv_per_token, trained = _shape(path)
+        layers, kv_per_token, trained = _shape(path, kv_type)
     except Exception:
         return {"n_ctx": n_ctx, **full}
     if trained > 0:
