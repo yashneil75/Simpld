@@ -77,6 +77,16 @@ export const IDEA = (
   </svg>
 );
 
+/* Code map: a small tree of nodes. */
+export const TREE = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="3" width="6" height="5" rx="1" />
+    <rect x="15" y="9.5" width="6" height="5" rx="1" />
+    <rect x="15" y="16" width="6" height="5" rx="1" />
+    <path d="M6 8v10.5h9M6 12h9" />
+  </svg>
+);
+
 export const BACK = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M19 12H5" />

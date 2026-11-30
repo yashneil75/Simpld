@@ -1,12 +1,15 @@
 """Stream model text and web activity; feed tool results back for an answer."""
 import asyncio
 import json
+import logging
 import re
 from contextlib import aclosing
 from uuid import uuid4
 from datetime import date
 
-from backend import local_tools
+from backend import code_map, local_tools
+
+log = logging.getLogger("simpld.tool_chat")
 
 CALL = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
 FUNCTION = re.compile(r"<function=([A-Za-z_][A-Za-z0-9_]*)>\s*(.*?)\s*</function>", re.S)
@@ -44,6 +47,25 @@ def parse_calls(text):
     return calls
 
 
+async def project_map_context(project, messages):
+    """System prompt section with the project's code map, or "" if unavailable.
+
+    Focused on the chat's first user message so the text never changes
+    mid-conversation (see code_map.system_map).
+    """
+    first = next((message.get("content") or "" for message in messages if message.get("role") == "user"), "")
+    try:
+        text = await asyncio.to_thread(code_map.system_map, project, first[:2000])
+    except Exception:
+        log.exception("Could not map project %s", project)
+        return ""
+    if not text:
+        return ""
+    return ("Project code map, snapshotted when this chat started. Use it to find where code lives and what "
+            "calls what before reading files. Call new_code_map for a fresh map after edits, for one folder "
+            "(path), or for specific names and their callers (query).\n" + text)
+
+
 async def events(manager, messages, reasoning_level, activity, tool_history, current_date=None, project=None, permission_mode="read_only", approvals=None):
     history = []
     for message in messages:
@@ -52,6 +74,9 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
     date_context = f"Current date: {current_date or date.today().isoformat()}."
     if project:
         date_context += f"\nCurrent project directory: {project}. Tool permissions: {permission_mode}. If a tool is denied, respect the decision and do not retry the action through another tool."
+        project_map = await project_map_context(project, messages)
+        if project_map:
+            date_context += "\n\n" + project_map
     if history and history[0]['role'] == 'system':
         history[0] = {**history[0], 'content': history[0]['content'] + '\n' + date_context}
     else:
