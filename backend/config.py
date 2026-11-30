@@ -48,4 +48,21 @@ MODELS = {
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
+    "Nanbeige4.2-3B": {
+        "label": "Nanbeige 4.2 3B",
+        "repo": "bartowski/Nanbeige_Nanbeige4.2-3B-GGUF",
+        "file": "Nanbeige_Nanbeige4.2-3B-Q8_0.gguf",
+        "ctx": 262144,
+        "reasoning": True,
+        "reasoning_levels": [],
+        "size_gb": 4.43,
+        "min_vram_gb": 6,
+        "min_ram_gb": 8,
+        "arch": "Nanbeige",
+        "quant": "Q8_0",
+        "description": "Compact 3B reasoning and agentic model (bartowski Q8_0 GGUF)",
+        # Nanbeige card: temp 0.6 for reasoning/chat (1.0 for agentic), top_p 0.95, top_k 20.
+        "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
+                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+    },
 }
