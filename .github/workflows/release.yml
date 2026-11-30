@@ -55,11 +55,13 @@ jobs:
           WHEEL_BACKEND: ${{ matrix.wheel_backend }}
         run: |
           python -m pip install --upgrade pip
-          # Resolve the GPU wheel using only the selected backend's index.
+          # Always build with the newest llama-cpp-python wheel from the selected
+          # backend's index (new model architectures land in new releases).
           python -m pip install --no-cache-dir --retries 5 --upgrade --no-deps --only-binary=:all: \
             --index-url "https://abetlen.github.io/llama-cpp-python/whl/$WHEEL_BACKEND" \
-            -c backend/requirements.txt llama-cpp-python
+            llama-cpp-python
           python -m pip install --no-cache-dir --retries 5 -r backend/requirements.txt pyinstaller
+          python -m pip show llama-cpp-python | grep -E "^(Name|Version)"
 
       - name: Bundle CUDA runtime libraries
         if: matrix.wheel_backend == 'cu124'
