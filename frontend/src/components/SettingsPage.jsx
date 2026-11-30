@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { api, desktop } from '../api.js';
 import { BACK, GEAR, SEARCH } from './icons.jsx';
 
-const tabs = ['General', 'Models', 'Updates'];
+const groups = [['Preferences', 'General'], ['Local AI', 'Models'], ['Application', 'Updates']];
+// What the settings search matches: each setting's name plus the words
+// someone might type when looking for it.
+const searchIndex = [
+  { tab: 'General', label: 'Appearance', keywords: 'theme dark light mode system color colour' },
+  { tab: 'General', label: 'Confirm before deleting', keywords: 'delete remove chat project ask prompt warning' },
+  { tab: 'Models', label: 'Download and manage models', keywords: 'model download delete load use gpu vram ram memory context bonsai ornith' },
+  { tab: 'Updates', label: 'Software updates', keywords: 'update version install release check upgrade' },
+];
 const runningDownload = new Set(['queued', 'downloading', 'cancelling']);
 
 function formatSize(bytes) {
@@ -11,11 +19,20 @@ function formatSize(bytes) {
   return `${(bytes / 1e9).toFixed(1)} GB`;
 }
 
+// [label, tone] where tone is the badge style: compatible, may-be-slow, or
+// insufficient-memory.
 function compatibility(model, system) {
   if (!system) return null;
-  if (system.gpu_type === 'discrete' && system.vram_available_gb >= model.min_vram_gb) return 'Compatible';
-  if (system.ram_available_gb >= model.min_ram_gb) return 'May be slow';
-  return system.gpu_type === 'discrete' ? 'Insufficient memory' : null;
+  const { gpu_type: gpu, vram_available_gb: vram, ram_available_gb: ram } = system;
+  if (gpu === 'discrete') {
+    if (vram >= model.min_vram_gb) return ['Runs on GPU', 'compatible'];
+    return ram >= model.min_ram_gb ? ['Partly on CPU, slower', 'may-be-slow'] : ['Not enough memory', 'insufficient-memory'];
+  }
+  // An iGPU's memory is shared system RAM, so it needs the RAM target.
+  if (gpu === 'integrated') {
+    return vram >= model.min_ram_gb ? ['Runs on integrated GPU', 'compatible'] : ['Not enough memory', 'insufficient-memory'];
+  }
+  return ram >= model.min_ram_gb ? ['CPU only, slow', 'may-be-slow'] : ['Not enough memory', 'insufficient-memory'];
 }
 
 function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
@@ -47,11 +64,11 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
         </div>
       </div>
       <div className="model-meta">
-        <span>{model.ctx.toLocaleString()} tokens</span>
-        <span>{model.min_vram_gb} GiB GPU target</span>
-        <span>{model.min_ram_gb} GiB RAM target</span>
-        <span>{formatSize(model.size_bytes ?? model.remote_bytes)}</span>
-        {compat && <span className={`compat ${compat.toLowerCase().replaceAll(' ', '-')}`}>{compat}</span>}
+        <span title="The context shrinks to fit smaller GPUs, but never below 120K">Up to {Math.round(model.ctx / 1024)}K context</span>
+        <span>{model.min_vram_gb} GB GPU memory recommended</span>
+        <span>{model.min_ram_gb} GB RAM recommended</span>
+        <span>{formatSize(model.size_bytes ?? model.remote_bytes)} {model.downloaded ? 'on disk' : 'download'}</span>
+        {compat && <span className={`compat ${compat[1]}`}>{compat[0]}</span>}
       </div>
 
       {downloading && (
@@ -118,6 +135,17 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
   );
 }
 
+function tabIcon(name) {
+  if (name === 'General') return GEAR;
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      {name === 'Models'
+        ? <><rect x="5" y="5" width="14" height="14" rx="3" /><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4" /></>
+        : <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6 6a8 8 0 0 1 13 2M5 16a8 8 0 0 0 13 2" /></>}
+    </svg>
+  );
+}
+
 function UpdateSettings({ update }) {
   const [checkError, setCheckError] = useState('');
   const message = ({
@@ -158,7 +186,7 @@ function UpdateSettings({ update }) {
 }
 
 export default function SettingsPage({
-  tab, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, error,
+  tab, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, error, theme, onThemeChange,
 }) {
   const [library, setLibrary] = useState(null);
   const [system, setSystem] = useState(null);
@@ -199,6 +227,12 @@ export default function SettingsPage({
     };
   }, [tab, busy]);
 
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const results = searchIndex.filter((item) => {
+    const text = `${item.label} ${item.tab} ${item.keywords}`.toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
+
   async function run(action) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -223,16 +257,24 @@ export default function SettingsPage({
       </div>
       <label className="settings-search">{SEARCH}<input aria-label="Search settings" placeholder="Search settings..." value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <nav className="settings-navigation" aria-label="Settings">
-        {['Preferences', 'Local AI', 'Application'].map((group, index) => {
-          const name = tabs[index];
-          if (query && !`${group} ${name}`.toLowerCase().includes(query.toLowerCase())) return null;
-          return <div key={group} className="settings-nav-group"><div className="settings-nav-label">{group}</div>
+        {terms.length > 0 ? (
+          <div className="settings-nav-group">
+            <div className="settings-nav-label">Results</div>
+            {results.map((item) => (
+              <button key={item.label} type="button" className={`side-item settings-result${tab === item.tab ? ' is-active' : ''}`} onClick={() => onTabChange(item.tab)}>
+                {tabIcon(item.tab)}
+                <span><span className="settings-result-name">{item.label}</span><span className="settings-result-tab">{item.tab}</span></span>
+              </button>
+            ))}
+            {results.length === 0 && <div className="side-empty">No matching settings</div>}
+          </div>
+        ) : groups.map(([group, name]) => (
+          <div key={group} className="settings-nav-group"><div className="settings-nav-label">{group}</div>
             <button type="button" className={`side-item${tab === name ? ' is-active' : ''}`} aria-current={tab === name ? 'page' : undefined} onClick={() => onTabChange(name)}>
-              {name === 'General' ? GEAR : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{name === 'Models' ? <><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/></> : <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 6a8 8 0 0 1 13 2M5 16a8 8 0 0 0 13 2"/></>}</svg>}
+              {tabIcon(name)}
               <span>{name}</span>
-            </button></div>;
-        })}
-        {query && !tabs.some((name, index) => `${['Preferences', 'Local AI', 'Application'][index]} ${name}`.toLowerCase().includes(query.toLowerCase())) && <div className="side-empty">No matching settings</div>}
+            </button></div>
+        ))}
       </nav>
     </aside>
     <div className="pane settings-pane">
@@ -244,7 +286,7 @@ export default function SettingsPage({
           <div>
             <h2>{tab}</h2>
             <div className="settings-sub">
-              {tab === 'Models' ? 'Choose, download and manage local models.' : tab === 'Updates' ? 'Keep your desktop app up to date.' : 'Make Simpld feel right for you.'}
+              {tab === 'Models' ? 'Choose, download and manage local models.' : tab === 'Updates' ? 'Keep your desktop app up to date.' : 'Appearance and everyday preferences.'}
             </div>
           </div>
         </div>
@@ -255,9 +297,12 @@ export default function SettingsPage({
               {system?.ram_total_gb > 0 && (
                 <div className="hw-panel">
                   <span>System RAM: {system.ram_available_gb ?? '—'}/{system.ram_total_gb} GiB available</span>
-                  {system.gpu_type === 'discrete' && (
-                    <span>GPU: {system.vram_available_gb}/{system.vram_total_gb} GiB available</span>
+                  {system.gpu_name && (
+                    <span>
+                      {system.gpu_type === 'integrated' ? 'Integrated GPU' : 'GPU'}: {system.gpu_name} · {system.vram_available_gb}/{system.vram_total_gb} GiB available
+                    </span>
                   )}
+                  {system.gpu_type === 'none' && <span>No supported GPU found</span>}
                 </div>
               )}
               {pollError && <div className="progress-error" role="alert">{pollError}</div>}
@@ -273,13 +318,23 @@ export default function SettingsPage({
           ) : tab === 'Updates' ? <UpdateSettings update={update} /> : (
             <div className="settings-general">
               <section className="settings-section">
+                <h3>Appearance</h3>
+                <div className="setting-row">
+                  <div><div className="setting-title" id="theme-label">Theme</div><div className="settings-sub">Follow your system, or always use light or dark.</div></div>
+                  <div className="segmented" role="radiogroup" aria-labelledby="theme-label">
+                    {[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => (
+                      <button key={value} type="button" role="radio" aria-checked={theme === value} className="segment" onClick={() => onThemeChange(value)}>{label}</button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+              <section className="settings-section">
                 <h3>Preferences</h3>
                 <label className="setting-row setting-toggle-row">
                   <div><div className="setting-title">Confirm before deleting</div><div className="settings-sub">Ask before deleting a chat or project.</div></div>
                   <input className="settings-switch" type="checkbox" role="switch" checked={confirmDelete} onChange={(event) => onToggleConfirmDelete(event.target.checked)} />
                 </label>
               </section>
-              <UpdateSettings update={update} />
             </div>
           )}
         </div>

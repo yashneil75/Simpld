@@ -12,7 +12,7 @@ from pathlib import Path
 
 from anyio import CancelScope
 
-from backend import config, download
+from backend import config, download, hardware
 
 
 class Phase(StrEnum):
@@ -90,14 +90,16 @@ class ModelManager:
         from llama_cpp import GGML_TYPE_Q4_0, Llama
         from llama_cpp.llama_chat_format import Jinja2ChatFormatter
 
+        path = path.resolve()
         self._llm = Llama(
-            model_path=str(path.resolve()),
-            n_ctx=config.MODELS[self.name]["ctx"],
-            n_gpu_layers=-1,
+            model_path=str(path),
+            # GPU offload, context, batch sizes, and threads for this machine.
+            **hardware.settings(path, config.MODELS[self.name]["ctx"]),
             flash_attn=True,
             type_k=GGML_TYPE_Q4_0,
             type_v=GGML_TYPE_Q4_0,
             swa_full=False,
+            no_perf=True,
             verbose=False,
         )
         eos = self._llm.token_eos()

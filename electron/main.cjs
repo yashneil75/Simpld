@@ -10,7 +10,7 @@
  * window.electron.
  */
 
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { randomBytes } = require('node:crypto');
 const { spawn } = require('node:child_process');
@@ -97,20 +97,41 @@ function startBackend(port) {
   });
 }
 
+// Caption-button glyphs must contrast with the page behind them (--ink-2).
+function titleBarOverlay() {
+  return { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#e4e4e7' : '#27272a', height: 40 };
+}
+
+function applyTheme() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0d0d10' : '#fafafa');
+  if (process.platform === 'win32') mainWindow.setTitleBarOverlay(titleBarOverlay());
+}
+
+// The renderer's Settings → Theme choice. themeSource also drives the page's
+// prefers-color-scheme, so "system" keeps following the OS.
+ipcMain.handle('theme:set', (_event, theme) => {
+  nativeTheme.themeSource = ['light', 'dark'].includes(theme) ? theme : 'system';
+  applyTheme();
+});
+nativeTheme.on('updated', applyTheme);
+
 function createWindow(port) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    // Below 720px the stylesheet hides the sidebar, leaving no way to reach
+    // chats or settings, so never let the window get that narrow.
+    minWidth: 760,
+    minHeight: 520,
     // Hidden title bar with native caption buttons: the web page keeps drawing
     // its own header (TopBar/SettingsPage), -webkit-app-region strips give the
     // native drag, and Windows paints the system minimize/maximize/close
     // buttons in the header's top-right. The overlay color matches --bg so the
     // native strip blends into the pane instead of reading as a separate bar.
     titleBarStyle: 'hidden',
-    ...(process.platform === 'win32'
-      ? { titleBarOverlay: { color: '#00000000', symbolColor: '#27272a', height: 40 } }
-      : {}),
-    backgroundColor: '#fafafa',
+    ...(process.platform === 'win32' ? { titleBarOverlay: titleBarOverlay() } : {}),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d10' : '#fafafa',
     icon: path.join(__dirname, '..', 'Logo.png'),
     show: false, // show when ready, no white flash
     webPreferences: {

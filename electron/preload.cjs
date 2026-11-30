@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('electron', {
   openReleases: () => ipcRenderer.invoke('update:releases'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   getUpdateStatus: () => ipcRenderer.invoke('update:status'),
+  setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
   onUpdateStatus: (callback) => {
     const listener = (_event, status) => callback(status);
     ipcRenderer.on('update:status', listener);

@@ -17,11 +17,6 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
         onSend(value.trim());
       }}
     >
-      <button type="button" className="attach" aria-label="Attach" title="Attach (coming soon)" disabled>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-      </button>
       <textarea
         ref={area}
         rows={1}

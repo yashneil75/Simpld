@@ -12,8 +12,12 @@ const BAYER = [
   [15, 47, 7, 39, 13, 45, 5, 37], [63, 31, 55, 23, 61, 29, 53, 21],
 ].map((row) => row.map((n) => (n + 0.5) / 64));
 
-const PALETTE = ['#fafafa', '#eef2fa', '#dfe6f5', '#c5d3ef', '#9fb5e6', '#6f91dc', '#4a73d6']
-  .map((hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; });
+const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+// Each palette starts at its theme's --bg so the field fades into the pane.
+const PALETTES = {
+  light: ['#fafafa', '#eef2fa', '#dfe6f5', '#c5d3ef', '#9fb5e6', '#6f91dc', '#4a73d6'].map(rgb),
+  dark: ['#0d0d10', '#10131c', '#141b2e', '#1a2747', '#223766', '#2d4a8c', '#3b5fc0'].map(rgb),
+};
 
 function hash(x, y) {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -40,13 +44,14 @@ function dunes(x, y, t) {
   return Math.min(1, 0.32 + Math.min(1, d * 1.7) * 0.62 + glow + ripple + grain);
 }
 
-export default function Dither({ className, pixel = 3, fps = 24 }) {
+export default function Dither({ className, pixel = 3, fps = 24, dark = false }) {
   const ref = useRef(null);
 
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
     if (!ctx) return undefined;
+    const PALETTE = dark ? PALETTES.dark : PALETTES.light;
     const top = PALETTE.length - 1;
     const buffer = document.createElement('canvas');
     const bctx = buffer.getContext('2d');
@@ -100,7 +105,7 @@ export default function Dither({ className, pixel = 3, fps = 24 }) {
     resize();
     if (!reduce) raf = requestAnimationFrame(loop);
     return () => { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); };
-  }, [pixel, fps]);
+  }, [pixel, fps, dark]);
 
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }
