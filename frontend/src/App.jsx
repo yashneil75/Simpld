@@ -12,10 +12,11 @@ import Dither from './components/Dither.jsx';
 import { api, desktop, streamChat } from './api.js';
 
 const idle = { phase: 'idle' };
+// Mirrors AUTO in backend/local_tools.py: what runs without asking first.
 const permissionOptions = [
-  { name: 'read_only', label: 'Read only' },
-  { name: 'accept_edits', label: 'Accept Edits' },
-  { name: 'allow_all', label: 'Allow all' },
+  { name: 'read_only', label: 'Read only', description: 'Reads files and the web on its own. Asks before changing files or running commands.' },
+  { name: 'accept_edits', label: 'Accept edits', description: 'Also creates and edits files without asking. Asks before running commands.' },
+  { name: 'allow_all', label: 'Allow all', description: 'Runs commands and changes files without asking. Use only in folders you trust.', risky: true },
 ];
 const reasoningOptions = [
   { name: 'low', label: 'Low' },
@@ -26,15 +27,15 @@ const reasoningOptions = [
 function replyReducer(state, event) {
   switch (event.type) {
     case 'start':
-      return state.phase === 'idle' ? { phase: 'streaming', text: '', rate: 0, tools: [], startedAt: Date.now(), conversation: event.conversation, project: event.project, revision: event.revision } : state;
+      return state.phase === 'idle' ? { phase: 'streaming', text: '', rate: 0, tools: [], startedAt: Date.now(), conversation: event.conversation, project: event.project, revision: event.revision, loadingModel: event.loadingModel } : state;
     case 'tool':
-      return state.phase === 'idle' ? state : { ...state, tools: state.tools.some((tool) => tool.id === event.tool.id) ? state.tools.map((tool) => tool.id === event.tool.id ? event.tool : tool) : [...state.tools, event.tool] };
+      return state.phase === 'idle' ? state : { ...state, loadingModel: false, tools: state.tools.some((tool) => tool.id === event.tool.id) ? state.tools.map((tool) => tool.id === event.tool.id ? event.tool : tool) : [...state.tools, event.tool] };
     case 'meta':
       return state.phase === 'idle' ? state : { ...state, ...(event.conversation != null ? { conversation: event.conversation, project: event.project } : {}), ...(event.work_seconds != null ? { workSeconds: event.work_seconds } : {}) };
     case 'reset':
       return state.phase === 'idle' ? state : { ...state, text: '' };
     case 'token':
-      return state.phase === 'streaming' ? { ...state, text: event.text, rate: event.rate } : state;
+      return state.phase === 'streaming' ? { ...state, loadingModel: false, text: event.text, rate: event.rate } : state;
     case 'stop':
       return state.phase === 'streaming' ? { ...state, phase: 'stopping' } : state;
     case 'finish':
@@ -160,11 +161,13 @@ export default function App() {
     setError('');
     setSession((current) => ({ ...current, messages: [...current.messages, prompt] }));
     setInput('');
-    dispatchReply({ type: 'start', conversation: session.currentChat, project: session.currentProject, revision: session.revision });
+    // The backend loads the model on the first message, which can take a
+    // while; say so instead of showing an idle 0 tok/s counter.
+    dispatchReply({ type: 'start', conversation: session.currentChat, project: session.currentProject, revision: session.revision, loadingModel: catalog?.phase !== 'ready' });
 
     try {
       await streamChat(text, {
-        reasoningLevel,
+        reasoningLevel: effort,
         revision: session.revision,
         signal: controller.signal,
         onTool: (tool) => {
@@ -233,6 +236,8 @@ export default function App() {
         if (failure) setError(failure);
         dispatchReply({ type: 'finish' });
       }
+      // Pick up the model's new phase (loaded, or failed to load).
+      api.models().then(setCatalog).catch(() => {});
     }
   }
 
@@ -341,7 +346,14 @@ export default function App() {
 
   const { messages, chats, currentChat, projects, currentProject, workspace } = session;
   const model = catalog?.tiers.find((item) => item.name === catalog.current);
-  const hasEffort = !model?.reasoning_levels || model.reasoning_levels.length > 0;
+  // Offer only the levels this model's chat template accepts; a saved level
+  // it does not support falls back to Medium (or its first level).
+  const supportedLevels = model?.reasoning_levels ?? reasoningOptions.map((option) => option.name);
+  const effortOptions = reasoningOptions.filter((option) => supportedLevels.includes(option.name));
+  const hasEffort = effortOptions.length > 0;
+  const effort = effortOptions.some((option) => option.name === reasoningLevel) ? reasoningLevel
+    : (effortOptions.find((option) => option.name === 'medium') ?? effortOptions[0])?.name ?? 'medium';
+  const effortLabel = effortOptions.find((option) => option.name === effort)?.label;
   const projectName = projects.find((project) => project.path === currentProject)?.name ?? currentProject;
   const viewingReply = reply.phase !== 'idle' && reply.project === currentProject && (reply.conversation != null ? reply.conversation === currentChat : reply.revision === session.revision);
   const isHero = messages.length === 0 && !viewingReply;
@@ -395,7 +407,7 @@ export default function App() {
             }
           />
           {isHero && <Dither className="pane-dither" />}
-          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} startedAt={reply.startedAt} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} />}
+          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} startedAt={reply.startedAt} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel ? `Loading ${model?.label ?? 'model'}…` : null} />}
           {error && (
             <div className="dock" style={{ paddingBottom: 0 }}>
               <div className="error-bubble" role="alert">{error}</div>
@@ -425,26 +437,26 @@ export default function App() {
             />
             <div className="meta">
               <div className="model">
-                <button type="button" className="model-trigger" aria-label={`Tool permissions: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Select permissions" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
+                <button type="button" className={`model-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`Tool permissions: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Select permissions" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
                   <span>{permissionOptions.find((option) => option.name === permissionMode)?.label}</span>
                 </button>
-                <ModelMenu open={menu === 'permissions'} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="Tool permissions" heading="Select permissions" />
+                <ModelMenu open={menu === 'permissions'} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="Tool permissions" heading="Select permissions" wide />
               </div>
               <div className="model">
                 <button
                   type="button"
                   className="model-trigger"
-                  aria-label={`${model?.label || 'Select model'}${hasEffort ? `, ${reasoningOptions.find((option) => option.name === reasoningLevel)?.label} effort` : ''}`}
+                  aria-label={`${model?.label || 'Select model'}${hasEffort ? `, ${effortLabel} effort` : ''}`}
                   title="Select model and effort"
                   aria-haspopup="dialog"
                   aria-expanded={menu === 'reasoning' || modelOpen}
                   disabled={reply.phase !== 'idle'}
                   onClick={() => setMenu(menu === 'reasoning' || modelOpen ? null : hasEffort ? 'reasoning' : 'model')}
                 >
-                  <span>{model?.label || 'Select model'} {hasEffort && <span className="trigger-sub">{reasoningOptions.find((option) => option.name === reasoningLevel)?.label}</span>}</span>
+                  <span>{model?.label || 'Select model'} {hasEffort && <span className="trigger-sub">{effortLabel}</span>}</span>
                 </button>
                 {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} />}
-                <EffortMenu open={hasEffort && menu === 'reasoning' && reply.phase === 'idle'} options={reasoningOptions} value={reasoningLevel} modelLabel={model?.label}
+                <EffortMenu open={hasEffort && menu === 'reasoning' && reply.phase === 'idle'} options={effortOptions} value={effort} modelLabel={model?.label}
                   onSelectModel={() => setMenu('model')}
                   onChange={(level) => {
                     setReasoningLevel(level);

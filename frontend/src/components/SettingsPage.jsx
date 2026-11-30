@@ -11,11 +11,20 @@ function formatSize(bytes) {
   return `${(bytes / 1e9).toFixed(1)} GB`;
 }
 
+// [label, tone] where tone is the badge style: compatible, may-be-slow, or
+// insufficient-memory.
 function compatibility(model, system) {
   if (!system) return null;
-  if (system.gpu_type === 'discrete' && system.vram_available_gb >= model.min_vram_gb) return 'Compatible';
-  if (system.ram_available_gb >= model.min_ram_gb) return 'May be slow';
-  return system.gpu_type === 'discrete' ? 'Insufficient memory' : null;
+  const { gpu_type: gpu, vram_available_gb: vram, ram_available_gb: ram } = system;
+  if (gpu === 'discrete') {
+    if (vram >= model.min_vram_gb) return ['Runs on GPU', 'compatible'];
+    return ram >= model.min_ram_gb ? ['Partly on CPU, slower', 'may-be-slow'] : ['Not enough memory', 'insufficient-memory'];
+  }
+  // An iGPU's memory is shared system RAM, so it needs the RAM target.
+  if (gpu === 'integrated') {
+    return vram >= model.min_ram_gb ? ['Runs on integrated GPU', 'compatible'] : ['Not enough memory', 'insufficient-memory'];
+  }
+  return ram >= model.min_ram_gb ? ['CPU only, slow', 'may-be-slow'] : ['Not enough memory', 'insufficient-memory'];
 }
 
 function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
@@ -51,7 +60,7 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
         <span>{model.min_vram_gb} GiB GPU target</span>
         <span>{model.min_ram_gb} GiB RAM target</span>
         <span>{formatSize(model.size_bytes ?? model.remote_bytes)}</span>
-        {compat && <span className={`compat ${compat.toLowerCase().replaceAll(' ', '-')}`}>{compat}</span>}
+        {compat && <span className={`compat ${compat[1]}`}>{compat[0]}</span>}
       </div>
 
       {downloading && (
@@ -255,9 +264,12 @@ export default function SettingsPage({
               {system?.ram_total_gb > 0 && (
                 <div className="hw-panel">
                   <span>System RAM: {system.ram_available_gb ?? '—'}/{system.ram_total_gb} GiB available</span>
-                  {system.gpu_type === 'discrete' && (
-                    <span>GPU: {system.vram_available_gb}/{system.vram_total_gb} GiB available</span>
+                  {system.gpu_name && (
+                    <span>
+                      {system.gpu_type === 'integrated' ? 'Integrated GPU' : 'GPU'}: {system.gpu_name} · {system.vram_available_gb}/{system.vram_total_gb} GiB available
+                    </span>
                   )}
+                  {system.gpu_type === 'none' && <span>No supported GPU found</span>}
                 </div>
               )}
               {pollError && <div className="progress-error" role="alert">{pollError}</div>}

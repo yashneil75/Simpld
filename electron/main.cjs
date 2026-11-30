@@ -101,6 +101,10 @@ function createWindow(port) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    // Below 720px the stylesheet hides the sidebar, leaving no way to reach
+    // chats or settings, so never let the window get that narrow.
+    minWidth: 760,
+    minHeight: 520,
     // Hidden title bar with native caption buttons: the web page keeps drawing
     // its own header (TopBar/SettingsPage), -webkit-app-region strips give the
     // native drag, and Windows paints the system minimize/maximize/close

@@ -34,8 +34,8 @@ def _cpu_counts() -> tuple[int, int]:
     return physical, logical
 
 
-def _gpu_devices() -> list[tuple[int, int]]:
-    """(device type, free bytes) for each GPU or iGPU ggml can see."""
+def _gpu_devices() -> list[tuple[int, int, int, str]]:
+    """(device type, free bytes, total bytes, name) for each GPU or iGPU ggml sees."""
     try:
         from llama_cpp import _ggml
         from llama_cpp._ctypes_extensions import load_shared_library
@@ -51,6 +51,8 @@ def _gpu_devices() -> list[tuple[int, int]]:
         base.ggml_backend_dev_memory.restype = None
         base.ggml_backend_dev_memory.argtypes = [
             ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t)]
+        base.ggml_backend_dev_description.restype = ctypes.c_char_p
+        base.ggml_backend_dev_description.argtypes = [ctypes.c_void_p]
         devices = []
         for index in range(ggml.ggml_backend_dev_count()):
             device = ggml.ggml_backend_dev_get(index)
@@ -58,10 +60,23 @@ def _gpu_devices() -> list[tuple[int, int]]:
             if kind in (_DEV_GPU, _DEV_IGPU):
                 free, total = ctypes.c_size_t(), ctypes.c_size_t()
                 base.ggml_backend_dev_memory(device, ctypes.byref(free), ctypes.byref(total))
-                devices.append((kind, free.value))
+                name = (base.ggml_backend_dev_description(device) or b"").decode(errors="replace")
+                devices.append((kind, free.value, total.value, name))
         return devices
     except Exception:
         return []
+
+
+def gpu() -> dict | None:
+    """The GPU llama.cpp will run on: discrete if present, else integrated."""
+    devices = _gpu_devices()
+    discrete = [device for device in devices if device[0] == _DEV_GPU]
+    pool = discrete or devices
+    if not pool:
+        return None
+    kind, free, total, name = max(pool, key=lambda device: device[1])
+    return {"type": "discrete" if discrete else "integrated", "name": name,
+            "free_bytes": free, "total_bytes": total}
 
 
 def _shape(path: Path) -> tuple[int, float, int]:
@@ -123,7 +138,7 @@ def _ram_available() -> int:
 def settings(path: Path, n_ctx: int) -> dict:
     """Llama() keyword arguments for this machine."""
     devices = _gpu_devices()
-    discrete = [free for kind, free in devices if kind == _DEV_GPU]
+    discrete = [free for kind, free, *_ in devices if kind == _DEV_GPU]
     on_gpu = bool(devices)
     # llama.cpp uses an iGPU only when no discrete GPU exists, and an iGPU
     # always takes every layer: its memory is system RAM, so nothing spills.
@@ -140,7 +155,7 @@ def settings(path: Path, n_ctx: int) -> dict:
     if discrete:
         budget = sum(discrete) - _RESERVE
     elif devices:
-        budget = max(free for _, free in devices) - _RESERVE
+        budget = max(free for _, free, *_ in devices) - _RESERVE
     else:
         budget = _ram_available() - _RESERVE
 

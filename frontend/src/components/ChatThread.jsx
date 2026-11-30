@@ -61,7 +61,7 @@ function formatDuration(total) {
   return units.filter(([value]) => value > 0).map(([value, unit]) => `${value} ${unit}${value === 1 ? '' : 's'}`).join(' ') || '0 seconds';
 }
 
-function Message({ role, content, streaming, tokPerSec, toolRuns = [], workSeconds }) {
+function Message({ role, content, streaming, tokPerSec, streamStatus, toolRuns = [], workSeconds }) {
   const copyBtn = useRef(null);
 
   const copy = async () => {
@@ -97,7 +97,7 @@ function Message({ role, content, streaming, tokPerSec, toolRuns = [], workSecon
       {streaming && (
         <div className="stream-spinner">
           <Spinner />
-          <TokPerSec tokPerSec={tokPerSec} />
+          {streamStatus ? <span className="tokps" role="status">{streamStatus}</span> : <TokPerSec tokPerSec={tokPerSec} />}
         </div>
       )}
       {!streaming && workSeconds != null && <div className="worked-for">Worked for {formatDuration(workSeconds)}</div>}
@@ -118,7 +118,7 @@ function Message({ role, content, streaming, tokPerSec, toolRuns = [], workSecon
   );
 }
 
-export default function ChatThread({ messages, streamingText, streamingTools = [], startedAt, workSeconds, tokPerSec }) {
+export default function ChatThread({ messages, streamingText, streamingTools = [], startedAt, workSeconds, tokPerSec, streamStatus }) {
   const ref = useRef(null);
   const stickToBottom = useRef(true);
 
@@ -147,7 +147,7 @@ export default function ChatThread({ messages, streamingText, streamingTools = [
   return (
     <main ref={ref} className="thread" aria-live="polite" onScroll={onScroll}>
       {displayed.map((m, i) => (
-        <Message key={i} role={m.role} content={m.content || ''} toolRuns={activityFor(m)} streaming={m.streaming} startedAt={m.startedAt} workSeconds={m.work_seconds} tokPerSec={tokPerSec} />
+        <Message key={i} role={m.role} content={m.content || ''} toolRuns={activityFor(m)} streaming={m.streaming} startedAt={m.startedAt} workSeconds={m.work_seconds} tokPerSec={tokPerSec} streamStatus={m.streaming ? streamStatus : null} />
       ))}
     </main>
   );

@@ -791,6 +791,10 @@ button.foot-status:hover { background: var(--surface); color: var(--ink); box-sh
 .model-trigger:disabled { opacity: .5; cursor: default; }
 .model-trigger[hidden] { display: none; }
 .model-trigger .trigger-sub { color: var(--accent); }
+.model-trigger.is-risky { border-color: #fde68a; background: #b4530912; color: var(--warn); }
+.selector-popover.is-wide { width: 320px; }
+.menu-option.is-risky .opt-name,
+.menu-option.is-risky .opt-desc { color: var(--warn); }
 .model-trigger svg { width: 12px; height: 12px; transition: transform .15s ease; }
 .model-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
 

@@ -212,38 +212,22 @@ def health() -> dict:
 
 @app.get("/api/system")
 def system_info() -> dict:
-    import subprocess
-
     import psutil
+
+    from backend import hardware
 
     ram = psutil.virtual_memory()
     gib = 1024**3
-    vram_total = vram_free = None
-    gpu_type = "unknown"
-    try:
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        output = subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=memory.total,memory.free", "--format=csv,noheader,nounits"],
-            stderr=subprocess.DEVNULL, text=True, timeout=5, creationflags=flags,
-        )
-        devices = []
-        for line in output.splitlines():
-            try:
-                total, free = (float(value) / 1024 for value in line.split(","))
-                devices.append((total, free))
-            except ValueError:
-                continue
-        if devices:
-            vram_total, vram_free = max(devices, key=lambda device: device[1])
-            gpu_type = "discrete"
-    except (OSError, subprocess.SubprocessError):
-        pass
+    # Ask llama.cpp itself, so CUDA, Vulkan (Intel/AMD, including iGPUs) and
+    # Metal devices are all seen, not just NVIDIA cards.
+    gpu = hardware.gpu()
     return {
         "ram_total_gb": round(ram.total / gib, 1),
         "ram_available_gb": round(ram.available / gib, 1),
-        "vram_total_gb": round(vram_total, 1) if vram_total is not None else None,
-        "vram_available_gb": round(vram_free, 1) if vram_free is not None else None,
-        "gpu_type": gpu_type,
+        "vram_total_gb": round(gpu["total_bytes"] / gib, 1) if gpu else None,
+        "vram_available_gb": round(gpu["free_bytes"] / gib, 1) if gpu else None,
+        "gpu_type": gpu["type"] if gpu else "none",
+        "gpu_name": gpu["name"] if gpu else None,
     }
 
 
