@@ -25,6 +25,9 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.factory = MagicMock(return_value=self.llm)
         patches = [
             patch("llama_cpp.Llama", self.factory),
+            patch("backend.model.hardware.settings", return_value={
+                "n_ctx": 4096, "n_gpu_layers": -1, "n_threads": 4,
+            }),
             patch("backend.model.download.download_for_runtime", new=AsyncMock(
                 return_value=Path("model.gguf"),
             )),
@@ -78,8 +81,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.runtime.status()["error"])
         self.factory.assert_called_with(
             model_path=str(Path("model.gguf").resolve()),
-            n_ctx=config.MODELS[config.DEFAULT_MODEL]["ctx"], n_gpu_layers=-1,
-            flash_attn=True, type_k=2, type_v=2, swa_full=False, verbose=False,
+            n_ctx=4096, n_gpu_layers=-1, n_threads=4,
+            flash_attn=True, type_k=2, type_v=2, swa_full=False, no_perf=True, verbose=False,
         )
 
     async def test_stream_preserves_reasoning_markers_and_conversation(self):
