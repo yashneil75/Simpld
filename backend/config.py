@@ -52,7 +52,8 @@ MODELS = {
         "label": "Nanbeige 4.2 3B",
         "repo": "bartowski/Nanbeige_Nanbeige4.2-3B-GGUF",
         "file": "Nanbeige_Nanbeige4.2-3B-Q8_0.gguf",
-        "ctx": 262144,
+        # 72K: the model loops its layers twice, doubling the KV cache per token.
+        "ctx": 73728,
         "reasoning": True,
         "reasoning_levels": [],
         "size_gb": 4.43,
@@ -60,7 +61,7 @@ MODELS = {
         "min_ram_gb": 8,
         "arch": "Nanbeige",
         "quant": "Q8_0",
-        "kv_cache": "q8_0",
+        "kv_cache": "q4_0",
         "description": "Compact 3B reasoning and agentic model (bartowski Q8_0 GGUF)",
         # Nanbeige card: temp 0.6 for reasoning/chat (1.0 for agentic), top_p 0.95, top_k 20.
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,

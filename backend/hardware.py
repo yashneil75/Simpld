@@ -115,7 +115,10 @@ def _shape(path: Path, kv_type: str = "q4_0") -> tuple[int, float, int]:
         else:
             interval = (ints(f"{arch}.full_attention_interval") or [1])[0]
             elements = (layers // max(interval, 1)) * kv_heads[0] * (key + value)
-        return layers, elements * KV_BYTES_PER_ELEMENT[kv_type], trained
+        # Looped models (e.g. Nanbeige: num_loops = 2) run every layer several
+        # times, and each pass keeps its own KV cache.
+        loops = max((ints(f"{arch}.num_loops") or [1])[0], 1)
+        return layers, elements * loops * KV_BYTES_PER_ELEMENT[kv_type], trained
     finally:
         llama_cpp.llama_model_free(model)
 
