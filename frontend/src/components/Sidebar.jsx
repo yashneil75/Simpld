@@ -131,7 +131,7 @@ export default function Sidebar({
             </div>
           ) : (
             <button type="button" className="foot-status as-button" onClick={onOpenSettings}>
-              {update.phase === 'ready' ? 'Update ready to install' : `Update available ? v${update.version}`}
+              {update.phase === 'ready' ? 'Update ready to install' : `Update available · v${update.version}`}
             </button>
           )}
         </div>

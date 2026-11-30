@@ -72,6 +72,15 @@ export default function App() {
       return 'medium';
     }
   });
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('simpld.theme');
+      return saved === 'light' || saved === 'dark' ? saved : 'system';
+    } catch {
+      return 'system';
+    }
+  });
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
   const [reply, dispatchReply] = useReducer(replyReducer, idle);
   const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState('');
@@ -140,6 +149,23 @@ export default function App() {
   }, [ask]);
 
   useEffect(() => () => stream.current?.abort(), []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'system') delete root.dataset.theme;
+    else root.dataset.theme = theme;
+    try { localStorage.setItem('simpld.theme', theme); } catch { /* Storage may be unavailable. */ }
+    // Electron: match the native caption buttons and window background.
+    window.electron?.setTheme?.(theme).catch(console.error);
+  }, [theme]);
+
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!query) return undefined;
+    const onChange = (event) => setSystemDark(event.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   const stopStream = () => {
     if (!stream.current) return;
@@ -387,6 +413,8 @@ export default function App() {
           onToggleConfirmDelete={saveConfirmDelete}
           update={update}
           error={error}
+          theme={theme}
+          onThemeChange={setTheme}
         />
       ) : (
         <div className={`pane${isHero ? ' is-hero' : ''}`}>
@@ -406,7 +434,7 @@ export default function App() {
               />
             }
           />
-          {isHero && <Dither className="pane-dither" />}
+          {isHero && <Dither className="pane-dither" dark={theme === 'dark' || (theme === 'system' && systemDark)} />}
           {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} startedAt={reply.startedAt} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel ? `Loading ${model?.label ?? 'model'}…` : null} />}
           {error && (
             <div className="dock" style={{ paddingBottom: 0 }}>
@@ -446,24 +474,37 @@ export default function App() {
                 <button
                   type="button"
                   className="model-trigger"
-                  aria-label={`${model?.label || 'Select model'}${hasEffort ? `, ${effortLabel} effort` : ''}`}
-                  title="Select model and effort"
-                  aria-haspopup="dialog"
-                  aria-expanded={menu === 'reasoning' || modelOpen}
+                  aria-label={`Model: ${model?.label || 'none selected'}`}
+                  title="Select model"
+                  aria-haspopup="menu"
+                  aria-expanded={modelOpen}
                   disabled={reply.phase !== 'idle'}
-                  onClick={() => setMenu(menu === 'reasoning' || modelOpen ? null : hasEffort ? 'reasoning' : 'model')}
+                  onClick={() => setMenu(modelOpen ? null : 'model')}
                 >
-                  <span>{model?.label || 'Select model'} {hasEffort && <span className="trigger-sub">{effortLabel}</span>}</span>
+                  <span>{model?.label || 'Select model'}</span>
                 </button>
-                {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} />}
-                <EffortMenu open={hasEffort && menu === 'reasoning' && reply.phase === 'idle'} options={effortOptions} value={effort} modelLabel={model?.label}
-                  onSelectModel={() => setMenu('model')}
+                {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} wide />}
+              </div>
+              {hasEffort && <div className="model">
+                <button
+                  type="button"
+                  className="model-trigger"
+                  aria-label={`Reasoning effort: ${effortLabel}`}
+                  title="Reasoning effort"
+                  aria-haspopup="dialog"
+                  aria-expanded={menu === 'reasoning'}
+                  disabled={reply.phase !== 'idle'}
+                  onClick={() => setMenu(menu === 'reasoning' ? null : 'reasoning')}
+                >
+                  <span className="trigger-sub">{effortLabel}</span>
+                </button>
+                <EffortMenu open={menu === 'reasoning' && reply.phase === 'idle'} options={effortOptions} value={effort}
                   onChange={(level) => {
                     setReasoningLevel(level);
                     try { localStorage.setItem('simpld.reasoningLevel', level); } catch { /* Storage may be unavailable. */ }
                   }}
                 />
-              </div>
+              </div>}
             </div>
           </div>
         </div>

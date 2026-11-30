@@ -1,4 +1,5 @@
 import { BIN, CHECK } from './icons.jsx';
+import { useMenuKeys } from '../hooks/useMenuKeys.js';
 
 export default function ProjectMenu({
   open,
@@ -8,9 +9,10 @@ export default function ProjectMenu({
   onOpen,
   onDelete,
 }) {
+  const ref = useMenuKeys(open);
   if (!open) return null;
   return (
-    <div className="project-menu menu" role="menu" aria-label="Project folder">
+    <div ref={ref} className="project-menu menu" role="menu" aria-label="Project folder">
       {projects.map(({ path, name }) => (
         <div key={path} className="menu-row">
           <button

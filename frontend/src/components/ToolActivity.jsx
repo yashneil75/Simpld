@@ -1,10 +1,44 @@
-import { SEARCH } from './icons.jsx';
+import { EDIT, FILE, GLOBE, IDEA, SEARCH, TERMINAL } from './icons.jsx';
 import { useLayoutEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
+const TOOLS = {
+  search_web: { icon: SEARCH, verb: 'Searched the web for ' },
+  web_fetch: { icon: GLOBE, verb: 'Read ' },
+  read_file: { icon: FILE, verb: 'Read ' },
+  write_file: { icon: EDIT, verb: 'Write ' },
+  edit_file: { icon: EDIT, verb: 'Edit ' },
+  shell: { icon: TERMINAL, verb: 'Run ' },
+};
+
+const STATUS = {
+  awaiting_permission: 'Needs permission', denied: 'Denied', running: 'Running…', error: 'Failed', cancelled: 'Stopped',
+};
+
 function ActivityText({ content }) {
   return <div className="activity-model-message"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{content.replace(/<\/?(?:think|thinking)>/g, '\n\n')}</ReactMarkdown></div>;
+}
+
+function summarize(runs, streaming) {
+  const has = (...names) => runs.some((run) => names.includes(run.name));
+  const ran = has('shell');
+  const files = has('read_file', 'write_file', 'edit_file');
+  const searched = has('search_web');
+  const fetched = has('web_fetch');
+  if (runs.some((run) => run.status === 'awaiting_permission')) return ['Waiting for permission', ran ? TERMINAL : EDIT];
+  if (runs.some((run) => run.status === 'running') || streaming) {
+    const last = TOOLS[runs.at(-1)?.name];
+    return ['Working', last?.icon ?? IDEA];
+  }
+  if (files || ran) {
+    const parts = [files && 'Worked with files', ran && (files ? 'ran commands' : 'Ran commands'), (searched || fetched) && 'browsed the web'];
+    return [parts.filter(Boolean).join(', '), ran && !files ? TERMINAL : has('write_file', 'edit_file') ? EDIT : FILE];
+  }
+  if (searched && fetched) return ['Searched the web, read pages', SEARCH];
+  if (searched) return ['Searched the web', SEARCH];
+  if (fetched) return ['Read web pages', GLOBE];
+  return ['Thought through the response', IDEA];
 }
 
 export default function ToolActivity({ runs = [], thinking = '', streaming = false }) {
@@ -16,17 +50,13 @@ export default function ToolActivity({ runs = [], thinking = '', streaming = fal
   }, [runs, thinking, open]);
   if (!runs.length && !thinking) return null;
   const running = runs.some((run) => run.status === 'running');
-  const awaiting = runs.some((run) => run.status === 'awaiting_permission');
-  const local = runs.some((run) => ['shell', 'read_file', 'write_file', 'edit_file'].includes(run.name));
-  const searched = runs.some((run) => run.name === 'search_web');
-  const fetched = runs.some((run) => run.name === 'web_fetch');
-  const title = awaiting ? 'Waiting for permission' : running || streaming ? 'Working' : local ? `Worked with files${runs.some((run) => run.name === 'shell') ? ', ran commands' : ''}${searched || fetched ? ', browsed the web' : ''}` : searched && fetched ? 'Searched the web, read pages' : searched ? 'Searched the web' : fetched ? 'Read web pages' : 'Thought through the response';
+  const [title, icon] = summarize(runs, streaming);
   return <details className="tool-activity" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary>{SEARCH}<span>{title}</span>{running && <span className="spinner" />}<span className="tool-chevron">›</span></summary>
+    <summary>{icon}<span>{title}</span>{running && <span className="spinner" />}<span className="tool-chevron">›</span></summary>
     <div className="tool-activity-list" ref={list} onScroll={(event) => { const el = event.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>{runs.map((run) => run.type === 'message' ? <ActivityText key={run.id} content={run.content} /> : <div className="tool-activity-row" key={run.id}>
-      {SEARCH}<div>
-        <div className="tool-activity-label">{{ search_web: 'Searched the web for ', web_fetch: 'Read ', read_file: 'Read ', write_file: 'Write ', edit_file: 'Edit ', shell: 'Run ' }[run.name]}{run.arguments?.query || run.arguments?.url || run.arguments?.path || run.arguments?.command || run.name}
-          <span className="tool-run-status">{run.status === 'awaiting_permission' ? 'Needs permission' : run.status === 'denied' ? 'Denied' : run.status === 'running' ? 'Running…' : run.status === 'error' ? 'Failed' : run.status === 'cancelled' ? 'Stopped' : ''}</span>
+      {TOOLS[run.name]?.icon ?? IDEA}<div>
+        <div className="tool-activity-label">{TOOLS[run.name]?.verb}{run.arguments?.query || run.arguments?.url || run.arguments?.path || run.arguments?.command || run.name}
+          <span className="tool-run-status">{STATUS[run.status] ?? ''}</span>
         </div>
         {run.result?.error && <div className="tool-run-error">{run.result.error}</div>}
         {run.result?.output != null && <pre className="tool-output">{run.result.output}{run.result.truncated ? '\n[Output truncated]' : ''}{`\nExit code: ${run.result.exit_code}`}</pre>}
