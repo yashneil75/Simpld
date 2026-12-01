@@ -91,10 +91,14 @@ class ModelManager:
         from llama_cpp.llama_chat_format import Jinja2ChatFormatter
 
         path = path.resolve()
+        # GPU offload, context, batch sizes, and threads for this machine.
+        settings = hardware.settings(path, config.MODELS[self.name]["ctx"])
         self._llm = Llama(
             model_path=str(path),
-            # GPU offload, context, batch sizes, and threads for this machine.
-            **hardware.settings(path, config.MODELS[self.name]["ctx"]),
+            **settings,
+            # With every layer on the GPU, a memory-mapped file only leaves a
+            # second copy of the weights in RAM (on an iGPU, the GPU copy is RAM too).
+            use_mmap=settings["n_gpu_layers"] != -1,
             flash_attn=True,
             type_k=GGML_TYPE_Q4_0,
             type_v=GGML_TYPE_Q4_0,

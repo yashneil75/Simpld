@@ -81,7 +81,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.runtime.status()["error"])
         self.factory.assert_called_with(
             model_path=str(Path("model.gguf").resolve()),
-            n_ctx=4096, n_gpu_layers=-1, n_threads=4,
+            n_ctx=4096, n_gpu_layers=-1, n_threads=4, use_mmap=False,
             flash_attn=True, type_k=2, type_v=2, swa_full=False, no_perf=True, verbose=False,
         )
 
