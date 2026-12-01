@@ -22,16 +22,19 @@ class LibraryTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_catalogue_displays_exact_requested_artifact(self):
-        self.assertEqual(list(config.MODELS), [MODEL, "Ornith-1.5-9B"])
+        self.assertEqual(list(config.MODELS), [MODEL, "Ornith-1.5-9B", "Qwen3.5-4B"])
         spec = config.MODELS[MODEL]
         self.assertEqual(spec["repo"], "prism-ml/Ternary-Bonsai-2.5-27B-GGUF")
         self.assertEqual(spec["file"], "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf")
-        entry, ornith = download.library()
+        entry, ornith, qwen = download.library()
         self.assertEqual(entry["label"], "Bonsai 2.5 27B")
         self.assertFalse(entry["downloaded"])
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
         self.assertEqual(ornith["repo"], "ornith-ai/Ornith-1.5-9B-GGUF")
         self.assertEqual(ornith["quant"], "Q5_K_M")
+        self.assertEqual(qwen["repo"], "unsloth/Qwen3.5-4B-GGUF")
+        self.assertEqual(config.MODELS[qwen["id"]]["file"], "Qwen3.5-4B-Q6_K.gguf")
+        self.assertEqual(qwen["quant"], "Q6_K")
 
     def test_discover_and_delete_nested_artifact(self):
         path = config.MODEL_DIR / "manually-downloaded" / config.MODELS[MODEL]["file"]

@@ -48,4 +48,21 @@ MODELS = {
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
+    "Qwen3.5-4B": {
+        "label": "Qwen 3.5 4B",
+        "repo": "unsloth/Qwen3.5-4B-GGUF",
+        "file": "Qwen3.5-4B-Q6_K.gguf",
+        "ctx": 131072,
+        "reasoning": True,
+        "reasoning_levels": [],
+        "size_gb": 3.53,
+        "min_vram_gb": 6,
+        "min_ram_gb": 8,
+        "arch": "Qwen3.5",
+        "quant": "Q6_K",
+        "description": "Small Qwen 3.5 for local chat and coding on lighter hardware",
+        # Qwen3.5 card, thinking mode for precise coding tasks.
+        "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
+                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+    },
 }
