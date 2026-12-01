@@ -1,4 +1,4 @@
-/* Simpld site behaviour: dither fields, the hero demo, tabbed code
+/* Simpld site behaviour: sticker clusters, the hero demo, tabbed code
    panels, the closing terminal, reveal-on-scroll and build detection
    on the downloads page. Every block checks for its elements first,
    so one file serves both pages. */
@@ -67,20 +67,56 @@
     }
   }
 
-  /* ---------- dither fields ---------- */
-  if (window.SimpldDither) {
-    var D = window.SimpldDither;
-    D.mount(document.getElementById("hero-dither"), {
-      field: D.fields.dunes,
-      palette: ["#fafafa", "#eef2fa", "#dfe6f5", "#c5d3ef", "#9fb5e6", "#6f91dc", "#4a73d6"],
-      pixel: 3
+  /* ---------- stickers ----------
+     Clusters ([data-layout]) and single stickers ([data-art]) come from
+     sticker-art.js, generated from the app's frontend/src/stickers/art.js.
+     Intro: white frame, page fades in (~450 ms), stickers pop with a
+     springy stagger, then confetti wobbles (JS rotate). */
+  var S = window.SimpldStickerArt;
+  var wobblers = [];
+  if (S) {
+    var confetti = {};
+    S.confetti.forEach(function (k) { confetti[k] = true; });
+    var pct = function (n) { return n + "%"; };
+    document.querySelectorAll("[data-layout]").forEach(function (box, b) {
+      var lay = S.layouts[box.dataset.layout];
+      if (!lay) return;
+      var base = box.closest(".hero") ? 450 : 0;
+      lay.bg.forEach(function (c, i) {
+        var el = document.createElement("span");
+        el.className = "stk-bg";
+        el.style.cssText = "left:" + pct(c[0] - c[2] / 2) + ";top:" + pct(c[1] - c[2] / 2) + ";width:" + pct(c[2]) + ";animation-delay:" + (base + i * 60) + "ms";
+        box.append(el);
+      });
+      lay.items.forEach(function (it, i) {
+        var el = document.createElement("span"), art = document.createElement("span");
+        el.className = "stk" + (confetti[it[0]] ? " is-confetti" : "");
+        el.style.cssText = "left:" + pct(it[1] - it[3] / 2) + ";top:" + pct(it[2] - it[3] / 2) + ";width:" + pct(it[3]) + ";animation-delay:" + (base + 120 + i * 70 + (b % 2) * 35) + "ms" + (it[5] ? ";color:" + it[5] : "");
+        art.className = "stk-art";
+        art.style.transform = "rotate(" + it[4] + "deg)";
+        art.innerHTML = S.art[it[0]];
+        if (confetti[it[0]]) wobblers.push({ el: art, base: it[4], phase: wobblers.length * 1.7, speed: 0.0011 + (wobblers.length % 3) * 0.00035 });
+        el.append(art);
+        box.append(el);
+      });
+      box.setAttribute("aria-hidden", "true");
     });
-    D.mount(document.getElementById("closing-dither"), {
-      field: D.fields.orbit,
-      palette: ["#f4f6fb", "#e3e9f7", "#c9d5f1", "#a6bbea", "#7a9ae2", "#4f78dc", "#2f5fd6"],
-      pixel: 3,
-      speed: 0.8
+    document.querySelectorAll("[data-art]").forEach(function (el) {
+      el.innerHTML = S.art[el.dataset.art] || "";
+      el.setAttribute("aria-hidden", "true");
     });
+  }
+  requestAnimationFrame(function () {
+    setTimeout(function () { document.body.classList.replace("intro", "ready"); }, reduce ? 0 : 120);
+  });
+  if (!reduce && wobblers.length) {
+    (function wobble(t) {
+      for (var i = 0; i < wobblers.length; i++) {
+        var w = wobblers[i];
+        w.el.style.transform = "rotate(" + (w.base + Math.sin(t * w.speed + w.phase) * 14) + "deg)";
+      }
+      requestAnimationFrame(wobble);
+    })(0);
   }
 
   var year = document.getElementById("year");
@@ -278,14 +314,15 @@
       }
       if (primary) {
         primary.href = REL + BUILDS[key].file;
-        primary.querySelector("[data-label]").textContent = "Download · " + BUILDS[key].label;
+        primary.querySelector("[data-label]").textContent = "Download for " + { windows: "Windows", macos: "macOS", linux: "Linux" }[os];
+        primary.title = BUILDS[key].label + " · " + BUILDS[key].file;
       }
     }
   }
 
   /* ---------- reveal on scroll ---------- */
   if (!reduce && "IntersectionObserver" in window) {
-    var targets = document.querySelectorAll(".section-intro > *, .cell, .split-copy > *, .split-visual > *, .dash-preview, .price-copy > *, .calc, .closing-frame > *");
+    var targets = document.querySelectorAll(".section-head > *, .section .card, .build-col, .split > div:first-child > *, .term-card");
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }

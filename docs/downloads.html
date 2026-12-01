@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#fafafa" />
+  <meta name="theme-color" content="#fefefd" />
   <meta name="description" content="Download Simpld, a free, offline AI chat app that runs entirely on your own GPU. Builds for Windows, macOS and Linux." />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Simpld — Downloads" />
@@ -12,25 +12,20 @@
   <link rel="icon" type="image/svg+xml" href="assets/mark.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
-<body data-page="downloads">
+<body data-page="downloads" class="intro">
   <a class="skip" href="#main">Skip to content</a>
 
-  <a class="launch-strip" href="https://github.com/yashneil75/Simpld/releases">
-    <span class="launch-dot" aria-hidden="true"></span> Free &amp; open source <span class="launch-sep" aria-hidden="true">·</span> <span class="launch-cta">Browse every release on GitHub →</span>
-  </a>
-
-  <!-- ===================== NAV ===================== -->
   <header class="nav" id="top">
-    <div class="nav-inner">
+    <div class="wrap nav-inner">
       <a class="brand" href="./index.html" aria-label="Simpld home">
-        <img src="assets/mark.svg" alt="" width="22" height="22" />
-        <span class="brand-word">Simpld</span>
+        <img src="assets/mark.svg" alt="" width="30" height="30" />
+        <span>Simpld</span>
       </a>
       <nav class="nav-links" aria-label="Main">
-        <a href="./index.html#modes">Product</a>
+        <a href="./index.html#demo">Product</a>
         <a href="./index.html#hardware">Hardware</a>
         <a href="./index.html#models">Models</a>
         <a href="./index.html#price">Price</a>
@@ -38,181 +33,184 @@
       </nav>
       <div class="nav-cta">
         <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld">GitHub</a>
-        <a class="btn btn-sm btn-primary" href="#builds">Download <span class="chev">›</span></a>
+        <a class="btn btn-sm btn-primary" href="#builds">Download</a>
       </div>
     </div>
   </header>
 
   <main id="main">
-    <!-- ===================== HERO ===================== -->
-    <section class="hero" aria-labelledby="hero-title">
-      <canvas class="hero-dither" id="hero-dither" aria-hidden="true"></canvas>
-      <div class="frame hero-frame">
-        <div class="hero-copy">
-          <h1 class="display" id="hero-title">Downloads.<br /><span class="hl">Pick your build.</span></h1>
-          <p class="lede">Every build is <strong>free forever</strong> and runs entirely on your machine. Match it to your GPU, then fetch a model inside the app.</p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" id="primary-download" href="#builds"><span data-label>See every build</span> <span class="chev">›</span></a>
-            <a class="btn" href="https://github.com/yashneil75/Simpld/releases"><span class="glyph" aria-hidden="true">{ }</span> All releases</a>
+    <!-- HERO -->
+    <section class="wrap hero" aria-labelledby="hero-title">
+      <div class="stickers" data-layout="heroLeft"></div>
+      <div class="hero-copy">
+        <h1 class="display" id="hero-title">Downloads.<br />Pick your build.</h1>
+        <p class="lede">Every build is free forever and runs entirely on your machine. Match it to your GPU, then fetch a model inside the app.</p>
+        <div class="actions">
+          <a class="btn btn-primary" id="primary-download" href="#builds">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+            <span data-label>See every build</span>
+          </a>
+          <a class="btn" href="https://github.com/yashneil75/Simpld/releases">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5Z" fill="currentColor"/></svg>
+            All releases
+          </a>
+        </div>
+        <p class="hero-note">Not code-signed yet — first-launch steps below</p>
+      </div>
+      <div class="stickers" data-layout="heroRight"></div>
+    </section>
+
+    <!-- BUILDS -->
+    <section class="wrap section" id="builds" aria-labelledby="builds-title" style="padding-top: 0">
+      <div class="section-head center">
+        <h2 class="display md" id="builds-title">One for every GPU.</h2>
+        <ul class="gpu-chips" aria-label="Which build for which GPU">
+          <li><i style="--c: var(--green)"></i> NVIDIA → CUDA</li>
+          <li><i style="--c: var(--red)"></i> AMD → Vulkan</li>
+          <li><i style="--c: var(--sky)"></i> Intel → Vulkan</li>
+          <li><i style="--c: var(--gold)"></i> Apple Silicon → Metal</li>
+          <li><i style="--c: var(--warm-2)"></i> Intel Mac → not yet</li>
+          <li><i style="--c: var(--ink)"></i> Unsure → Vulkan</li>
+        </ul>
+      </div>
+      <div class="builds">
+        <div class="build-col" data-os="windows" id="windows">
+          <div class="build-col-head">
+            <span class="sticker-mini" data-art="mascot"></span>
+            <h3>Windows</h3>
+            <span class="you" data-you hidden>Your OS</span>
+          </div>
+          <div class="build" data-build="windows-cuda">
+            <span class="build-name">CUDA <span class="rec">Recommended</span></span>
+            <p>NVIDIA GPUs. The fastest path, every shader lit.</p>
+            <code>Simpld-windows-cuda.exe</code>
+            <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-windows-cuda.exe">Download</a>
+          </div>
+          <div class="build" data-build="windows-vulkan">
+            <span class="build-name">Vulkan <span class="rec">Recommended</span></span>
+            <p>AMD and Intel GPUs too. If it has drivers, it runs.</p>
+            <code>Simpld-windows-vulkan.exe</code>
+            <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-windows-vulkan.exe">Download</a>
           </div>
         </div>
 
-        <div class="window hero-window" id="builds" aria-label="Simpld builds">
-          <div class="window-bar">
-            <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-            <div class="url"><span aria-hidden="true">⌁</span> github.com/yashneil75/Simpld/releases/latest</div>
-            <span class="bar-spacer" aria-hidden="true"></span>
+        <div class="build-col" data-os="macos" id="macos">
+          <div class="build-col-head">
+            <span class="sticker-mini" data-art="heart"></span>
+            <h3>macOS</h3>
+            <span class="you" data-you hidden>Your OS</span>
           </div>
-          <div class="builds">
-            <div class="build-col" data-os="windows" id="windows">
-              <div class="pane-head">
-                <span class="pane-title">Windows</span>
-                <span class="tag accent" data-you hidden>Your OS</span>
-              </div>
-              <div class="build" data-build="windows-cuda">
-                <span class="build-name">CUDA <span class="tag accent rec">Recommended</span></span>
-                <p>NVIDIA GPUs. The fastest path, every shader lit.</p>
-                <code>Simpld-windows-cuda.exe</code>
-                <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-windows-cuda.exe">Download <span class="chev">›</span></a>
-              </div>
-              <div class="build" data-build="windows-vulkan">
-                <span class="build-name">Vulkan <span class="tag accent rec">Recommended</span></span>
-                <p>AMD and Intel GPUs too. If it has drivers, it runs.</p>
-                <code>Simpld-windows-vulkan.exe</code>
-                <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-windows-vulkan.exe">Download <span class="chev">›</span></a>
-              </div>
-            </div>
+          <div class="build" data-build="macos-metal">
+            <span class="build-name">Metal <span class="rec">Recommended</span></span>
+            <p>Apple Silicon only. Intel Macs aren't supported yet.</p>
+            <code>Simpld-macos-metal.dmg</code>
+            <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-macos-metal.dmg">Download</a>
+          </div>
+          <p class="build-note">One build covers every M-series Mac.</p>
+        </div>
 
-            <div class="build-col" data-os="macos" id="macos">
-              <div class="pane-head">
-                <span class="pane-title">macOS</span>
-                <span class="tag accent" data-you hidden>Your OS</span>
-              </div>
-              <div class="build" data-build="macos-metal">
-                <span class="build-name">Metal <span class="tag accent rec">Recommended</span></span>
-                <p>Apple Silicon only. Intel Macs aren't supported yet.</p>
-                <code>Simpld-macos-metal.dmg</code>
-                <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-macos-metal.dmg">Download <span class="chev">›</span></a>
-              </div>
-              <p class="build-note">One build covers every M-series Mac.</p>
-            </div>
-
-            <div class="build-col" data-os="linux" id="linux">
-              <div class="pane-head">
-                <span class="pane-title">Linux</span>
-                <span class="tag accent" data-you hidden>Your OS</span>
-              </div>
-              <div class="build" data-build="linux-cuda">
-                <span class="build-name">CUDA <span class="tag accent rec">Recommended</span></span>
-                <p>NVIDIA rigs, the enthusiast's choice since forever.</p>
-                <code>Simpld-linux-cuda.AppImage</code>
-                <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-linux-cuda.AppImage">Download <span class="chev">›</span></a>
-              </div>
-              <div class="build" data-build="linux-vulkan">
-                <span class="build-name">Vulkan <span class="tag accent rec">Recommended</span></span>
-                <p>Anything else that can push triangles.</p>
-                <code>Simpld-linux-vulkan.AppImage</code>
-                <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-linux-vulkan.AppImage">Download <span class="chev">›</span></a>
-              </div>
-            </div>
+        <div class="build-col" data-os="linux" id="linux">
+          <div class="build-col-head">
+            <span class="sticker-mini" data-art="blobGreen"></span>
+            <h3>Linux</h3>
+            <span class="you" data-you hidden>Your OS</span>
+          </div>
+          <div class="build" data-build="linux-cuda">
+            <span class="build-name">CUDA <span class="rec">Recommended</span></span>
+            <p>NVIDIA rigs, the enthusiast's choice since forever.</p>
+            <code>Simpld-linux-cuda.AppImage</code>
+            <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-linux-cuda.AppImage">Download</a>
+          </div>
+          <div class="build" data-build="linux-vulkan">
+            <span class="build-name">Vulkan <span class="rec">Recommended</span></span>
+            <p>Anything else that can push triangles.</p>
+            <code>Simpld-linux-vulkan.AppImage</code>
+            <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-linux-vulkan.AppImage">Download</a>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ===================== GPU STRIP ===================== -->
-    <section class="frame ruled strip" aria-label="Which build for which GPU">
-      <div class="strip-label">Pick by<br />your GPU</div>
-      <ul class="strip-cells">
-        <li><span class="sglyph">Nv</span> NVIDIA → CUDA</li>
-        <li><span class="sglyph">Am</span> AMD → Vulkan</li>
-        <li><span class="sglyph">In</span> Intel → Vulkan</li>
-        <li><span class="sglyph">M</span> Apple → Metal</li>
-        <li><span class="sglyph">Mac</span> Intel Mac ✕</li>
-        <li><span class="sglyph">?</span> Unsure → Vulkan</li>
-      </ul>
-    </section>
-
-    <!-- ===================== FIRST LAUNCH ===================== -->
-    <section class="frame ruled section-intro dots-bg" id="first-launch" aria-labelledby="launch-title">
-      <span class="tag">First launch</span>
-      <h2 class="display sm" id="launch-title">Unsigned builds.<br /><span class="hl">Two clicks past.</span></h2>
-      <p class="lede">Simpld isn't code-signed yet, so your OS asks once. Here's exactly what to click, so you're never stuck.</p>
-    </section>
-
-    <section class="frame ruled grid-3" aria-label="First launch per platform">
-      <article class="cell">
-        <p class="eyebrow"><b>01</b> / Windows</p>
-        <h3>SmartScreen</h3>
-        <p>Windows may warn on first launch. Click “More info”, then “Run anyway”.</p>
-        <div class="mini panel">
-          <div class="panel-head"><span>Simpld-windows-*.exe</span><span>→ run</span></div>
-          <div class="mini-body">
-            <p class="mini-text">Warning shows up → click <mark>More info</mark> → click <mark>Run anyway</mark>.</p>
-            <div class="mini-fields"><code>once</code><code>per install</code></div>
+    <!-- FIRST LAUNCH -->
+    <section class="wrap section" id="first-launch" aria-labelledby="launch-title">
+      <div class="section-head center">
+        <p class="kicker"><i style="--k: var(--red)"></i> First launch</p>
+        <h2 class="display md" id="launch-title">Unsigned builds.<br />Two clicks past.</h2>
+        <p class="lede">Simpld isn't code-signed yet, so your OS asks once. Here's exactly what to click, so you're never stuck.</p>
+      </div>
+      <div class="grid-3">
+        <article class="card feature">
+          <span class="sticker-mini" data-art="lock"></span>
+          <span class="num">01 · Windows</span>
+          <h3>SmartScreen</h3>
+          <p>Windows may warn on first launch. Click “More info”, then “Run anyway”.</p>
+          <div class="panel">
+            <div class="panel-head"><span>Simpld-windows-*.exe</span><span>run</span></div>
+            <div class="panel-body">
+              <p>Warning shows up → click <mark>More info</mark> → click <mark>Run anyway</mark>.</p>
+              <div class="chips"><code>once</code><code>per install</code></div>
+            </div>
           </div>
-        </div>
-      </article>
-      <article class="cell">
-        <p class="eyebrow"><b>02</b> / macOS</p>
-        <h3>Gatekeeper</h3>
-        <p>Right-click the app and choose “Open” the first time you run it.</p>
-        <div class="mini panel">
-          <div class="panel-head"><span>Simpld.app</span><span>→ open</span></div>
-          <div class="mini-body receipt-mini">
-            <div class="receipt-paper" aria-hidden="true">
-              <b>SIMPLD.APP</b>
+        </article>
+        <article class="card feature">
+          <span class="sticker-mini" data-art="flower"></span>
+          <span class="num">02 · macOS</span>
+          <h3>Gatekeeper</h3>
+          <p>Right-click the app and choose “Open” the first time you run it.</p>
+          <div class="panel">
+            <div class="panel-head"><span>Simpld.app</span><span>open</span></div>
+            <div class="panel-body receipt">
+              <b>Simpld.app</b>
               <span>Right-click <i>⌃ click</i></span>
               <span class="rule"></span>
               <span>Choose <i class="ok">Open</i></span>
             </div>
-            <div class="mini-fields col"><code>Apple Silicon</code><code>Metal</code></div>
           </div>
-        </div>
-      </article>
-      <article class="cell">
-        <p class="eyebrow"><b>03</b> / Linux</p>
-        <h3>AppImage</h3>
-        <p>Mark the file executable, then run it. No install step.</p>
-        <div class="mini panel">
-          <div class="panel-head"><span>terminal</span><span>→ run</span></div>
-          <div class="mini-body diff">
-            <div class="ctx">$ chmod +x Simpld-linux-*.AppImage</div>
-            <div class="add">$ ./Simpld-linux-cuda.AppImage</div>
-            <div class="ctx">  # or the -vulkan build</div>
+        </article>
+        <article class="card feature">
+          <span class="sticker-mini" data-art="chip"></span>
+          <span class="num">03 · Linux</span>
+          <h3>AppImage</h3>
+          <p>Mark the file executable, then run it. No install step.</p>
+          <div class="panel">
+            <div class="panel-head"><span>terminal</span><span>run</span></div>
+            <div class="panel-body diff">
+              <div class="ctx">$ chmod +x Simpld-linux-*.AppImage</div>
+              <div class="add">$ ./Simpld-linux-cuda.AppImage</div>
+              <div class="ctx">  # or the -vulkan build</div>
+            </div>
           </div>
-        </div>
-      </article>
+        </article>
+      </div>
     </section>
 
-    <!-- ===================== 02 MODELS ===================== -->
-    <section class="frame ruled split" id="models" aria-labelledby="models-title">
-      <div class="split-copy">
-        <p class="eyebrow"><b>02</b> / Models</p>
-        <h2 class="display sm" id="models-title">Weights not bundled.<br /><span class="blue">Fetch in-app.</span></h2>
+    <!-- MODELS -->
+    <section class="wrap section split" id="models" aria-labelledby="models-title">
+      <div>
+        <p class="kicker"><i style="--k: var(--sky)"></i> Models</p>
+        <h2 class="display md" id="models-title">Weights not bundled.<br />Fetch in-app.</h2>
         <p class="lede">Model files are gigabytes, so the installer stays small and Simpld downloads the model on your machine.</p>
-        <ul class="feature-list">
-          <li><span class="fglyph" aria-hidden="true">⚙</span><div><b>Settings → Models</b><span>Pick one and press download.</span></div></li>
-          <li><span class="fglyph" aria-hidden="true">~</span><div><b>Saved to <code>~/.simpld</code></b><span><code>%USERPROFILE%\.simpld</code> on Windows.</span></div></li>
-          <li><span class="fglyph" aria-hidden="true">⊘</span><div><b>Offline from then on</b><span>The router can die mid-question.</span></div></li>
+        <ul class="list">
+          <li><span class="ic" style="--ic: var(--sky)" aria-hidden="true">1</span><div><b>Settings → Models</b><span>Pick one and press download.</span></div></li>
+          <li><span class="ic" style="--ic: var(--green)" aria-hidden="true">2</span><div><b>Saved to <code>~/.simpld</code></b><span><code>%USERPROFILE%\.simpld</code> on Windows.</span></div></li>
+          <li><span class="ic" style="--ic: var(--red)" aria-hidden="true">3</span><div><b>Offline from then on</b><span>The router can die mid-question.</span></div></li>
         </ul>
-        <div class="row-actions">
-          <a class="btn btn-primary" href="#builds">Back to builds <span class="chev">›</span></a>
-        </div>
+        <div class="actions"><a class="btn btn-primary" href="#builds">Back to builds</a></div>
       </div>
-      <div class="split-visual">
-        <div class="window code-window">
+      <div class="card gold code-card">
+        <div class="window">
           <div class="window-bar">
             <div class="seg" role="tablist" aria-label="Model">
               <button role="tab" data-tab="bonsai" aria-selected="true">Bonsai 2.5 27B</button>
               <button role="tab" data-tab="ornith" aria-selected="false">Ornith 1.5 9B</button>
             </div>
+            <span class="url"></span>
             <button class="btn btn-xs" id="copy-snippet" type="button">Copy</button>
           </div>
           <pre class="code" id="snippet"></pre>
         </div>
-        <div class="panel response-panel">
-          <div class="panel-head"><span><span class="status-dot" aria-hidden="true"></span>&nbsp; Minimum to run</span><span>either model</span></div>
+        <div class="window">
+          <div class="window-bar"><span class="chip"><span class="dot" aria-hidden="true"></span>&nbsp;Minimum to run</span><span class="url"></span><span class="chat-file">either model</span></div>
           <pre class="code" data-lang="json">{
   "gpu_vram_gb": 8,
   "system_ram_gb": 10,
@@ -222,54 +220,52 @@
       </div>
     </section>
 
-    <!-- ===================== CLOSING ===================== -->
-    <section class="closing" aria-labelledby="closing-title">
-      <div class="frame ruled closing-frame">
-        <h2 class="display sm" id="closing-title">Still deciding?<br /><span class="blue">Read the source.</span></h2>
-        <p class="lede">Every line is on GitHub. Older builds and release notes live there too.</p>
-        <div class="row-actions center">
-          <a class="btn btn-primary" href="https://github.com/yashneil75/Simpld">View on GitHub <span class="chev">›</span></a>
-          <a class="btn" href="./index.html">Back home <span class="chev">›</span></a>
-        </div>
-      </div>
-      <div class="closing-art">
-        <canvas class="closing-dither" id="closing-dither" aria-hidden="true"></canvas>
-        <div class="frame closing-term-wrap">
-          <div class="window closing-term">
-            <div class="window-bar">
-              <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-              <div class="url">~\Downloads — PowerShell</div>
-              <span class="bar-spacer" aria-hidden="true"></span>
-            </div>
-            <pre class="code term" id="term"></pre>
+    <!-- CLOSING -->
+    <section class="wrap section" aria-labelledby="closing-title">
+      <div class="closing">
+        <div class="stickers" data-layout="smallLeft"></div>
+        <div class="center">
+          <h2 class="display md" id="closing-title">Still deciding?<br />Read the source.</h2>
+          <p class="lede">Every line is on GitHub. Older builds and release notes live there too.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/yashneil75/Simpld">View on GitHub</a>
+            <a class="btn" href="./index.html">Back home</a>
           </div>
+        </div>
+        <div class="stickers" data-layout="smallRight"></div>
+      </div>
+      <div class="term-card">
+        <div class="window">
+          <div class="window-bar">
+            <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="url">~\Downloads — PowerShell</div>
+            <span class="bar-spacer" aria-hidden="true"></span>
+          </div>
+          <pre class="code term" id="term"></pre>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- ===================== FOOTER ===================== -->
   <footer class="footer">
-    <div class="frame ruled footer-grid">
-      <div class="footer-brand">
-        <a class="brand" href="./index.html" aria-label="Simpld home">
-          <img src="assets/mark.svg" alt="" width="22" height="22" />
-          <span class="brand-word">Simpld</span>
-        </a>
-        <p>Your assistant. Your GPU.</p>
-        <span class="tag"><span class="status-dot" aria-hidden="true"></span> Free &amp; open source</span>
+    <div class="footer-card">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="./index.html" aria-label="Simpld home"><img src="assets/mark.svg" alt="" width="30" height="30" /><span>Simpld</span></a>
+          <p>Your assistant. Your GPU.<br />Free &amp; open source.</p>
+        </div>
+        <nav class="footer-col" aria-label="Product"><h4>Product</h4><a href="./index.html#modes">Modes</a><a href="./index.html#hardware">Hardware</a><a href="./index.html#models">Models</a><a href="./index.html#price">Price</a></nav>
+        <nav class="footer-col" aria-label="Download"><h4>Download</h4><a href="#windows">Windows</a><a href="#macos">macOS</a><a href="#linux">Linux</a></nav>
+        <nav class="footer-col" aria-label="Project"><h4>Project</h4><a href="https://github.com/yashneil75/Simpld">GitHub</a><a href="https://github.com/yashneil75/Simpld/releases">Releases</a><a href="https://github.com/yashneil75/Simpld/issues">Report an issue</a></nav>
       </div>
-      <nav class="footer-col" aria-label="Product"><h4>Product</h4><a href="./index.html#modes">Modes</a><a href="./index.html#hardware">Hardware</a><a href="./index.html#models">Models</a><a href="./index.html#price">Price</a></nav>
-      <nav class="footer-col" aria-label="Download"><h4>Download</h4><a href="#windows">Windows</a><a href="#macos">macOS</a><a href="#linux">Linux</a></nav>
-      <nav class="footer-col" aria-label="Project"><h4>Project</h4><a href="https://github.com/yashneil75/Simpld">GitHub</a><a href="https://github.com/yashneil75/Simpld/releases">Releases</a><a href="https://github.com/yashneil75/Simpld/issues">Report an issue</a></nav>
-    </div>
-    <div class="frame ruled footer-base">
-      <span>© <span id="year">2026</span> Simpld</span>
-      <span>Model weights are not bundled — download them in Settings → Models.</span>
+      <div class="footer-base">
+        <span>© <span id="year">2026</span> Simpld</span>
+        <span>Model weights are not bundled — download them in Settings → Models.</span>
+      </div>
     </div>
   </footer>
 
-  <script src="assets/dither.js" defer></script>
+  <script src="assets/sticker-art.js" defer></script>
   <script src="assets/site.js" defer></script>
 </body>
 </html>
