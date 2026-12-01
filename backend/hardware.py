@@ -18,8 +18,8 @@ GIB = 1024**3
 
 # ggml_backend_dev_type
 _DEV_GPU, _DEV_IGPU = 1, 2
-# Bytes per element of each KV cache type that model.py can request.
-KV_BYTES_PER_ELEMENT = {"q4_0": 18 / 32, "q8_0": 34 / 32}
+# Bytes per element of the Q4_0 KV cache that model.py requests.
+_KV_BYTES_PER_ELEMENT = 18 / 32
 # Compute buffers, CUDA/Vulkan context, and headroom for the desktop.
 _RESERVE = int(1.25 * GIB)
 # Never shrink the context below this to fit memory; agents need the room.
@@ -79,7 +79,7 @@ def gpu() -> dict | None:
             "free_bytes": free, "total_bytes": total}
 
 
-def _shape(path: Path, kv_type: str = "q4_0") -> tuple[int, float, int]:
+def _shape(path: Path) -> tuple[int, float, int]:
     """(layer count, KV bytes per context token, trained context) from GGUF metadata."""
     import llama_cpp
 
@@ -115,10 +115,7 @@ def _shape(path: Path, kv_type: str = "q4_0") -> tuple[int, float, int]:
         else:
             interval = (ints(f"{arch}.full_attention_interval") or [1])[0]
             elements = (layers // max(interval, 1)) * kv_heads[0] * (key + value)
-        # Looped models (e.g. Nanbeige: num_loops = 2) run every layer several
-        # times, and each pass keeps its own KV cache.
-        loops = max((ints(f"{arch}.num_loops") or [1])[0], 1)
-        return layers, elements * loops * KV_BYTES_PER_ELEMENT[kv_type], trained
+        return layers, elements * _KV_BYTES_PER_ELEMENT, trained
     finally:
         llama_cpp.llama_model_free(model)
 
@@ -138,22 +135,18 @@ def _ram_available() -> int:
     return psutil.virtual_memory().available
 
 
-def settings(path: Path, n_ctx: int, kv_type: str = "q4_0") -> dict:
+def settings(path: Path, n_ctx: int) -> dict:
     """Llama() keyword arguments for this machine."""
     devices = _gpu_devices()
     discrete = [free for kind, free, *_ in devices if kind == _DEV_GPU]
     on_gpu = bool(devices)
     # llama.cpp uses an iGPU only when no discrete GPU exists, and an iGPU
     # always takes every layer: its memory is system RAM, so nothing spills.
-    # When every layer lives on the GPU, a memory-mapped GGUF only keeps a second
-    # copy of the weights in RAM. On an iGPU that copy competes with the GPU's
-    # own (shared) memory and can push Windows into swapping, so read it instead.
-    offloaded = {"use_mmap": False} if on_gpu else {}
     full = {"n_gpu_layers": -1 if on_gpu else 0, "n_batch": 2048, "n_ubatch": 512,
-            **_threads(on_gpu), **offloaded}
+            **_threads(on_gpu)}
 
     try:
-        layers, kv_per_token, trained = _shape(path, kv_type)
+        layers, kv_per_token, trained = _shape(path)
     except Exception:
         return {"n_ctx": n_ctx, **full}
     if trained > 0:
@@ -162,9 +155,7 @@ def settings(path: Path, n_ctx: int, kv_type: str = "q4_0") -> dict:
     if discrete:
         budget = sum(discrete) - _RESERVE
     elif devices:
-        # An iGPU's "free" memory is a share of system RAM that ignores what other
-        # programs already use, so never plan past the RAM that is really free.
-        budget = min(max(free for _, free, *_ in devices), _ram_available()) - _RESERVE
+        budget = max(free for _, free, *_ in devices) - _RESERVE
     else:
         budget = _ram_available() - _RESERVE
 
@@ -181,7 +172,7 @@ def settings(path: Path, n_ctx: int, kv_type: str = "q4_0") -> dict:
         # Larger micro-batches speed up prompt processing when VRAM allows.
         ubatch = 2048 if spare >= 2 * GIB else 1024 if spare >= GIB else 512
         return {"n_ctx": n_ctx, "n_gpu_layers": -1, "n_batch": 2048, "n_ubatch": ubatch,
-                **_threads(True), **offloaded}
+                **_threads(True)}
 
     # Still too big: keep as many layers as fit on the GPU (+1 for the output layer).
     gpu_layers = max(int(budget / (needed / (layers + 1))), 0)

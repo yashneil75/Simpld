@@ -64,20 +64,6 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(result["n_gpu_layers"], -1)
         self.assertEqual(result["n_ctx"], hardware._MIN_CTX)
 
-    def test_igpu_budget_is_capped_by_free_system_ram(self):
-        # The iGPU reports 16 GiB free, but other programs left only 10 GiB of RAM.
-        with patch.object(hardware, "_ram_available", return_value=10 * GIB):
-            result = self.settings([(hardware._DEV_IGPU, 16 * GIB)])
-        self.assertEqual(result["n_ctx"], hardware._MIN_CTX)
-
-    def test_fully_offloaded_models_are_read_not_memory_mapped(self):
-        for devices in ([(hardware._DEV_IGPU, 16 * GIB)], [(hardware._DEV_GPU, 24 * GIB)]):
-            self.assertIs(self.settings(devices)["use_mmap"], False)
-
-    def test_partial_offload_and_cpu_keep_memory_mapping(self):
-        self.assertNotIn("use_mmap", self.settings([(hardware._DEV_GPU, 6 * GIB)]))
-        self.assertNotIn("use_mmap", self.settings([]))
-
     def test_cpu_only_leaves_a_core_free(self):
         result = self.settings([])
         self.assertEqual(result["n_gpu_layers"], 0)

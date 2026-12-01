@@ -87,20 +87,17 @@ class ModelManager:
                 raise
 
     def _open_runtime(self, path: Path) -> None:
-        from llama_cpp import GGML_TYPE_Q4_0, GGML_TYPE_Q8_0, Llama
+        from llama_cpp import GGML_TYPE_Q4_0, Llama
         from llama_cpp.llama_chat_format import Jinja2ChatFormatter
 
         path = path.resolve()
-        spec = config.MODELS[self.name]
-        kv_type = spec.get("kv_cache", "q4_0")
-        kv_ggml = GGML_TYPE_Q8_0 if kv_type == "q8_0" else GGML_TYPE_Q4_0
         self._llm = Llama(
             model_path=str(path),
             # GPU offload, context, batch sizes, and threads for this machine.
-            **hardware.settings(path, spec["ctx"], kv_type),
+            **hardware.settings(path, config.MODELS[self.name]["ctx"]),
             flash_attn=True,
-            type_k=kv_ggml,
-            type_v=kv_ggml,
+            type_k=GGML_TYPE_Q4_0,
+            type_v=GGML_TYPE_Q4_0,
             swa_full=False,
             no_perf=True,
             verbose=False,
