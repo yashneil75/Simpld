@@ -489,7 +489,7 @@ def main() -> None:
 
     # On Windows, initialize NumPy's native DLLs before the stdin watcher blocks
     # in read(); importing them on the inference thread can otherwise stall.
-    import numpy
+    import numpy  # noqa: F401 (imported for its side effect)
     import uvicorn
 
     multiprocessing.freeze_support()  # no-op unless frozen (PyInstaller on Windows)

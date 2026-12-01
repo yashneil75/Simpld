@@ -118,7 +118,7 @@ function Message({ role, content, streaming, tokPerSec, streamStatus, toolRuns =
   );
 }
 
-export default function ChatThread({ messages, streamingText, streamingTools = [], startedAt, workSeconds, tokPerSec, streamStatus }) {
+export default function ChatThread({ messages, streamingText, streamingTools = [], workSeconds, tokPerSec, streamStatus }) {
   const ref = useRef(null);
   const stickToBottom = useRef(true);
 
@@ -142,12 +142,12 @@ export default function ChatThread({ messages, streamingText, streamingTools = [
     ({ role, content, tool_runs }) => (role === 'user' || role === 'assistant') && (content || tool_runs?.length),
   );
   const displayed = [...visible];
-  if (streamingText !== null) displayed.push({ role: 'assistant', content: streamingText, tool_runs: streamingTools, streaming: true, work_seconds: workSeconds, startedAt });
+  if (streamingText !== null) displayed.push({ role: 'assistant', content: streamingText, tool_runs: streamingTools, streaming: true, work_seconds: workSeconds });
 
   return (
     <main ref={ref} className="thread" aria-live="polite" onScroll={onScroll}>
       {displayed.map((m, i) => (
-        <Message key={i} role={m.role} content={m.content || ''} toolRuns={activityFor(m)} streaming={m.streaming} startedAt={m.startedAt} workSeconds={m.work_seconds} tokPerSec={tokPerSec} streamStatus={m.streaming ? streamStatus : null} />
+        <Message key={i} role={m.role} content={m.content || ''} toolRuns={activityFor(m)} streaming={m.streaming} workSeconds={m.work_seconds} tokPerSec={tokPerSec} streamStatus={m.streaming ? streamStatus : null} />
       ))}
     </main>
   );

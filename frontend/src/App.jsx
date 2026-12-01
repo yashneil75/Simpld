@@ -8,7 +8,7 @@ import ChatThread from './components/ChatThread.jsx';
 import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
-import Dither from './components/Dither.jsx';
+import Stickers from './components/Stickers.jsx';
 import { api, desktop, streamChat } from './api.js';
 
 const idle = { phase: 'idle' };
@@ -27,7 +27,7 @@ const reasoningOptions = [
 function replyReducer(state, event) {
   switch (event.type) {
     case 'start':
-      return state.phase === 'idle' ? { phase: 'streaming', text: '', rate: 0, tools: [], startedAt: Date.now(), conversation: event.conversation, project: event.project, revision: event.revision, loadingModel: event.loadingModel } : state;
+      return state.phase === 'idle' ? { phase: 'streaming', text: '', rate: 0, tools: [], conversation: event.conversation, project: event.project, revision: event.revision, loadingModel: event.loadingModel } : state;
     case 'tool':
       return state.phase === 'idle' ? state : { ...state, loadingModel: false, tools: state.tools.some((tool) => tool.id === event.tool.id) ? state.tools.map((tool) => tool.id === event.tool.id ? event.tool : tool) : [...state.tools, event.tool] };
     case 'meta':
@@ -80,7 +80,6 @@ export default function App() {
       return 'system';
     }
   });
-  const [systemDark, setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
   const [reply, dispatchReply] = useReducer(replyReducer, idle);
   const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState('');
@@ -158,14 +157,6 @@ export default function App() {
     // Electron: match the native caption buttons and window background.
     window.electron?.setTheme?.(theme).catch(console.error);
   }, [theme]);
-
-  useEffect(() => {
-    const query = window.matchMedia?.('(prefers-color-scheme: dark)');
-    if (!query) return undefined;
-    const onChange = (event) => setSystemDark(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
 
   const stopStream = () => {
     if (!stream.current) return;
@@ -434,8 +425,7 @@ export default function App() {
               />
             }
           />
-          {isHero && <Dither className="pane-dither" dark={theme === 'dark' || (theme === 'system' && systemDark)} />}
-          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} startedAt={reply.startedAt} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel ? `Loading ${model?.label ?? 'model'}…` : null} />}
+          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel ? `Loading ${model?.label ?? 'model'}…` : null} />}
           {error && (
             <div className="dock" style={{ paddingBottom: 0 }}>
               <div className="error-bubble" role="alert">{error}</div>
@@ -443,10 +433,14 @@ export default function App() {
           )}
 
           <div className="dock">
-            <div className="hero-head">
-              <p className="eyebrow"><b>Simply</b> / {model?.label || 'No model loaded'}</p>
-              <h1 className="hero">What <span className="hl">next?</span></h1>
-            </div>
+            {isHero && <div className="hero-head">
+              <Stickers layout="heroLeft" />
+              <div className="hero-copy">
+                <p className="eyebrow"><b>Simply</b> · {model?.label || 'No model loaded'}</p>
+                <h1 className="hero">What next?</h1>
+              </div>
+              <Stickers layout="heroRight" />
+            </div>}
             {approval && <section className="permission-card" role="region" aria-label="Permission request" aria-live="polite">
               <div className="permission-heading">Allow {approval.name.replaceAll('_', ' ')}?</div>
               <div className="permission-project">{approval.project}</div>

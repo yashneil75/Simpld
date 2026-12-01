@@ -37,7 +37,7 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
           <path d="m5 12 7-7 7 7" />
         </svg>
       </button>
-      {!showStop ? null : (
+      {showStop && (
         <button type="button" className="stop" aria-label={phase === 'stopping' ? 'Stopping response' : 'Stop response'}
           disabled={phase === 'stopping'} onClick={onStop}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">

@@ -6,7 +6,7 @@
  *
  * The renderer reaches the backend over HTTP (see frontend/src/api.js; the
  * port arrives via --backend-port, exposed synchronously by preload.cjs) and
- * reaches Electron-only features (folder dialog, window controls) through
+ * reaches Electron-only features (folder dialog, updates, theme) through
  * window.electron.
  */
 

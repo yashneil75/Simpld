@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { BIN, PEN, GEAR, FOLDER, SEARCH } from './icons.jsx';
 import logo from '../assets/mark.svg';
 
-/* Sidebar layout mirrors the reference: brand, New chat, Settings, a
- * "Sessions" header with an inline search, a New project row, chat groups,
- * and a status footer (update progress / availability). */
+/* Sidebar layout: brand, New chat, Settings, a "Sessions" header with an
+ * inline search, a New project row, chat groups, and a status footer
+ * (update progress / availability). */
 export default function Sidebar({
   chats,
   current,
@@ -110,7 +110,7 @@ export default function Sidebar({
                     type="button"
                     className="chat-delete"
                     aria-label={`Delete chat: ${title}`}
-                    onClick={() => onDelete(id, title, id === current)}
+                    onClick={() => onDelete(id, title)}
                   >
                     {BIN}
                   </button>
