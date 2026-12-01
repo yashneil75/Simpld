@@ -145,8 +145,12 @@ def settings(path: Path, n_ctx: int, kv_type: str = "q4_0") -> dict:
     on_gpu = bool(devices)
     # llama.cpp uses an iGPU only when no discrete GPU exists, and an iGPU
     # always takes every layer: its memory is system RAM, so nothing spills.
+    # When every layer lives on the GPU, a memory-mapped GGUF only keeps a second
+    # copy of the weights in RAM. On an iGPU that copy competes with the GPU's
+    # own (shared) memory and can push Windows into swapping, so read it instead.
+    offloaded = {"use_mmap": False} if on_gpu else {}
     full = {"n_gpu_layers": -1 if on_gpu else 0, "n_batch": 2048, "n_ubatch": 512,
-            **_threads(on_gpu)}
+            **_threads(on_gpu), **offloaded}
 
     try:
         layers, kv_per_token, trained = _shape(path, kv_type)
@@ -158,7 +162,9 @@ def settings(path: Path, n_ctx: int, kv_type: str = "q4_0") -> dict:
     if discrete:
         budget = sum(discrete) - _RESERVE
     elif devices:
-        budget = max(free for _, free, *_ in devices) - _RESERVE
+        # An iGPU's "free" memory is a share of system RAM that ignores what other
+        # programs already use, so never plan past the RAM that is really free.
+        budget = min(max(free for _, free, *_ in devices), _ram_available()) - _RESERVE
     else:
         budget = _ram_available() - _RESERVE
 
@@ -175,7 +181,7 @@ def settings(path: Path, n_ctx: int, kv_type: str = "q4_0") -> dict:
         # Larger micro-batches speed up prompt processing when VRAM allows.
         ubatch = 2048 if spare >= 2 * GIB else 1024 if spare >= GIB else 512
         return {"n_ctx": n_ctx, "n_gpu_layers": -1, "n_batch": 2048, "n_ubatch": ubatch,
-                **_threads(True)}
+                **_threads(True), **offloaded}
 
     # Still too big: keep as many layers as fit on the GPU (+1 for the output layer).
     gpu_layers = max(int(budget / (needed / (layers + 1))), 0)
