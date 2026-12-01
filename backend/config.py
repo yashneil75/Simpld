@@ -52,7 +52,7 @@ MODELS = {
         "label": "Qwen 3.5 4B",
         "repo": "unsloth/Qwen3.5-4B-GGUF",
         "file": "Qwen3.5-4B-Q6_K.gguf",
-        "ctx": 262144,
+        "ctx": 131072,
         "reasoning": True,
         "reasoning_levels": [],
         "size_gb": 3.53,
