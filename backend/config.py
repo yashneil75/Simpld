@@ -48,22 +48,20 @@ MODELS = {
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
-    "Nanbeige4.2-3B": {
-        "label": "Nanbeige 4.2 3B",
-        "repo": "bartowski/Nanbeige_Nanbeige4.2-3B-GGUF",
-        "file": "Nanbeige_Nanbeige4.2-3B-Q8_0.gguf",
-        # 72K: the model loops its layers twice, doubling the KV cache per token.
-        "ctx": 73728,
+    "Qwen3.5-4B": {
+        "label": "Qwen 3.5 4B",
+        "repo": "unsloth/Qwen3.5-4B-GGUF",
+        "file": "Qwen3.5-4B-Q6_K.gguf",
+        "ctx": 262144,
         "reasoning": True,
         "reasoning_levels": [],
-        "size_gb": 4.43,
+        "size_gb": 3.53,
         "min_vram_gb": 6,
         "min_ram_gb": 8,
-        "arch": "Nanbeige",
-        "quant": "Q8_0",
-        "kv_cache": "q4_0",
-        "description": "Compact 3B reasoning and agentic model (bartowski Q8_0 GGUF)",
-        # Nanbeige card: temp 0.6 for reasoning/chat (1.0 for agentic), top_p 0.95, top_k 20.
+        "arch": "Qwen3.5",
+        "quant": "Q6_K",
+        "description": "Small Qwen 3.5 for local chat and coding on lighter hardware",
+        # Qwen3.5 card, thinking mode for precise coding tasks.
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
