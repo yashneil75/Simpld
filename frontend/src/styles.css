@@ -59,6 +59,7 @@
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
   --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --shadow-composer: 0 1px 2px #1a1a1a0a, 0 6px 20px -10px #1a1a1a24;
   --shadow-window: 0 1px 0 #1a1a1a08, 0 24px 50px -28px #1a1a1a40, 0 8px 20px -14px #1a1a1a1f;
   --shadow-pop: 0 1px 0 #1a1a1a08, 0 18px 40px -16px #1a1a1a40, 0 6px 14px -8px #1a1a1a1f;
   --hover: #1a1a1a0a;
@@ -106,6 +107,7 @@
     --danger-border: #6e2a17;
     --danger-text: #ffab8f;
     --backdrop: #000000aa;
+    --shadow-composer: 0 1px 2px #00000059, 0 8px 22px -12px #00000080;
     --shadow-window: 0 1px 0 #ffffff08, 0 24px 60px -24px #000000cc, 0 8px 20px -12px #00000099;
     --shadow-pop: 0 1px 0 #ffffff08, 0 16px 40px -16px #000000cc, 0 6px 14px -8px #00000099;
     --hover: #ffffff0f;
@@ -146,6 +148,7 @@
   --danger-border: #6e2a17;
   --danger-text: #ffab8f;
   --backdrop: #000000aa;
+  --shadow-composer: 0 1px 2px #00000059, 0 8px 22px -12px #00000080;
   --shadow-window: 0 1px 0 #ffffff08, 0 24px 60px -24px #000000cc, 0 8px 20px -12px #00000099;
   --shadow-pop: 0 1px 0 #ffffff08, 0 16px 40px -16px #000000cc, 0 6px 14px -8px #00000099;
   --hover: #ffffff0f;
@@ -265,7 +268,7 @@ code, pre, kbd { font-family: var(--mono); }
 }
 
 .side-item span { overflow: hidden; text-overflow: ellipsis; }
-.side-item:hover { background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); }
+.side-item:hover { background: var(--surface-2); color: var(--ink); }
 .side-item svg { flex: none; width: 15px; height: 15px; color: var(--muted); transition: color .15s; }
 .side-item:hover svg { color: var(--ink); }
 
@@ -353,17 +356,16 @@ code, pre, kbd { font-family: var(--mono); }
 /* Keyboard focus (not a lingering mouse focus) earns the hover look, so a
    chat clicked earlier never looks selected next to the open one. */
 .chat:hover,
-.chat:has(:focus-visible) { background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.chat:has(:focus-visible) { background: var(--surface-2); }
 
 .chat[aria-current="true"] {
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--line), 0 1px 2px #0000000a;
+  background: var(--surface-3);
 }
 
 .chat-open {
   flex: 1;
   min-width: 0;
-  padding: 7px 4px 7px 31px;
+  padding: 8px 4px 8px 14px;
   border: 0;
   background: none;
   color: var(--body);
@@ -430,7 +432,7 @@ code, pre, kbd { font-family: var(--mono); }
 
 .foot-status:has(.spinner)::before { display: none; }
 button.foot-status { cursor: pointer; }
-button.foot-status:hover { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+button.foot-status:hover { background: var(--surface-2); color: var(--ink); }
 .foot-status .spinner { width: 12px; height: 12px; border-width: 2px; }
 
 /* ===== Header bars (chat + settings share one pattern) ===== */
@@ -525,7 +527,7 @@ button.foot-status:hover { background: var(--surface); color: var(--ink); box-sh
   inset-inline: 0;
   bottom: 100%;
   height: 32px;
-  background: linear-gradient(to bottom, transparent, var(--bg));
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), var(--bg));
   pointer-events: none;
 }
 .pane:not(.is-hero) .dock + .dock::before { display: none; }
@@ -681,11 +683,11 @@ button.foot-status:hover { background: var(--surface); color: var(--ink); box-sh
   border: 1px solid var(--line);
   border-radius: 28px;
   background: var(--surface);
-  box-shadow: var(--shadow-window);
+  box-shadow: var(--shadow-composer);
   transition: border-color .15s, box-shadow .15s;
 }
 
-.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash-2), var(--shadow-window); }
+.composer:focus-within { border-color: var(--line-strong); }
 
 .composer svg { width: 18px; height: 18px; }
 
@@ -1190,7 +1192,7 @@ button.foot-status:hover { background: var(--surface); color: var(--ink); box-sh
   font-family: var(--sans);
   font-size: 13px;
 }
-.settings-sidebar .side-item.is-active { background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 2px #0000000a; color: var(--ink); font-weight: 500; }
+.settings-sidebar .side-item.is-active { background: var(--surface-3); color: var(--ink); font-weight: 500; }
 .settings-sidebar .side-item.is-active svg { color: var(--accent); }
 .settings-result { align-items: flex-start; white-space: normal; }
 .settings-result svg { margin-top: 2px; }
