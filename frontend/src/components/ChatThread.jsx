@@ -35,7 +35,7 @@ function Spinner() {
 }
 
 function TokPerSec({ tokPerSec }) {
-  return <span className="tokps">{(tokPerSec || 0).toFixed(1)} tok/s</span>;
+  return <span className="tokps" title={`${(tokPerSec || 0).toFixed(1)} words per second (roughly)`}>Writing…</span>;
 }
 
 function activityFor(message) {

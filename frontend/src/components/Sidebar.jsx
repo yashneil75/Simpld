@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { BIN, PEN, GEAR, FOLDER, SEARCH } from './icons.jsx';
 import logo from '../assets/mark.svg';
 
-/* Sidebar layout: brand, New chat, Settings, a "Sessions" header with an
- * inline search, a New project row, chat groups, and a status footer
+/* Sidebar layout: brand, New chat, Settings, a "Your chats" header with an
+ * inline search, an Open a folder row, chat groups, and a status footer
  * (update progress / availability). */
 export default function Sidebar({
   chats,
@@ -58,13 +58,13 @@ export default function Sidebar({
       </div>
 
       <div className="side-head">
-        <span>Sessions</span>
+        <span>Your chats</span>
         <button
           type="button"
           className="side-icon"
-          aria-label="Search sessions"
+          aria-label="Search your chats"
           aria-pressed={String(searchOpen)}
-          title="Search sessions"
+          title="Search your chats"
           onClick={toggleSearch}
         >
           {SEARCH}
@@ -75,8 +75,8 @@ export default function Sidebar({
           ref={inputRef}
           type="text"
           className="sidebar-search"
-          placeholder="Search sessions…"
-          aria-label="Search sessions"
+          placeholder="Search your chats…"
+          aria-label="Search your chats"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -84,7 +84,7 @@ export default function Sidebar({
 
       <button type="button" className="side-item" onClick={onBrowse}>
         {FOLDER}
-        <span>New project</span>
+        <span>Open a folder</span>
       </button>
 
       <nav className="chats" aria-label="Chats">
@@ -119,7 +119,7 @@ export default function Sidebar({
             </div>
           );
         })}
-        {q && order.length === 0 && <div className="side-empty">No matching sessions</div>}
+        {q && order.length === 0 && <div className="side-empty">No chats found</div>}
       </nav>
 
       {['available', 'downloading', 'ready'].includes(update.phase) && (
@@ -131,7 +131,7 @@ export default function Sidebar({
             </div>
           ) : (
             <button type="button" className="foot-status as-button" onClick={onOpenSettings}>
-              {update.phase === 'ready' ? 'Update ready to install' : `Update available · v${update.version}`}
+              {update.phase === 'ready' ? 'New version ready. Click to install' : 'A new version is available'}
             </button>
           )}
         </div>

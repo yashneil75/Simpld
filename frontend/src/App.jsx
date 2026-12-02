@@ -12,16 +12,22 @@ import Stickers from './components/Stickers.jsx';
 import { api, desktop, streamChat } from './api.js';
 
 const idle = { phase: 'idle' };
+// What the "Is that OK?" card says for each action Simpld asks about.
+const approvalHeadings = {
+  write_file: 'Simpld wants to create a file',
+  edit_file: 'Simpld wants to change a file',
+  shell: 'Simpld wants to run a command on your computer',
+};
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
 const permissionOptions = [
-  { name: 'read_only', label: 'Read only', description: 'Reads files and the web on its own. Asks before changing files or running commands.' },
-  { name: 'accept_edits', label: 'Accept edits', description: 'Also creates and edits files without asking. Asks before running commands.' },
-  { name: 'allow_all', label: 'Allow all', description: 'Runs commands and changes files without asking. Use only in folders you trust.', risky: true },
+  { name: 'read_only', label: 'Ask before changes', description: 'Can look at your files and search the internet. Asks you before changing anything.' },
+  { name: 'accept_edits', label: 'Can edit files', description: 'Can make and change files on its own. Still asks before running programs.' },
+  { name: 'allow_all', label: 'Full control', description: 'Can change files and run programs without asking. Only use this in folders you trust.', risky: true },
 ];
 const reasoningOptions = [
-  { name: 'low', label: 'Low' },
-  { name: 'medium', label: 'Medium' },
-  { name: 'xhigh', label: 'Extra high' },
+  { name: 'low', label: 'Quick' },
+  { name: 'medium', label: 'Normal' },
+  { name: 'xhigh', label: 'Careful' },
 ];
 
 function replyReducer(state, event) {
@@ -110,7 +116,7 @@ export default function App() {
       }
       if (!controller.signal.aborted) {
         setStartup('failed');
-        setError('Could not reach the Python backend. Restart Simpld to retry.');
+        setError('Simpld could not start properly. Close it and open it again.');
       }
     }
     connect();
@@ -319,13 +325,13 @@ export default function App() {
   }
 
   async function deleteChat(id, title) {
-    if (await confirm('Delete this chat?', `"${title}" and its messages will be deleted permanently.`)) {
+    if (await confirm('Delete this chat?', `"${title}" will be gone for good. You can't undo this.`)) {
       navigate(() => api.deleteChat(id), { clearDraft: id === session.currentChat });
     }
   }
 
   async function deleteProject(path, name) {
-    if (await confirm('Delete this project?', `"${name}" and its chats will be deleted permanently. The folder itself is left on disk.`)) {
+    if (await confirm('Delete this project?', `This removes "${name}" and its chats from Simpld. Your folder and the files in it stay on your computer.`)) {
       navigate(() => api.deleteProject(path), { clearDraft: path === session.currentProject });
     }
   }
@@ -425,7 +431,7 @@ export default function App() {
               />
             }
           />
-          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel ? `Loading ${model?.label ?? 'model'}…` : null} />}
+          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel ? `Getting ${model?.label ?? 'the AI'} ready… The first time can take a few minutes while it downloads.` : null} />}
           {error && (
             <div className="dock" style={{ paddingBottom: 0 }}>
               <div className="error-bubble" role="alert">{error}</div>
@@ -436,18 +442,18 @@ export default function App() {
             {isHero && <div className="hero-head">
               <Stickers layout="heroLeft" />
               <div className="hero-copy">
-                <p className="eyebrow"><b>Simply</b> · {model?.label || 'No model loaded'}</p>
-                <h1 className="hero">What next?</h1>
+                <p className="eyebrow"><b>Simply</b> · {model?.label || 'No AI model chosen'}</p>
+                <h1 className="hero">What can I help with?</h1>
               </div>
               <Stickers layout="heroRight" />
             </div>}
             {approval && <section className="permission-card" role="region" aria-label="Permission request" aria-live="polite">
-              <div className="permission-heading">Allow {approval.name.replaceAll('_', ' ')}?</div>
+              <div className="permission-heading">{approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
               <div className="permission-project">{approval.project}</div>
               <pre>{approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>
               {approval.arguments.content != null && <pre className="permission-preview">{approval.arguments.content}</pre>}
               {approval.arguments.old_text != null && <div className="permission-diff"><pre className="permission-old">{approval.arguments.old_text}</pre><pre className="permission-new">{approval.arguments.new_text}</pre></div>}
-              <div className="permission-actions"><span>Allow this action once</span><button type="button" disabled={deciding} onClick={() => decidePermission(false)}>Deny</button><button type="button" className="permission-allow" disabled={deciding} onClick={() => decidePermission(true)}>Allow</button></div>
+              <div className="permission-actions"><span>Is that OK?</span><button type="button" disabled={deciding} onClick={() => decidePermission(false)}>No</button><button type="button" className="permission-allow" disabled={deciding} onClick={() => decidePermission(true)}>Yes, go ahead</button></div>
             </section>}
             <Composer
               value={input}
@@ -459,32 +465,32 @@ export default function App() {
             />
             <div className="meta">
               <div className="model">
-                <button type="button" className={`model-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`Tool permissions: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Select permissions" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
+                <button type="button" className={`model-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`What Simpld can do: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Choose what Simpld can do on its own" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
                   <span>{permissionOptions.find((option) => option.name === permissionMode)?.label}</span>
                 </button>
-                <ModelMenu open={menu === 'permissions'} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="Tool permissions" heading="Select permissions" wide />
+                <ModelMenu open={menu === 'permissions'} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="What Simpld can do" heading="What can Simpld do on its own?" wide />
               </div>
               <div className="model">
                 <button
                   type="button"
                   className="model-trigger"
-                  aria-label={`Model: ${model?.label || 'none selected'}`}
-                  title="Select model"
+                  aria-label={`AI model: ${model?.label || 'none chosen'}`}
+                  title="Choose which AI to use"
                   aria-haspopup="menu"
                   aria-expanded={modelOpen}
                   disabled={reply.phase !== 'idle'}
                   onClick={() => setMenu(modelOpen ? null : 'model')}
                 >
-                  <span>{model?.label || 'Select model'}</span>
+                  <span>{model?.label || 'Choose AI'}</span>
                 </button>
-                {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} wide />}
+                {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} heading="Which AI should answer?" label="AI model" wide />}
               </div>
               {hasEffort && <div className="model">
                 <button
                   type="button"
                   className="model-trigger"
-                  aria-label={`Reasoning effort: ${effortLabel}`}
-                  title="Reasoning effort"
+                  aria-label={`How hard it thinks: ${effortLabel}`}
+                  title="How hard it thinks before answering"
                   aria-haspopup="dialog"
                   aria-expanded={menu === 'reasoning'}
                   disabled={reply.phase !== 'idle'}

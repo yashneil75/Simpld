@@ -12,7 +12,7 @@ export default function ProjectMenu({
   const ref = useMenuKeys(open);
   if (!open) return null;
   return (
-    <div ref={ref} className="project-menu menu" role="menu" aria-label="Project folder">
+    <div ref={ref} className="project-menu menu" role="menu" aria-label="Folder Simpld is working in">
       {projects.map(({ path, name }) => (
         <div key={path} className="menu-row">
           <button
@@ -32,7 +32,7 @@ export default function ProjectMenu({
             <button
               type="button"
               className="menu-delete"
-              aria-label={`Delete project: ${name}`}
+              aria-label={`Remove folder from Simpld: ${name}`}
               onClick={() => onDelete(path, name)}
             >
               {BIN}

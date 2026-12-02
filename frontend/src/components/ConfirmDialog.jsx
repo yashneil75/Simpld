@@ -28,7 +28,7 @@ export default function ConfirmDialog({ ask, onResolve }) {
         {ask?.allowOptOut && (
           <label className="ask-opt">
             <input ref={never} type="checkbox" />
-            Never show me this again
+            Don't ask me again
           </label>
         )}
         <div className="ask-actions">

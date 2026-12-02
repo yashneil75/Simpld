@@ -20,7 +20,7 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
       <textarea
         ref={area}
         rows={1}
-        placeholder="Write a message..."
+        placeholder="Ask anything, or tell Simpld what to do…"
         aria-label="Write a message"
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -38,7 +38,7 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
         </svg>
       </button>
       {showStop && (
-        <button type="button" className="stop" aria-label={phase === 'stopping' ? 'Stopping response' : 'Stop response'}
+        <button type="button" className="stop" aria-label={phase === 'stopping' ? 'Stopping…' : 'Stop'}
           disabled={phase === 'stopping'} onClick={onStop}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
             <circle cx="12" cy="12" r="9" />

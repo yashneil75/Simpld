@@ -4,16 +4,16 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 const TOOLS = {
-  search_web: { icon: SEARCH, verb: 'Searched the web for ' },
-  web_fetch: { icon: GLOBE, verb: 'Read ' },
-  read_file: { icon: FILE, verb: 'Read ' },
-  write_file: { icon: EDIT, verb: 'Write ' },
-  edit_file: { icon: EDIT, verb: 'Edit ' },
-  shell: { icon: TERMINAL, verb: 'Run ' },
+  search_web: { icon: SEARCH, verb: 'Searched the internet for ' },
+  web_fetch: { icon: GLOBE, verb: 'Read the page ' },
+  read_file: { icon: FILE, verb: 'Looked at ' },
+  write_file: { icon: EDIT, verb: 'Created ' },
+  edit_file: { icon: EDIT, verb: 'Changed ' },
+  shell: { icon: TERMINAL, verb: 'Ran the command ' },
 };
 
 const STATUS = {
-  awaiting_permission: 'Needs permission', denied: 'Denied', running: 'Running…', error: 'Failed', cancelled: 'Stopped',
+  awaiting_permission: 'Waiting for your OK', denied: 'You said no', running: 'Working…', error: 'Didn’t work', cancelled: 'Stopped',
 };
 
 function ActivityText({ content }) {
@@ -26,19 +26,19 @@ function summarize(runs, streaming) {
   const files = has('read_file', 'write_file', 'edit_file');
   const searched = has('search_web');
   const fetched = has('web_fetch');
-  if (runs.some((run) => run.status === 'awaiting_permission')) return ['Waiting for permission', ran ? TERMINAL : EDIT];
+  if (runs.some((run) => run.status === 'awaiting_permission')) return ['Waiting for your OK', ran ? TERMINAL : EDIT];
   if (runs.some((run) => run.status === 'running') || streaming) {
     const last = TOOLS[runs.at(-1)?.name];
     return ['Working', last?.icon ?? IDEA];
   }
   if (files || ran) {
-    const parts = [files && 'Worked with files', ran && (files ? 'ran commands' : 'Ran commands'), (searched || fetched) && 'browsed the web'];
+    const parts = [files && 'Worked with your files', ran && (files ? 'ran commands' : 'Ran commands'), (searched || fetched) && 'searched the internet'];
     return [parts.filter(Boolean).join(', '), ran && !files ? TERMINAL : has('write_file', 'edit_file') ? EDIT : FILE];
   }
-  if (searched && fetched) return ['Searched the web, read pages', SEARCH];
-  if (searched) return ['Searched the web', SEARCH];
+  if (searched && fetched) return ['Searched the internet and read pages', SEARCH];
+  if (searched) return ['Searched the internet', SEARCH];
   if (fetched) return ['Read web pages', GLOBE];
-  return ['Thought through the response', IDEA];
+  return ['Thought it through', IDEA];
 }
 
 export default function ToolActivity({ runs = [], thinking = '', streaming = false }) {
@@ -59,7 +59,7 @@ export default function ToolActivity({ runs = [], thinking = '', streaming = fal
           <span className="tool-run-status">{STATUS[run.status] ?? ''}</span>
         </div>
         {run.result?.error && <div className="tool-run-error">{run.result.error}</div>}
-        {run.result?.output != null && <pre className="tool-output">{run.result.output}{run.result.truncated ? '\n[Output truncated]' : ''}{`\nExit code: ${run.result.exit_code}`}</pre>}
+        {run.result?.output != null && <pre className="tool-output">{run.result.output}{run.result.truncated ? '\n[There was more, but it was cut short]' : ''}{run.result.exit_code ? `\nThe command didn’t finish cleanly (code ${run.result.exit_code})` : ''}</pre>}
         {run.result?.results?.map((result, index) => <a key={index} className="tool-source" href={result.url} target="_blank" rel="noopener noreferrer">{result.title || result.url}</a>)}
         {run.name === 'web_fetch' && run.result?.url && <a className="tool-source" href={run.result.url} target="_blank" rel="noopener noreferrer">{run.result.url}</a>}
       </div>

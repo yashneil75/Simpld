@@ -54,7 +54,7 @@ class ModelManager:
         if name == self.name:
             return self.status()
         if self.phase in {Phase.LOADING, Phase.UNLOADING} or self._runtime_lock.locked():
-            raise RuntimeError("Wait for the current model operation or response to finish before switching models.")
+            raise RuntimeError("Please wait for Simpld to finish what it is doing, then try switching again.")
         self.phase = Phase.UNLOADING
         try:
             async with self._runtime_lock:
@@ -131,7 +131,7 @@ class ModelManager:
         except Exception as exc:
             async with self._runtime_lock:
                 await self._run(self._close_runtime)
-            self.error = str(exc) or "The model could not be loaded."
+            self.error = str(exc) or "The AI model could not start. Try restarting Simpld, or pick a smaller model in Settings."
             self.phase = Phase.FAILED
 
     async def tokens(self, messages: list[dict], reasoning_level: str = "medium", tools=None):
@@ -168,7 +168,7 @@ class ModelManager:
                 message["content"] = answer.lstrip() if separator else ""
         async with self._runtime_lock:
             if self.phase != Phase.READY:
-                raise RuntimeError(self.error or "Model unavailable.")
+                raise RuntimeError(self.error or "The AI model is not ready yet. Please try again in a moment.")
             stream = None
 
             def start_stream():
@@ -210,7 +210,7 @@ class ModelManager:
         if name != self.name:
             return await asyncio.to_thread(download.delete, name)
         if self.phase in {Phase.LOADING, Phase.UNLOADING}:
-            raise RuntimeError("Wait for the model operation to finish before deleting it.")
+            raise RuntimeError("Please wait for Simpld to finish what it is doing, then try deleting again.")
         self.phase = Phase.UNLOADING
         try:
             async with self._runtime_lock:

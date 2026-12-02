@@ -2,19 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { api, desktop } from '../api.js';
 import { BACK, GEAR, SEARCH } from './icons.jsx';
 
-const groups = [['Preferences', 'General'], ['Local AI', 'Models'], ['Application', 'Updates']];
+const groups = [['Preferences', 'General'], ['AI', 'Models'], ['App', 'Updates']];
+// What each tab is called on screen.
+const tabTitles = { General: 'General', Models: 'AI models', Updates: 'Updates' };
 // What the settings search matches: each setting's name plus the words
 // someone might type when looking for it.
 const searchIndex = [
   { tab: 'General', label: 'Appearance', keywords: 'theme dark light mode system color colour' },
-  { tab: 'General', label: 'Confirm before deleting', keywords: 'delete remove chat project ask prompt warning' },
-  { tab: 'Models', label: 'Download and manage models', keywords: 'model download delete load use gpu vram ram memory context bonsai ornith' },
-  { tab: 'Updates', label: 'Software updates', keywords: 'update version install release check upgrade' },
+  { tab: 'General', label: 'Ask before deleting', keywords: 'delete remove chat project folder ask prompt warning confirm' },
+  { tab: 'Models', label: 'Choose and download AI models', keywords: 'ai model download delete remove use switch gpu graphics card memory ram space bonsai ornith qwen' },
+  { tab: 'Updates', label: 'Get the newest version', keywords: 'update version install release check upgrade new' },
 ];
 const runningDownload = new Set(['queued', 'downloading', 'cancelling']);
 
 function formatSize(bytes) {
-  if (bytes == null) return 'Unknown size';
+  if (bytes == null) return 'Size unknown';
   if (bytes < 1e9) return `${Math.round(bytes / 1e6)} MB`;
   return `${(bytes / 1e9).toFixed(1)} GB`;
 }
@@ -25,14 +27,14 @@ function compatibility(model, system) {
   if (!system) return null;
   const { gpu_type: gpu, vram_available_gb: vram, ram_available_gb: ram } = system;
   if (gpu === 'discrete') {
-    if (vram >= model.min_vram_gb) return ['Runs on GPU', 'compatible'];
-    return ram >= model.min_ram_gb ? ['Partly on CPU, slower', 'may-be-slow'] : ['Not enough memory', 'insufficient-memory'];
+    if (vram >= model.min_vram_gb) return ['Runs well on this computer', 'compatible'];
+    return ram >= model.min_ram_gb ? ['Works, but a bit slow here', 'may-be-slow'] : ['Too big for this computer', 'insufficient-memory'];
   }
   // An iGPU's memory is shared system RAM, so it needs the RAM target.
   if (gpu === 'integrated') {
-    return vram >= model.min_ram_gb ? ['Runs on integrated GPU', 'compatible'] : ['Not enough memory', 'insufficient-memory'];
+    return vram >= model.min_ram_gb ? ['Runs well on this computer', 'compatible'] : ['Too big for this computer', 'insufficient-memory'];
   }
-  return ram >= model.min_ram_gb ? ['CPU only, slow', 'may-be-slow'] : ['Not enough memory', 'insufficient-memory'];
+  return ram >= model.min_ram_gb ? ['Works, but slowly here', 'may-be-slow'] : ['Too big for this computer', 'insufficient-memory'];
 }
 
 function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
@@ -45,9 +47,9 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
   const percent = download?.total
     ? Math.min(100, Math.floor(100 * download.downloaded / download.total))
     : undefined;
-  const state = downloading ? (cancelling ? 'Cancelling…' : 'Downloading…') : ({
-    loading: 'Loading…', ready: 'Active', failed: 'Load failed', unloading: 'Removing…',
-  })[phase] ?? (model.downloaded ? 'Downloaded' : 'Not downloaded');
+  const state = downloading ? (cancelling ? 'Stopping…' : 'Downloading…') : ({
+    loading: 'Starting…', ready: 'In use', failed: 'Couldn’t start', unloading: 'Switching…',
+  })[phase] ?? (current ? 'Chosen' : model.downloaded ? 'Ready to use' : 'Not downloaded yet');
   const compat = compatibility(model, system);
   const loading = phase === 'loading' || phase === 'unloading';
 
@@ -64,10 +66,7 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
         </div>
       </div>
       <div className="model-meta">
-        <span title="The context shrinks to fit smaller GPUs, but never below 120K">Up to {Math.round(model.ctx / 1024)}K context</span>
-        <span>{model.min_vram_gb} GB GPU memory recommended</span>
-        <span>{model.min_ram_gb} GB RAM recommended</span>
-        <span>{formatSize(model.size_bytes ?? model.remote_bytes)} {model.downloaded ? 'on disk' : 'download'}</span>
+        <span>{model.downloaded ? `Uses ${formatSize(model.size_bytes ?? model.remote_bytes)} of space` : `${formatSize(model.size_bytes ?? model.remote_bytes)} download`}</span>
         {compat && <span className={`compat ${compat[1]}`}>{compat[0]}</span>}
       </div>
 
@@ -84,47 +83,49 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
         </div>
       )}
       {download?.status === 'error' && !model.downloaded && (
-        <div className="progress-error" role="alert">{download.error || 'Download failed'}</div>
+        <div className="progress-error" role="alert">{download.error || 'The download didn’t work. Check your internet and try again.'}</div>
       )}
-      {download?.status === 'cancelled' && !model.downloaded && <div className="progress-error">Download cancelled</div>}
+      {download?.status === 'cancelled' && !model.downloaded && <div className="progress-error">Download stopped</div>}
       {phase === 'failed' && library.error && <div className="progress-error" role="alert">{library.error}</div>}
 
       <div className="model-actions">
         {!model.downloaded && !downloading && (
           <button type="button" className="btn btn-primary" disabled={busy || loading} onClick={() => run(() => api.startDownload(model.id))}>
-            {['error', 'cancelled'].includes(download?.status) ? 'Retry download' : 'Download'}
+            {['error', 'cancelled'].includes(download?.status) ? 'Try downloading again' : 'Download'}
           </button>
         )}
         {downloading && (
           <button type="button" className="btn btn-danger" disabled={busy || cancelling} onClick={() => run(() => api.cancelDownload(model.id))}>
-            Cancel
+            Stop download
           </button>
         )}
         {model.downloaded && !current && (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(async () => onUsed(await api.selectModel(model.id)))}>
-            Use
+            Use this one
           </button>
         )}
         {model.downloaded && current && phase !== 'ready' && !loading && (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(api.loadModel)}>
-            {phase === 'failed' ? 'Retry load' : 'Load'}
+            {phase === 'failed' ? 'Try again' : 'Start'}
           </button>
         )}
         {model.downloaded && (
           <button type="button" className="btn btn-danger" disabled={busy || loading} onClick={async () => {
-            if (await confirm('Delete this model?', `"${model.label}" will be deleted from disk.`, false)) {
+            if (await confirm('Remove this AI model?', `This frees up ${formatSize(model.size_bytes)} on your computer. You can download "${model.label}" again any time.`, false)) {
               await run(() => api.deleteModel(model.id));
             }
           }}>
-            Delete
+            Remove
           </button>
         )}
         <button type="button" className="btn btn-ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {expanded ? 'Hide details' : 'Details'}
+          {expanded ? 'Hide technical details' : 'Technical details'}
         </button>
       </div>
       {expanded && (
         <div className="model-details">
+          <div>Memory needed: {model.min_ram_gb} GB RAM, or {model.min_vram_gb} GB on a graphics card</div>
+          <div>Context window: up to {Math.round(model.ctx / 1024)}K tokens</div>
           <div>Architecture: {model.arch}</div>
           <div>Quantization: {model.quant}</div>
           <div>Repository: {model.repo}</div>
@@ -150,19 +151,19 @@ function UpdateSettings({ update }) {
   const [checkError, setCheckError] = useState('');
   const message = ({
     checking: 'Checking for updates…',
-    available: `Update ${update.version ?? ''} available`,
-    current: 'Simpld is up to date.',
-    downloading: `Downloading update: ${update.progress}%`,
-    ready: 'Update downloaded and ready to install.',
-    failed: update.error,
-    preview: `Version ${update.version} is available. Install a release build to receive automatic updates.`,
+    available: 'A new version is available. Downloading it now…',
+    current: 'You have the newest version.',
+    downloading: `Downloading the new version: ${update.progress}%`,
+    ready: 'The new version is ready. Click Install to restart Simpld with it.',
+    failed: 'Couldn’t check for a new version. Check your internet and try again.',
+    preview: `Version ${update.version} is out. Download it from the website to update.`,
   })[update.phase];
   return (
     <section className="settings-section">
-      <h3>Software updates</h3>
+      <h3>Updates</h3>
       <div className="setting-row">
-        <div><div className="setting-title">Simpld desktop{update.currentVersion ? ` · ${update.currentVersion}` : ''}</div>
-          <div className="settings-sub" role="status">{checkError || (desktop.isElectron ? (message || 'Check for the latest version of Simpld.') : 'Updates are available in the desktop app.')}</div>
+        <div><div className="setting-title">Simpld{update.currentVersion ? ` · version ${update.currentVersion}` : ''}</div>
+          <div className="settings-sub" role="status">{checkError || (desktop.isElectron ? (message || 'See if there is a newer version of Simpld.') : 'Updates are available in the desktop app.')}</div>
           {update.checkedAt && <div className="settings-sub">Last checked {new Date(update.checkedAt).toLocaleString()}</div>}
         </div>
       <div className="setting-actions">
@@ -171,12 +172,12 @@ function UpdateSettings({ update }) {
             setCheckError('');
             try { await window.electron.checkForUpdates(); } catch (err) { setCheckError(err.message); }
           }} hidden={!desktop.isElectron}>
-          Check for updates
+          Check for a new version
         </button>
-        {update.phase === 'preview' && <button type="button" className="btn" onClick={() => window.electron.openReleases().catch((err) => setCheckError(err.message))}>View release</button>}
+        {update.phase === 'preview' && <button type="button" className="btn" onClick={() => window.electron.openReleases().catch((err) => setCheckError(err.message))}>Get it</button>}
         {update.phase === 'ready' && (
           <button type="button" className="btn" onClick={() => window.electron.installUpdate().catch((err) => setCheckError(err.message))}>
-            Install update
+            Install and restart
           </button>
         )}
       </div>
@@ -263,7 +264,7 @@ export default function SettingsPage({
             {results.map((item) => (
               <button key={item.label} type="button" className={`side-item settings-result${tab === item.tab ? ' is-active' : ''}`} onClick={() => onTabChange(item.tab)}>
                 {tabIcon(item.tab)}
-                <span><span className="settings-result-name">{item.label}</span><span className="settings-result-tab">{item.tab}</span></span>
+                <span><span className="settings-result-name">{item.label}</span><span className="settings-result-tab">{tabTitles[item.tab]}</span></span>
               </button>
             ))}
             {results.length === 0 && <div className="side-empty">No matching settings</div>}
@@ -272,7 +273,7 @@ export default function SettingsPage({
           <div key={group} className="settings-nav-group"><div className="settings-nav-label">{group}</div>
             <button type="button" className={`side-item${tab === name ? ' is-active' : ''}`} aria-current={tab === name ? 'page' : undefined} onClick={() => onTabChange(name)}>
               {tabIcon(name)}
-              <span>{name}</span>
+              <span>{tabTitles[name]}</span>
             </button></div>
         ))}
       </nav>
@@ -284,9 +285,9 @@ export default function SettingsPage({
       <div className="settings-page">
         <div className="settings-page-head">
           <div>
-            <h2>{tab}</h2>
+            <h2>{tabTitles[tab]}</h2>
             <div className="settings-sub">
-              {tab === 'Models' ? 'Choose, download and manage local models.' : tab === 'Updates' ? 'Keep your desktop app up to date.' : 'Appearance and everyday preferences.'}
+              {tab === 'Models' ? 'Pick which AI answers you. It runs right on your computer, so your chats stay private. Not sure? Start with the first one.' : tab === 'Updates' ? 'Get the newest version of Simpld.' : 'How Simpld looks and behaves.'}
             </div>
           </div>
         </div>
@@ -296,19 +297,15 @@ export default function SettingsPage({
             <>
               {system?.ram_total_gb > 0 && (
                 <div className="hw-panel">
-                  <span>System RAM: {system.ram_available_gb ?? '—'}/{system.ram_total_gb} GiB available</span>
-                  {system.gpu_name && (
-                    <span>
-                      {system.gpu_type === 'integrated' ? 'Integrated GPU' : 'GPU'}: {system.gpu_name} · {system.vram_available_gb}/{system.vram_total_gb} GiB available
-                    </span>
-                  )}
-                  {system.gpu_type === 'none' && <span>No supported GPU found</span>}
+                  <span>Your computer has {Math.round(system.ram_total_gb)} GB of memory</span>
+                  {system.gpu_name && <span>Graphics card: {system.gpu_name}</span>}
+                  {system.gpu_type === 'none' && <span>No graphics card found, so answers will be slower</span>}
                 </div>
               )}
               {pollError && <div className="progress-error" role="alert">{pollError}</div>}
               {actionError && <div className="progress-error" role="alert">{actionError}</div>}
               <div className="settings-list">
-                {!library && !pollError && <div className="settings-sub">Loading…</div>}
+                {!library && !pollError && <div className="settings-sub">One moment…</div>}
                 {library?.models.map((model) => (
                   <ModelCard key={model.id} model={model} library={library} system={system}
                     busy={busy} run={run} onUsed={onUsed} confirm={confirm} />
@@ -320,9 +317,9 @@ export default function SettingsPage({
               <section className="settings-section">
                 <h3>Appearance</h3>
                 <div className="setting-row">
-                  <div><div className="setting-title" id="theme-label">Theme</div><div className="settings-sub">Follow your system, or always use light or dark.</div></div>
+                  <div><div className="setting-title" id="theme-label">Light or dark</div><div className="settings-sub">Match your computer, or always use light or dark.</div></div>
                   <div className="segmented" role="radiogroup" aria-labelledby="theme-label">
-                    {[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => (
+                    {[['system', 'Match computer'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => (
                       <button key={value} type="button" role="radio" aria-checked={theme === value} className="segment" onClick={() => onThemeChange(value)}>{label}</button>
                     ))}
                   </div>
@@ -331,7 +328,7 @@ export default function SettingsPage({
               <section className="settings-section">
                 <h3>Preferences</h3>
                 <label className="setting-row setting-toggle-row">
-                  <div><div className="setting-title">Confirm before deleting</div><div className="settings-sub">Ask before deleting a chat or project.</div></div>
+                  <div><div className="setting-title">Ask before deleting</div><div className="settings-sub">Double-check with you before a chat or folder is removed.</div></div>
                   <input className="settings-switch" type="checkbox" role="switch" checked={confirmDelete} onChange={(event) => onToggleConfirmDelete(event.target.checked)} />
                 </label>
               </section>

@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#fefefd" />
-  <meta name="description" content="Download Simpld, a free, offline AI chat app that runs entirely on your own GPU. Builds for Windows, macOS and Linux." />
+  <meta name="description" content="Download Simpld, a free app for chatting with an AI that lives on your own computer. For Windows, Mac and Linux." />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Simpld — Downloads" />
-  <meta property="og:description" content="Free builds of Simpld for Windows, macOS and Linux — CUDA, Vulkan and Metal." />
-  <title>Simpld — Downloads</title>
+  <meta property="og:title" content="Simpld — Download" />
+  <meta property="og:description" content="Download Simpld for free on Windows, Mac and Linux." />
+  <title>Simpld — Download</title>
   <link rel="icon" type="image/svg+xml" href="assets/mark.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,14 +25,12 @@
         <span>Simpld</span>
       </a>
       <nav class="nav-links" aria-label="Main">
-        <a href="./index.html#demo">Product</a>
-        <a href="./index.html#hardware">Hardware</a>
-        <a href="./index.html#models">Models</a>
+        <a href="./index.html#demo">See it</a>
+        <a href="./index.html#modes">How it works</a>
+        <a href="./index.html#hardware">Will it run?</a>
         <a href="./index.html#price">Price</a>
-        <a href="./downloads.html" aria-current="page">Downloads</a>
       </nav>
       <div class="nav-cta">
-        <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld">GitHub</a>
         <a class="btn btn-sm btn-primary" href="#builds">Download</a>
       </div>
     </div>
@@ -43,19 +41,16 @@
     <section class="wrap hero" aria-labelledby="hero-title">
       <div class="stickers" data-layout="heroLeft"></div>
       <div class="hero-copy">
-        <h1 class="display" id="hero-title">Downloads.<br />Pick your build.</h1>
-        <p class="lede">Every build is free forever and runs entirely on your machine. Match it to your GPU, then fetch a model inside the app.</p>
+        <h1 class="display" id="hero-title">Get Simpld.<br />It's free.</h1>
+        <p class="lede">We've guessed the right version for your computer. Click the button, open the file, and you're set.</p>
         <div class="actions">
           <a class="btn btn-primary" id="primary-download" href="#builds">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
-            <span data-label>See every build</span>
+            <span data-label>Choose your version</span>
           </a>
-          <a class="btn" href="https://github.com/yashneil75/Simpld/releases">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5Z" fill="currentColor"/></svg>
-            All releases
-          </a>
+          <a class="btn" href="#first-launch">Help opening it</a>
         </div>
-        <p class="hero-note">Not code-signed yet — first-launch steps below</p>
+        <p class="hero-note">Your computer may show a warning the first time. <a href="#first-launch">Here's what to click.</a></p>
       </div>
       <div class="stickers" data-layout="heroRight"></div>
     </section>
@@ -63,14 +58,12 @@
     <!-- BUILDS -->
     <section class="wrap section" id="builds" aria-labelledby="builds-title" style="padding-top: 0">
       <div class="section-head center">
-        <h2 class="display md" id="builds-title">One for every GPU.</h2>
-        <ul class="gpu-chips" aria-label="Which build for which GPU">
-          <li><i style="--c: var(--green)"></i> NVIDIA → CUDA</li>
-          <li><i style="--c: var(--red)"></i> AMD → Vulkan</li>
-          <li><i style="--c: var(--sky)"></i> Intel → Vulkan</li>
-          <li><i style="--c: var(--gold)"></i> Apple Silicon → Metal</li>
-          <li><i style="--c: var(--warm-2)"></i> Intel Mac → not yet</li>
-          <li><i style="--c: var(--ink)"></i> Unsure → Vulkan</li>
+        <h2 class="display md" id="builds-title">Which one do I need?</h2>
+        <ul class="gpu-chips" aria-label="Which version to pick">
+          <li><i style="--c: var(--green)"></i> NVIDIA graphics → NVIDIA version</li>
+          <li><i style="--c: var(--red)"></i> Anything else → Standard version</li>
+          <li><i style="--c: var(--gold)"></i> Mac with Apple chip → Mac version</li>
+          <li><i style="--c: var(--ink)"></i> Not sure → Standard version</li>
         </ul>
       </div>
       <div class="builds">
@@ -78,18 +71,16 @@
           <div class="build-col-head">
             <span class="sticker-mini" data-art="mascot"></span>
             <h3>Windows</h3>
-            <span class="you" data-you hidden>Your OS</span>
+            <span class="you" data-you hidden>Your computer</span>
           </div>
           <div class="build" data-build="windows-cuda">
-            <span class="build-name">CUDA <span class="rec">Recommended</span></span>
-            <p>NVIDIA GPUs. The fastest path, every shader lit.</p>
-            <code>Simpld-windows-cuda.exe</code>
+            <span class="build-name">NVIDIA version <span class="rec">Best for you</span></span>
+            <p>Fastest if your computer has NVIDIA graphics (often a green GeForce or RTX sticker).</p>
             <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-windows-cuda.exe">Download</a>
           </div>
           <div class="build" data-build="windows-vulkan">
-            <span class="build-name">Vulkan <span class="rec">Recommended</span></span>
-            <p>AMD and Intel GPUs too. If it has drivers, it runs.</p>
-            <code>Simpld-windows-vulkan.exe</code>
+            <span class="build-name">Standard version <span class="rec">Best for you</span></span>
+            <p>Works on almost any Windows computer. Pick this if you're not sure.</p>
             <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-windows-vulkan.exe">Download</a>
           </div>
         </div>
@@ -97,34 +88,31 @@
         <div class="build-col" data-os="macos" id="macos">
           <div class="build-col-head">
             <span class="sticker-mini" data-art="heart"></span>
-            <h3>macOS</h3>
-            <span class="you" data-you hidden>Your OS</span>
+            <h3>Mac</h3>
+            <span class="you" data-you hidden>Your computer</span>
           </div>
           <div class="build" data-build="macos-metal">
-            <span class="build-name">Metal <span class="rec">Recommended</span></span>
-            <p>Apple Silicon only. Intel Macs aren't supported yet.</p>
-            <code>Simpld-macos-metal.dmg</code>
+            <span class="build-name">Mac version <span class="rec">Best for you</span></span>
+            <p>For Macs with an Apple chip (M1 or newer). Older Intel Macs aren't supported yet.</p>
             <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-macos-metal.dmg">Download</a>
           </div>
-          <p class="build-note">One build covers every M-series Mac.</p>
+          <p class="build-note">Not sure which chip you have? Click the Apple menu → About This Mac.</p>
         </div>
 
         <div class="build-col" data-os="linux" id="linux">
           <div class="build-col-head">
             <span class="sticker-mini" data-art="blobGreen"></span>
             <h3>Linux</h3>
-            <span class="you" data-you hidden>Your OS</span>
+            <span class="you" data-you hidden>Your computer</span>
           </div>
           <div class="build" data-build="linux-cuda">
-            <span class="build-name">CUDA <span class="rec">Recommended</span></span>
-            <p>NVIDIA rigs, the enthusiast's choice since forever.</p>
-            <code>Simpld-linux-cuda.AppImage</code>
+            <span class="build-name">NVIDIA version <span class="rec">Best for you</span></span>
+            <p>Fastest if your computer has NVIDIA graphics.</p>
             <a class="btn btn-sm btn-primary" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-linux-cuda.AppImage">Download</a>
           </div>
           <div class="build" data-build="linux-vulkan">
-            <span class="build-name">Vulkan <span class="rec">Recommended</span></span>
-            <p>Anything else that can push triangles.</p>
-            <code>Simpld-linux-vulkan.AppImage</code>
+            <span class="build-name">Standard version <span class="rec">Best for you</span></span>
+            <p>Works on almost any Linux computer. Pick this if you're not sure.</p>
             <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld/releases/latest/download/Simpld-linux-vulkan.AppImage">Download</a>
           </div>
         </div>
@@ -134,34 +122,34 @@
     <!-- FIRST LAUNCH -->
     <section class="wrap section" id="first-launch" aria-labelledby="launch-title">
       <div class="section-head center">
-        <p class="kicker"><i style="--k: var(--red)"></i> First launch</p>
-        <h2 class="display md" id="launch-title">Unsigned builds.<br />Two clicks past.</h2>
-        <p class="lede">Simpld isn't code-signed yet, so your OS asks once. Here's exactly what to click, so you're never stuck.</p>
+        <p class="kicker"><i style="--k: var(--red)"></i> Opening it the first time</p>
+        <h2 class="display md" id="launch-title">See a warning?<br />That's expected.</h2>
+        <p class="lede">Simpld is new, so your computer doesn't recognize it yet and asks you to confirm once. Here's exactly what to click.</p>
       </div>
       <div class="grid-3">
         <article class="card feature">
           <span class="sticker-mini" data-art="lock"></span>
-          <span class="num">01 · Windows</span>
-          <h3>SmartScreen</h3>
-          <p>Windows may warn on first launch. Click “More info”, then “Run anyway”.</p>
+          <span class="num">Windows</span>
+          <h3>Blue warning screen</h3>
+          <p>If Windows says it “protected your PC”, click “More info”, then “Run anyway”.</p>
           <div class="panel">
-            <div class="panel-head"><span>Simpld-windows-*.exe</span><span>run</span></div>
+            <div class="panel-head"><span>Windows warning</span><span>2 clicks</span></div>
             <div class="panel-body">
-              <p>Warning shows up → click <mark>More info</mark> → click <mark>Run anyway</mark>.</p>
-              <div class="chips"><code>once</code><code>per install</code></div>
+              <p>Click <mark>More info</mark> → click <mark>Run anyway</mark>.</p>
+              <div class="chips"><code>only the first time</code></div>
             </div>
           </div>
         </article>
         <article class="card feature">
           <span class="sticker-mini" data-art="flower"></span>
-          <span class="num">02 · macOS</span>
-          <h3>Gatekeeper</h3>
-          <p>Right-click the app and choose “Open” the first time you run it.</p>
+          <span class="num">Mac</span>
+          <h3>“Can't be opened”</h3>
+          <p>Drag Simpld into Applications. The first time, right-click it and choose “Open”.</p>
           <div class="panel">
-            <div class="panel-head"><span>Simpld.app</span><span>open</span></div>
+            <div class="panel-head"><span>Simpld</span><span>2 clicks</span></div>
             <div class="panel-body receipt">
-              <b>Simpld.app</b>
-              <span>Right-click <i>⌃ click</i></span>
+              <b>In Applications</b>
+              <span>Right-click Simpld <i>or Control-click</i></span>
               <span class="rule"></span>
               <span>Choose <i class="ok">Open</i></span>
             </div>
@@ -169,15 +157,16 @@
         </article>
         <article class="card feature">
           <span class="sticker-mini" data-art="chip"></span>
-          <span class="num">03 · Linux</span>
-          <h3>AppImage</h3>
-          <p>Mark the file executable, then run it. No install step.</p>
+          <span class="num">Linux</span>
+          <h3>Nothing happens?</h3>
+          <p>Let the file run as a program once, then double-click it. No installing needed.</p>
           <div class="panel">
-            <div class="panel-head"><span>terminal</span><span>run</span></div>
-            <div class="panel-body diff">
-              <div class="ctx">$ chmod +x Simpld-linux-*.AppImage</div>
-              <div class="add">$ ./Simpld-linux-cuda.AppImage</div>
-              <div class="ctx">  # or the -vulkan build</div>
+            <div class="panel-head"><span>The downloaded file</span><span>3 clicks</span></div>
+            <div class="panel-body receipt">
+              <b>Right-click → Properties</b>
+              <span>Turn on <i>Allow running as a program</i></span>
+              <span class="rule"></span>
+              <span>Double-click <i class="ok">Open</i></span>
             </div>
           </div>
         </article>
@@ -187,35 +176,33 @@
     <!-- MODELS -->
     <section class="wrap section split" id="models" aria-labelledby="models-title">
       <div>
-        <p class="kicker"><i style="--k: var(--sky)"></i> Models</p>
-        <h2 class="display md" id="models-title">Weights not bundled.<br />Fetch in-app.</h2>
-        <p class="lede">Model files are gigabytes, so the installer stays small and Simpld downloads the model on your machine.</p>
+        <p class="kicker"><i style="--k: var(--sky)"></i> The AI</p>
+        <h2 class="display md" id="models-title">The AI downloads<br />by itself.</h2>
+        <p class="lede">AI files are big, so they aren't part of the first download. Simpld fetches one for you the first time you send a message.</p>
         <ul class="list">
-          <li><span class="ic" style="--ic: var(--sky)" aria-hidden="true">1</span><div><b>Settings → Models</b><span>Pick one and press download.</span></div></li>
-          <li><span class="ic" style="--ic: var(--green)" aria-hidden="true">2</span><div><b>Saved to <code>~/.simpld</code></b><span><code>%USERPROFILE%\.simpld</code> on Windows.</span></div></li>
-          <li><span class="ic" style="--ic: var(--red)" aria-hidden="true">3</span><div><b>Offline from then on</b><span>The router can die mid-question.</span></div></li>
+          <li><span class="ic" style="--ic: var(--sky)" aria-hidden="true">1</span><div><b>Send your first message</b><span>Simpld downloads the AI (about 3.5 GB). This takes a few minutes.</span></div></li>
+          <li><span class="ic" style="--ic: var(--green)" aria-hidden="true">2</span><div><b>Want a smarter one?</b><span>Go to Settings → AI models and pick another.</span></div></li>
+          <li><span class="ic" style="--ic: var(--red)" aria-hidden="true">3</span><div><b>Works offline after that</b><span>Chats keep working even without internet.</span></div></li>
         </ul>
-        <div class="actions"><a class="btn btn-primary" href="#builds">Back to builds</a></div>
+        <div class="actions"><a class="btn btn-primary" href="#builds">Back to downloads</a></div>
       </div>
       <div class="card gold code-card">
         <div class="window">
           <div class="window-bar">
-            <div class="seg" role="tablist" aria-label="Model">
-              <button role="tab" data-tab="bonsai" aria-selected="true">Bonsai 2.5 27B</button>
-              <button role="tab" data-tab="ornith" aria-selected="false">Ornith 1.5 9B</button>
+            <div class="seg" role="tablist" aria-label="AI">
+              <button role="tab" data-tab="qwen" aria-selected="true">Small</button>
+              <button role="tab" data-tab="ornith" aria-selected="false">Medium</button>
+              <button role="tab" data-tab="bonsai" aria-selected="false">Large</button>
             </div>
             <span class="url"></span>
-            <button class="btn btn-xs" id="copy-snippet" type="button">Copy</button>
           </div>
           <pre class="code" id="snippet"></pre>
         </div>
         <div class="window">
-          <div class="window-bar"><span class="chip"><span class="dot" aria-hidden="true"></span>&nbsp;Minimum to run</span><span class="url"></span><span class="chat-file">either model</span></div>
-          <pre class="code" data-lang="json">{
-  "gpu_vram_gb": 8,
-  "system_ram_gb": 10,
-  "account": null
-}</pre>
+          <div class="window-bar"><span class="chip"><span class="dot" aria-hidden="true"></span>&nbsp;What you need</span><span class="url"></span><span class="chat-file">to start</span></div>
+          <pre class="code" data-lang="text">Memory:    8 GB or more
+Space:     about 4 GB free
+Account:   none</pre>
         </div>
       </div>
     </section>
@@ -225,10 +212,10 @@
       <div class="closing">
         <div class="stickers" data-layout="smallLeft"></div>
         <div class="center">
-          <h2 class="display md" id="closing-title">Still deciding?<br />Read the source.</h2>
-          <p class="lede">Every line is on GitHub. Older builds and release notes live there too.</p>
+          <h2 class="display md" id="closing-title">Stuck?<br />We'll help.</h2>
+          <p class="lede">If something doesn't work, tell us what happened and we'll sort it out.</p>
           <div class="actions">
-            <a class="btn btn-primary" href="https://github.com/yashneil75/Simpld">View on GitHub</a>
+            <a class="btn btn-primary" href="https://github.com/yashneil75/Simpld/issues">Report a problem</a>
             <a class="btn" href="./index.html">Back home</a>
           </div>
         </div>
@@ -238,7 +225,7 @@
         <div class="window">
           <div class="window-bar">
             <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-            <div class="url">~\Downloads — PowerShell</div>
+            <div class="url">Getting started</div>
             <span class="bar-spacer" aria-hidden="true"></span>
           </div>
           <pre class="code term" id="term"></pre>
@@ -252,15 +239,15 @@
       <div class="footer-grid">
         <div class="footer-brand">
           <a class="brand" href="./index.html" aria-label="Simpld home"><img src="assets/mark.svg" alt="" width="30" height="30" /><span>Simpld</span></a>
-          <p>Your assistant. Your GPU.<br />Free &amp; open source.</p>
+          <p>Your own AI, on your computer.<br />Free, forever.</p>
         </div>
-        <nav class="footer-col" aria-label="Product"><h4>Product</h4><a href="./index.html#modes">Modes</a><a href="./index.html#hardware">Hardware</a><a href="./index.html#models">Models</a><a href="./index.html#price">Price</a></nav>
-        <nav class="footer-col" aria-label="Download"><h4>Download</h4><a href="#windows">Windows</a><a href="#macos">macOS</a><a href="#linux">Linux</a></nav>
-        <nav class="footer-col" aria-label="Project"><h4>Project</h4><a href="https://github.com/yashneil75/Simpld">GitHub</a><a href="https://github.com/yashneil75/Simpld/releases">Releases</a><a href="https://github.com/yashneil75/Simpld/issues">Report an issue</a></nav>
+        <nav class="footer-col" aria-label="Product"><h4>Simpld</h4><a href="./index.html#modes">How it works</a><a href="./index.html#hardware">Will it run?</a><a href="./index.html#models">Choosing an AI</a><a href="./index.html#price">Price</a></nav>
+        <nav class="footer-col" aria-label="Download"><h4>Download</h4><a href="#windows">Windows</a><a href="#macos">Mac</a><a href="#linux">Linux</a></nav>
+        <nav class="footer-col" aria-label="Help"><h4>Help</h4><a href="https://github.com/yashneil75/Simpld/issues">Report a problem</a><a href="https://github.com/yashneil75/Simpld/releases">Older versions</a><a href="https://github.com/yashneil75/Simpld">Source code</a></nav>
       </div>
       <div class="footer-base">
         <span>© <span id="year">2026</span> Simpld</span>
-        <span>Model weights are not bundled — download them in Settings → Models.</span>
+        <span>The AI downloads inside the app the first time you use it.</span>
       </div>
     </div>
   </footer>

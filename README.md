@@ -34,11 +34,13 @@ runtime and cuBLAS redistributables.
 Double-click either to open Simpld. The model runs inside the frozen Python
 backend and stops when the app quits. Launching again focuses the existing window.
 
-The installer includes `llama-cpp-python`. Open **Settings → Models** to
-download **Bonsai 2.5 27B** (Q2_0, ~7.67 GB). You can also run this command.
+The installer includes `llama-cpp-python`. New installs start on **Qwen 3.5 4B**
+(Q6_K, ~3.5 GB), which downloads on the first message. After that, Simpld starts
+on whichever model was chosen last. Open **Settings → AI models** to download
+**Ornith 1.5 9B** or **Bonsai 2.5 27B**, or run this command.
 
 ```
-python -m backend.download Kintsugi-27b
+python -m backend.download Qwen3.5-4B
 ```
 
 Simpld uses up to a 256K context for text chat with Q4 KV caching. On smaller
