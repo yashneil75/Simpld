@@ -9,7 +9,7 @@ from unittest.mock import patch
 from backend import config
 from backend import download
 
-MODEL = config.DEFAULT_MODEL
+MODEL = "Kintsugi-27b"
 
 
 class LibraryTest(unittest.TestCase):
@@ -22,11 +22,11 @@ class LibraryTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_catalogue_displays_exact_requested_artifact(self):
-        self.assertEqual(list(config.MODELS), [MODEL, "Ornith-1.5-9B", "Qwen3.5-4B"])
+        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", "Ornith-1.5-9B", MODEL])
         spec = config.MODELS[MODEL]
         self.assertEqual(spec["repo"], "prism-ml/Ternary-Bonsai-2.5-27B-GGUF")
         self.assertEqual(spec["file"], "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf")
-        entry, ornith, qwen = download.library()
+        qwen, ornith, entry = download.library()
         self.assertEqual(entry["label"], "Bonsai 2.5 27B")
         self.assertFalse(entry["downloaded"])
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
@@ -41,7 +41,7 @@ class LibraryTest(unittest.TestCase):
         path.parent.mkdir()
         path.write_bytes(b"weights")
         self.assertEqual(download.find_local(MODEL), path)
-        self.assertEqual(download.library()[0]["size_bytes"], 7)
+        self.assertEqual(download.library()[-1]["size_bytes"], 7)
         self.assertTrue(download.delete(MODEL))
         self.assertFalse(download.delete(MODEL))
 
@@ -92,7 +92,7 @@ class LibraryTest(unittest.TestCase):
         result = get.return_value.__enter__.return_value
         result.headers = {"Content-Length": "100"}
         result.iter_content.return_value = [b"partial"]
-        with self.assertRaisesRegex(RuntimeError, "complete file"):
+        with self.assertRaisesRegex(RuntimeError, "stopped partway"):
             download.download(MODEL)
         self.assertEqual(self.wait_for_terminal(), "error")
         self.assertFalse(download.is_downloaded(MODEL))

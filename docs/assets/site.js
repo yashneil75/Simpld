@@ -1,5 +1,5 @@
-/* Simpld site behaviour: sticker clusters, the hero demo, tabbed code
-   panels, the closing terminal, reveal-on-scroll and build detection
+/* Simpld site behaviour: sticker clusters, the hero demo, tabbed
+   setup panels, the closing terminal, reveal-on-scroll and build detection
    on the downloads page. Every block checks for its elements first,
    so one file serves both pages. */
 (function () {
@@ -44,28 +44,11 @@
     return frag;
   }
 
-  function paint(el, src, lang) { el.replaceChildren(highlight(src, lang)); }
+  function paint(el, src, lang) { el.replaceChildren(lang === "text" ? src : highlight(src, lang)); }
 
   document.querySelectorAll("pre[data-lang]").forEach(function (el) {
     paint(el, el.textContent.replace(/^\n/, ""), el.dataset.lang);
   });
-
-  async function copyText(text) {
-    try { await navigator.clipboard.writeText(text); return true; }
-    catch (e) {
-      var ta = document.createElement("textarea");
-      ta.value = text;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.append(ta);
-      ta.select();
-      var ok = false;
-      try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
-      ta.remove();
-      return ok;
-    }
-  }
 
   /* ---------- stickers ----------
      Clusters ([data-layout]) and single stickers ([data-art]) come from
@@ -126,18 +109,18 @@
   var DEMO = {
     ask: {
       file: "you",
-      input: "What's the difference between <mark>VRAM</mark> and <mark>system RAM</mark>, in one paragraph?",
-      output: "VRAM is the memory on your graphics card. It sits right next to the GPU, which is why the model's weights live there while I answer.\n\nSystem RAM is your computer's general memory: bigger, slower, and shared with everything else you have open. When a model doesn't fit in VRAM, layers spill into RAM and answers slow down."
+      input: "Can you help me write a short <mark>thank-you note</mark> to my neighbor for watering my plants?",
+      output: "Of course! Here's one you can use:\n\nHi Sam,\nThank you so much for looking after my plants while I was away. They look happier than when I left! I really appreciate it. Let me know if I can ever return the favor.\n\nWant it to sound more casual or more formal?"
     },
     code: {
-      file: "you · ~/projects/calendar",
-      input: "Read <mark>src/date.ts</mark> and fix the off-by-one in <mark>daysBetween()</mark>.",
-      output: "→ read_file  src/date.ts\n→ edit_file  src/date.ts\n\nFixed. daysBetween() counted the start day twice. It now returns 0 for the same date and 1 for consecutive days.\n\nWant me to add a test for the month boundary too?"
+      file: "you · Documents",
+      input: "Read <mark>notes.txt</mark> and turn it into a tidy <mark>to-do list</mark>.",
+      output: "→ Looked at notes.txt\n→ Created todo.txt\n\nDone! I found 7 things to do and sorted them by day:\n\nMonday: call the dentist, pay the water bill\nTuesday: return library books\n...\n\nWant me to add the due dates too?"
     },
     offline: {
       file: "you · Wi-Fi off",
-      input: "The internet just dropped. Can you still help me <mark>draft the release notes</mark>?",
-      output: "Yes. I run on your GPU, so nothing changes when the network goes away.\n\nPaste the commit list and I'll group it into Added, Fixed and Changed, written for people who don't read diffs."
+      input: "The internet just went out. Can you still help me <mark>plan dinner</mark> with what's in my fridge?",
+      output: "Yes! I run right on your computer, so I keep working without internet.\n\nTell me what you have, and I'll suggest a few easy dinners and the steps to make them."
     }
   };
 
@@ -150,8 +133,8 @@
 
     var renderOut = function (text) {
       var frag = document.createDocumentFragment();
-      text.split(/(→ \w+)/).forEach(function (part) {
-        frag.append(/^→ \w+$/.test(part) ? span("tk-key", part) : part);
+      text.split(/(→ [^\n]+)/).forEach(function (part) {
+        frag.append(/^→ /.test(part) ? span("tk-key", part) : part);
       });
       return frag;
     };
@@ -198,13 +181,14 @@
     cycle();
   }
 
-  /* ---------- tabbed code panel ---------- */
+  /* ---------- tabbed setup / AI panel ---------- */
   var SNIPPETS = {
-    windows: { lang: "shell", code: "# NVIDIA GPU → CUDA build\ncurl -LO " + REL + "Simpld-windows-cuda.exe\n\n# AMD or Intel GPU → Vulkan build\ncurl -LO " + REL + "Simpld-windows-vulkan.exe\n\n# First launch: SmartScreen → \"More info\" → \"Run anyway\"" },
-    macos: { lang: "shell", code: "# Apple Silicon → Metal build\ncurl -LO " + REL + "Simpld-macos-metal.dmg\nopen Simpld-macos-metal.dmg\n\n# First launch: right-click the app → \"Open\"\n# Intel Macs are not supported yet" },
-    linux: { lang: "shell", code: "# NVIDIA GPU → CUDA build\ncurl -LO " + REL + "Simpld-linux-cuda.AppImage\n\n# Anything else → Vulkan build\ncurl -LO " + REL + "Simpld-linux-vulkan.AppImage\n\nchmod +x Simpld-linux-*.AppImage" },
-    bonsai: { lang: "json", code: JSON.stringify({ model: "Bonsai 2.5 27B", file: "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf", download_gb: 7.67, min_vram_gb: 8, min_ram_gb: 10, context: 131072, default: true }, null, 2) },
-    ornith: { lang: "json", code: JSON.stringify({ model: "Ornith 1.5 9B", file: "Ornith-1.5-9B-Q5_K_M.gguf", download_gb: 6.64, min_vram_gb: 8, min_ram_gb: 10, context: 131072, default: false }, null, 2) }
+    windows: { lang: "text", code: "1. Click Download.\n2. Open the file you downloaded.\n3. If a blue warning shows up, click\n   \"More info\", then \"Run anyway\".\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
+    macos: { lang: "text", code: "1. Click Download.\n2. Open the file and drag Simpld\n   into Applications.\n3. The first time, right-click Simpld\n   and choose \"Open\".\n4. Type a message and press Enter.\n\nNeeds a Mac with an Apple chip (M1 or newer)." },
+    linux: { lang: "text", code: "1. Click Download.\n2. Right-click the file → Properties,\n   and allow it to run as a program.\n3. Double-click it to open Simpld.\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
+    qwen: { lang: "text", code: "Qwen 3.5 4B  (where everyone starts)\n\nSmall and fast. Works on most\ncomputers, including laptops.\n\nDownload:  3.5 GB\nMemory:    8 GB or more" },
+    ornith: { lang: "text", code: "Ornith 1.5 9B\n\nA good middle ground. Smarter than\nthe small one, and still quick on a\ncomputer with a graphics card.\n\nDownload:  6.6 GB\nMemory:    10 GB or more" },
+    bonsai: { lang: "text", code: "Bonsai 2.5 27B\n\nThe smartest choice, for big or tricky\njobs. Needs a powerful computer.\n\nDownload:  7.7 GB\nMemory:    10 GB or more, plus a\n           graphics card with 8 GB" }
   };
 
   var snippet = document.getElementById("snippet");
@@ -217,14 +201,6 @@
       paint(snippet, SNIPPETS[key].code, SNIPPETS[key].lang);
     };
     tabs.forEach(function (t) { t.addEventListener("click", function () { select(t.dataset.tab); }); });
-    var copyBtn = document.getElementById("copy-snippet");
-    if (copyBtn) {
-      copyBtn.addEventListener("click", async function () {
-        var ok = await copyText(SNIPPETS[active].code);
-        copyBtn.textContent = ok ? "Copied" : "Press Ctrl+C";
-        setTimeout(function () { copyBtn.textContent = "Copy"; }, 1400);
-      });
-    }
     var guess = detectOS();
     select(tabs.some(function (t) { return t.dataset.tab === guess; }) ? guess : active);
   }
@@ -232,19 +208,19 @@
   /* ---------- closing terminal ---------- */
   var TERM = {
     home: [
-      ['<span class="prompt">❯</span> chmod +x Simpld-linux-cuda.AppImage', 500],
-      ['<span class="prompt">❯</span> ./Simpld-linux-cuda.AppImage', 700],
-      ['<span class="dim">  → Settings → Models →</span> Bonsai 2.5 27B   <span class="dim">7.67 GB, once</span>', 520],
-      ['<span class="dim">  → weights saved to</span> ~/.simpld', 520],
-      ['<span class="dim">  → Wi-Fi switched off</span>       <span class="ok">✓ still answering</span>', 620],
-      ['<span class="ok">  ✓ running on your GPU · $0.00</span>', 0]
+      ['<span class="prompt">1</span> Download Simpld', 600],
+      ['<span class="prompt">2</span> Open it', 600],
+      ['<span class="prompt">3</span> Type: "Help me plan a birthday party"', 700],
+      ['<span class="dim">  → getting the AI ready</span>   <span class="dim">first time only</span>', 620],
+      ['<span class="dim">  → Wi-Fi switched off</span>      <span class="ok">✓ still answering</span>', 620],
+      ['<span class="ok">  ✓ on your computer · $0</span>', 0]
     ],
     downloads: [
-      ['<span class="prompt">❯</span> .\\Simpld-windows-cuda.exe', 600],
-      ['<span class="dim">  → SmartScreen:</span> More info → Run anyway', 620],
-      ['<span class="dim">  → Settings → Models →</span> Bonsai 2.5 27B   <span class="dim">7.67 GB, once</span>', 520],
-      ['<span class="dim">  → weights saved to</span> %USERPROFILE%\\.simpld', 520],
-      ['<span class="ok">  ✓ ready · no account · no cloud</span>', 0]
+      ['<span class="prompt">1</span> Open the file you downloaded', 600],
+      ['<span class="dim">  → warning? click</span> More info → Run anyway', 620],
+      ['<span class="prompt">2</span> Type your first message', 600],
+      ['<span class="dim">  → getting the AI ready</span>   <span class="dim">first time only</span>', 620],
+      ['<span class="ok">  ✓ ready · no account · no fees</span>', 0]
     ]
   };
 
@@ -270,11 +246,11 @@
 
   /* ---------- build detection (downloads) ---------- */
   var BUILDS = {
-    "windows-cuda": { file: "Simpld-windows-cuda.exe", label: "Windows · CUDA" },
-    "windows-vulkan": { file: "Simpld-windows-vulkan.exe", label: "Windows · Vulkan" },
-    "macos-metal": { file: "Simpld-macos-metal.dmg", label: "macOS · Metal" },
-    "linux-cuda": { file: "Simpld-linux-cuda.AppImage", label: "Linux · CUDA" },
-    "linux-vulkan": { file: "Simpld-linux-vulkan.AppImage", label: "Linux · Vulkan" }
+    "windows-cuda": { file: "Simpld-windows-cuda.exe", label: "Windows · NVIDIA version" },
+    "windows-vulkan": { file: "Simpld-windows-vulkan.exe", label: "Windows · Standard version" },
+    "macos-metal": { file: "Simpld-macos-metal.dmg", label: "Mac version" },
+    "linux-cuda": { file: "Simpld-linux-cuda.AppImage", label: "Linux · NVIDIA version" },
+    "linux-vulkan": { file: "Simpld-linux-vulkan.AppImage", label: "Linux · Standard version" }
   };
 
   function detectOS() {
@@ -314,8 +290,8 @@
       }
       if (primary) {
         primary.href = REL + BUILDS[key].file;
-        primary.querySelector("[data-label]").textContent = "Download for " + { windows: "Windows", macos: "macOS", linux: "Linux" }[os];
-        primary.title = BUILDS[key].label + " · " + BUILDS[key].file;
+        primary.querySelector("[data-label]").textContent = "Download for " + { windows: "Windows", macos: "Mac", linux: "Linux" }[os];
+        primary.title = BUILDS[key].label;
       }
     }
   }

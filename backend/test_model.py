@@ -160,6 +160,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([token async for token in self.runtime.tokens([])], ["reply"])
 
     async def test_native_reasoning_levels_reach_template_without_mutating_history(self):
+        self.runtime.name = "Kintsugi-27b"  # The model with selectable effort levels.
         def chunks(**_kwargs):
             yield {"choices": [{"delta": {"content": "</think>reply"}}]}
 
@@ -192,6 +193,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(history[1]["content"].startswith("<think>"))
 
     async def test_native_handler_renders_selected_effort_through_llama_api(self):
+        self.runtime.name = "Kintsugi-27b"  # The model with selectable effort levels.
         self.llm.metadata["tokenizer.chat_template"] = "{{ reasoning_effort }}|{{ enable_thinking }}|{{ preserve_thinking }}"
         self.llm.tokenize.return_value = [1]
         self.llm.create_chat_completion.side_effect = lambda **kwargs: Llama.create_chat_completion(self.llm, **kwargs)

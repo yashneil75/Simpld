@@ -78,6 +78,11 @@ _project = str(config.WORKSPACE)
 store.ensure_project(_project)
 _conversation: int | None = store.newest(_project)
 
+# Start on whichever model the person used last, if it still exists.
+_last_model = store.setting("last_model")
+if _last_model is not None and json.loads(_last_model) in config.MODELS:
+    manager.name = json.loads(_last_model)
+
 
 @dataclass
 class ChatRun:
@@ -155,9 +160,9 @@ def _begin_chat(body: ChatBody) -> ChatRun:
         raise HTTPException(status_code=400, detail="Empty message")
     with _state_lock:
         if body.revision is not None and body.revision != _session_revision:
-            raise HTTPException(status_code=409, detail="The active chat changed before the message was sent.")
+            raise HTTPException(status_code=409, detail="The chat changed before your message was sent. Please try again.")
         if _active_chat is not None or manager.phase == Phase.UNLOADING:
-            raise HTTPException(status_code=409, detail="A response is still in progress.")
+            raise HTTPException(status_code=409, detail="Simpld is still answering. Please wait for it to finish.")
         if _conversation is None:
             _conversation = store.new_conversation(_project)
         store.append(_conversation, {"role": "user", "content": text})
@@ -239,13 +244,15 @@ async def get_models() -> dict:
 @app.post("/api/models/select")
 async def select_model(body: SelectModelBody) -> dict:
     if _active_chat is not None:
-        raise HTTPException(status_code=409, detail="Wait for the current response before switching models.")
+        raise HTTPException(status_code=409, detail="Please wait for the current answer to finish, then try switching again.")
     try:
-        return await manager.select(body.name)
+        status = await manager.select(body.name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    store.set_setting("last_model", json.dumps(body.name))
+    return status
 
 
 @app.post("/api/models/load")
@@ -286,7 +293,7 @@ def download_progress() -> dict:
 @app.delete("/api/models/library/{model_id:path}")
 async def delete_model(model_id: str) -> dict:
     if _active_chat is not None:
-        raise HTTPException(status_code=409, detail="Wait for the current response before deleting the model.")
+        raise HTTPException(status_code=409, detail="Please wait for the current answer to finish, then try deleting again.")
     try:
         deleted = await manager.delete_weights(model_id)
     except ValueError as exc:
@@ -294,7 +301,7 @@ async def delete_model(model_id: str) -> dict:
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not deleted:
-        raise HTTPException(status_code=404, detail="Model file not found")
+        raise HTTPException(status_code=404, detail="That AI model is not on this computer.")
     return {"deleted": model_id}
 
 
@@ -318,7 +325,7 @@ def open_project(body: OpenProjectBody) -> dict:
 @app.post("/api/projects/delete")
 def delete_project(body: DeleteProjectBody) -> dict:
     if body.path == str(config.WORKSPACE):
-        raise HTTPException(status_code=400, detail="The workspace folder cannot be deleted")
+        raise HTTPException(status_code=400, detail="The main Simpld folder cannot be removed.")
     with _state_lock:
         if _active_chat and _active_chat.conversation is not None:
             if store.project_of(_active_chat.conversation) == body.path:
@@ -380,7 +387,7 @@ def open_chat(conversation_id: int) -> dict:
     with _state_lock:
         project = store.project_of(conversation_id)
         if project is None:
-            raise HTTPException(status_code=404, detail="Chat not found")
+            raise HTTPException(status_code=404, detail="That chat no longer exists.")
         _conversation, _project = conversation_id, project
         _session_revision += 1
         return {"conversation": conversation_id, "project": project}
@@ -417,7 +424,7 @@ async def decide_permission(approval_id: str, body: ApprovalBody) -> dict:
     run = _active_chat
     decision = run.approvals.get(approval_id) if run else None
     if decision is None or decision.done():
-        raise HTTPException(status_code=409, detail="This permission request is no longer active.")
+        raise HTTPException(status_code=409, detail="This question has already expired.")
     decision.set_result(body.allow)
     return {"id": approval_id, "allowed": body.allow}
 

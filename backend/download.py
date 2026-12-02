@@ -166,10 +166,10 @@ def _worker(name: str, entry: dict) -> None:
                     with _changed:
                         entry["downloaded"] = done
         if not done or (total is not None and done != total):
-            raise RuntimeError("The download ended before the complete file arrived.")
+            raise RuntimeError("The download stopped partway. Check your internet connection and try again.")
         with tmp.open("rb") as downloaded:
             if downloaded.read(4) != b"GGUF":
-                raise RuntimeError("The server did not return a GGUF file.")
+                raise RuntimeError("The download did not work. Check your internet connection and try again.")
         with _changed:
             _check_cancelled(entry)
             if dest.is_file():
@@ -196,7 +196,7 @@ def _completed_path(name: str, entry: dict) -> Path:
         raise RuntimeError(entry["error"] or "Download cancelled")
     path = find_local(name)
     if path is None:
-        raise RuntimeError("The downloaded file was removed.")
+        raise RuntimeError("The downloaded AI model was removed. Please download it again in Settings.")
     return path
 
 

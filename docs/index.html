@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#fefefd" />
-  <meta name="description" content="Simpld is a free, open-source desktop AI chat app that runs entirely on your GPU. No cloud, no account — the model lives on your disk." />
+  <meta name="description" content="Simpld is a free app that lets you chat with an AI that lives on your own computer. No account, no monthly fee, and your chats stay with you." />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Simpld — Your assistant. Your GPU." />
-  <meta property="og:description" content="A free, open-source desktop chat app that runs entirely on your machine. No cloud, no account — the model lives on your disk." />
-  <title>Simpld — Your assistant. Your GPU.</title>
+  <meta property="og:title" content="Simpld — Your own AI, on your computer" />
+  <meta property="og:description" content="A free app that lets you chat with an AI that lives on your own computer. No account, no monthly fee, and your chats stay with you." />
+  <title>Simpld — Your own AI, on your computer</title>
   <link rel="icon" type="image/svg+xml" href="assets/mark.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,14 +25,12 @@
         <span>Simpld</span>
       </a>
       <nav class="nav-links" aria-label="Main">
-        <a href="#demo">Product</a>
-        <a href="#hardware">Hardware</a>
-        <a href="#models">Models</a>
+        <a href="#demo">See it</a>
+        <a href="#modes">How it works</a>
+        <a href="#hardware">Will it run?</a>
         <a href="#price">Price</a>
-        <a href="./downloads.html">Downloads</a>
       </nav>
       <div class="nav-cta">
-        <a class="btn btn-sm" href="https://github.com/yashneil75/Simpld">GitHub</a>
         <a class="btn btn-sm btn-primary" href="./downloads.html">Download</a>
       </div>
     </div>
@@ -43,8 +41,8 @@
     <section class="wrap hero" aria-labelledby="hero-title">
       <div class="stickers" data-layout="heroLeft"></div>
       <div class="hero-copy">
-        <h1 class="display" id="hero-title">Your assistant.<br />Your GPU.</h1>
-        <p class="lede">A free, open-source chat app that runs entirely on your own machine. No cloud, no account — the model lives on your disk.</p>
+        <h1 class="display" id="hero-title">Your own AI.<br />On your computer.</h1>
+        <p class="lede">Simpld is a free app for chatting with an AI that lives on your computer. No account, no monthly fee, and your chats stay with you.</p>
         <div class="actions">
           <a class="btn btn-primary" id="primary-download" href="./downloads.html">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
@@ -55,7 +53,7 @@
             See it work
           </a>
         </div>
-        <p class="hero-note">Windows, macOS &amp; Linux · free forever</p>
+        <p class="hero-note">Free for Windows, Mac and Linux</p>
       </div>
       <div class="stickers" data-layout="heroRight"></div>
     </section>
@@ -64,23 +62,23 @@
     <section class="wrap section" id="demo" aria-labelledby="demo-title">
       <div class="section-head center">
         <p class="kicker"><i style="--k: var(--sky)"></i> Meet Simply</p>
-        <h2 class="display md" id="demo-title">Ask anything.<br />Even offline.</h2>
-        <p class="lede">Simply is the assistant inside Simpld. It answers from your GPU, so it keeps working when the Wi-Fi doesn't.</p>
+        <h2 class="display md" id="demo-title">Ask anything.<br />Even without Wi-Fi.</h2>
+        <p class="lede">Simply is the helper inside Simpld. It runs right on your computer, so it keeps working when the internet doesn't.</p>
       </div>
       <div class="card demo-card">
         <div class="stickers deco-l" data-layout="smallLeft"></div>
         <div class="stickers deco-r" data-layout="smallRight"></div>
-        <div class="window demo-window" aria-label="Illustrated Simpld conversation">
+        <div class="window demo-window" aria-label="Example Simpld conversation">
           <div class="window-bar">
             <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-            <div class="url">Simpld · running locally</div>
+            <div class="url">Simpld</div>
             <span class="bar-spacer" aria-hidden="true"></span>
           </div>
           <div class="chat">
             <div class="chat-head">
               <div class="seg" role="tablist" aria-label="Example">
                 <button role="tab" data-mode="ask" aria-selected="true">Ask</button>
-                <button role="tab" data-mode="code" aria-selected="false">Code</button>
+                <button role="tab" data-mode="code" aria-selected="false">Files</button>
                 <button role="tab" data-mode="offline" aria-selected="false">Offline</button>
               </div>
               <span class="chat-file" id="demo-file">you</span>
@@ -89,16 +87,16 @@
             <div class="bubble-ai">
               <span class="avatar" data-art="mascot"></span>
               <div>
-                <div class="who">Simply <span>bonsai-2.5-27b</span></div>
+                <div class="who">Simply <span>Qwen 3.5 4B</span></div>
                 <pre id="demo-output" aria-live="polite"></pre>
               </div>
             </div>
           </div>
           <div class="status-row">
-            <span class="chip"><span class="dot" aria-hidden="true"></span> Running locally</span>
-            <span class="chip">GPU · CUDA</span>
-            <span class="chip">0 servers</span>
-            <span class="chip push">Illustration</span>
+            <span class="chip"><span class="dot" aria-hidden="true"></span> On your computer</span>
+            <span class="chip">Private</span>
+            <span class="chip">Free</span>
+            <span class="chip push">Example</span>
           </div>
         </div>
       </div>
@@ -107,51 +105,51 @@
     <!-- MODES -->
     <section class="wrap section" id="modes" aria-labelledby="modes-title">
       <div class="section-head center">
-        <p class="kicker"><i style="--k: var(--green)"></i> Three modes</p>
-        <h2 class="display md" id="modes-title">You set the rules.</h2>
-        <p class="lede">Simply can read your files, edit your code and run commands. You decide how much it does before it asks.</p>
+        <p class="kicker"><i style="--k: var(--green)"></i> How it works</p>
+        <h2 class="display md" id="modes-title">You're in charge.</h2>
+        <p class="lede">Simply can look at your files, make new ones and even run programs for you. You choose how much it can do before it checks with you.</p>
       </div>
       <div class="grid-3">
         <article class="card feature">
           <span class="sticker-mini" data-art="magnifier"></span>
-          <span class="num">01 · Read only</span>
-          <h3>Ask and read</h3>
-          <p>Simply reads files and searches the web. Anything that writes asks first.</p>
+          <span class="num">01 · Ask before changes</span>
+          <h3>Just look</h3>
+          <p>Simply can read your files and search the internet. It asks you before changing anything.</p>
           <div class="panel">
-            <div class="panel-head"><span>auth.ts</span><span>answer</span></div>
+            <div class="panel-head"><span>recipe.txt</span><span>question</span></div>
             <div class="panel-body">
-              <p>“Why does <mark>refreshToken()</mark> fire twice after <mark>login</mark>?”</p>
-              <div class="chips"><code>read_file</code><code>search_web</code><code>web_fetch</code></div>
+              <p>“How do I make this <mark>recipe</mark> for <mark>8 people</mark> instead of 4?”</p>
+              <div class="chips"><code>reads files</code><code>searches the web</code></div>
             </div>
           </div>
         </article>
         <article class="card feature">
           <span class="sticker-mini" data-art="blobGreen"></span>
-          <span class="num">02 · Accept edits</span>
+          <span class="num">02 · Can edit files</span>
           <h3>Let it write</h3>
-          <p>Edits and new files go straight through. Shell commands still ask first.</p>
+          <p>Simply can make and change files on its own. It still asks before running programs.</p>
           <div class="panel">
-            <div class="panel-head"><span>date.ts</span><span>edit_file</span></div>
+            <div class="panel-head"><span>party-plan.txt</span><span>changed</span></div>
             <div class="panel-body diff">
-              <div class="ctx">  function daysBetween(a, b) {</div>
-              <div class="del">-   return diff(a, b) + 1;</div>
-              <div class="add">+   return diff(a, b);</div>
-              <div class="ctx">  }</div>
+              <div class="ctx">  Saturday party</div>
+              <div class="del">-  Starts at 3pm</div>
+              <div class="add">+  Starts at 4pm</div>
+              <div class="ctx">  Bring snacks</div>
             </div>
           </div>
         </article>
         <article class="card feature">
           <span class="sticker-mini" data-art="blobRed"></span>
-          <span class="num">03 · Allow all</span>
-          <h3>Hand it the shell</h3>
-          <p>Runs commands in your project — PowerShell on Windows — each with a 60-second timeout.</p>
+          <span class="num">03 · Full control</span>
+          <h3>Let it do it all</h3>
+          <p>Simply can run programs on your computer without asking. Only turn this on for folders you trust.</p>
           <div class="panel">
-            <div class="panel-head"><span>shell</span><span>project</span></div>
+            <div class="panel-head"><span>Photos</span><span>sorted</span></div>
             <div class="panel-body receipt">
-              <b>$ npm test</b>
-              <span>date.test.ts <i class="ok">pass</i></span>
+              <b>“Sort my photos by year”</b>
+              <span>Made 6 folders <i class="ok">done</i></span>
               <span class="rule"></span>
-              <span>Timeout <i>60 s</i></span>
+              <span>Moved 340 photos <i class="ok">done</i></span>
             </div>
           </div>
         </article>
@@ -161,37 +159,33 @@
     <!-- HARDWARE -->
     <section class="wrap section split" id="hardware" aria-labelledby="hw-title">
       <div>
-        <p class="kicker"><i style="--k: var(--gold)"></i> Hardware</p>
-        <h2 class="display md" id="hw-title">One GPU.<br />Any vendor.</h2>
-        <p class="lede">Simpld loads the model you choose onto your own graphics card. If it has drivers, it runs.</p>
+        <p class="kicker"><i style="--k: var(--gold)"></i> Will it run?</p>
+        <h2 class="display md" id="hw-title">Probably.<br />Here's how to tell.</h2>
+        <p class="lede">Simpld runs on most computers from the last few years. A graphics card makes answers faster, but you don't need one to get started.</p>
         <ul class="list">
-          <li><span class="ic" style="--ic: var(--green)" aria-hidden="true">Nv</span><div><b>CUDA on NVIDIA</b><span>The fastest path, every shader lit.</span></div></li>
-          <li><span class="ic" style="--ic: var(--red)" aria-hidden="true">Vk</span><div><b>Vulkan on AMD and Intel</b><span>And anything else that can push triangles.</span></div></li>
-          <li><span class="ic" style="--ic: var(--sky)" aria-hidden="true">Mt</span><div><b>Metal on Apple Silicon</b><span>Intel Macs aren't supported yet.</span></div></li>
+          <li><span class="ic" style="--ic: var(--green)" aria-hidden="true">1</span><div><b>Windows or Linux with NVIDIA graphics</b><span>Get the NVIDIA version. It's the fastest.</span></div></li>
+          <li><span class="ic" style="--ic: var(--red)" aria-hidden="true">2</span><div><b>Any other Windows or Linux computer</b><span>Get the standard version. It works almost everywhere.</span></div></li>
+          <li><span class="ic" style="--ic: var(--sky)" aria-hidden="true">3</span><div><b>Mac with an Apple chip (M1 or newer)</b><span>Works great. Older Intel Macs aren't supported yet.</span></div></li>
         </ul>
-        <div class="actions"><a class="btn btn-primary" href="./downloads.html">Pick your build</a></div>
+        <div class="actions"><a class="btn btn-primary" href="./downloads.html">Find my version</a></div>
       </div>
       <div class="card sky code-card">
         <div class="window">
           <div class="window-bar">
-            <div class="seg" role="tablist" aria-label="Platform">
+            <div class="seg" role="tablist" aria-label="Your computer">
               <button role="tab" data-tab="windows" aria-selected="true">Windows</button>
-              <button role="tab" data-tab="macos" aria-selected="false">macOS</button>
+              <button role="tab" data-tab="macos" aria-selected="false">Mac</button>
               <button role="tab" data-tab="linux" aria-selected="false">Linux</button>
             </div>
             <span class="url"></span>
-            <button class="btn btn-xs" id="copy-snippet" type="button">Copy</button>
           </div>
           <pre class="code" id="snippet"></pre>
         </div>
         <div class="window">
-          <div class="window-bar"><span class="chip"><span class="dot" aria-hidden="true"></span>&nbsp;Then, Settings → Models</span><span class="url"></span><span class="chat-file">bonsai-2.5-27b</span></div>
-          <pre class="code" data-lang="json">{
-  "model": "Bonsai 2.5 27B",
-  "download_gb": 7.67,
-  "min_vram_gb": 8,
-  "context": 131072
-}</pre>
+          <div class="window-bar"><span class="chip"><span class="dot" aria-hidden="true"></span>&nbsp;What you need</span><span class="url"></span><span class="chat-file">to start</span></div>
+          <pre class="code" data-lang="text">Memory:    8 GB or more
+Space:     about 4 GB free
+Internet:  only for the first download</pre>
         </div>
       </div>
     </section>
@@ -199,40 +193,40 @@
     <!-- MODELS -->
     <section class="wrap section" id="models" aria-labelledby="models-title">
       <div class="section-head center">
-        <p class="kicker"><i style="--k: var(--red)"></i> Models</p>
-        <h2 class="display md" id="models-title">Sized to your machine.</h2>
-        <p class="lede">Weights aren't bundled. Download only what your hardware can carry, once, and Simpld loads it straight from disk.</p>
+        <p class="kicker"><i style="--k: var(--red)"></i> Choosing an AI</p>
+        <h2 class="display md" id="models-title">Pick one that fits.</h2>
+        <p class="lede">Simpld gives you three AIs to choose from. It starts you on the small, quick one, and you can switch any time in Settings.</p>
       </div>
       <div class="card green">
-        <div class="window" aria-label="Model library illustration">
+        <div class="window" aria-label="Picture of the AI models screen">
           <div class="window-bar">
             <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-            <div class="url">Simpld — Settings → Models</div>
-            <span class="bar-note">Illustration</span>
+            <div class="url">Simpld — Settings → AI models</div>
+            <span class="bar-note">Example</span>
           </div>
           <div class="lib">
             <aside class="lib-side" aria-hidden="true">
               <span class="brand"><img src="assets/mark.svg" alt="" width="22" height="22" /> Simpld</span>
-              <span class="lib-nav">Chat</span>
-              <span class="lib-nav">Projects</span>
-              <span class="lib-nav on">Models</span>
-              <span class="lib-nav">Settings</span>
+              <span class="lib-nav">General</span>
+              <span class="lib-nav on">AI models</span>
+              <span class="lib-nav">Updates</span>
             </aside>
             <div class="lib-main">
               <div class="stats">
-                <div><span>Download</span><b>7.67 GB</b><em>Bonsai 2.5 27B</em></div>
-                <div><span>Min VRAM</span><b>8 GB</b><em>on your GPU</em></div>
-                <div><span>Min RAM</span><b>10 GB</b><em>system memory</em></div>
-                <div><span>Context</span><b>131K</b><em>tokens in view</em></div>
+                <div><span>Download</span><b>3.5 GB</b><em>just once</em></div>
+                <div><span>Memory</span><b>8 GB</b><em>or more</em></div>
+                <div><span>Offline</span><b>Yes</b><em>after download</em></div>
+                <div><span>Cost</span><b>$0</b><em>forever</em></div>
               </div>
               <div>
-                <div class="progress-head"><code>Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf → ~/.simpld</code><b>4.91 / 7.67 GB</b></div>
+                <div class="progress-head"><code>Downloading Qwen 3.5 4B</code><b>2.2 / 3.5 GB</b></div>
                 <div class="bar"><i></i></div>
               </div>
               <div class="rows">
-                <div class="head"><span>Model</span><span>Download</span><span>Min VRAM</span><span>Status</span></div>
-                <div><span>Bonsai 2.5 27B</span><span>7.67 GB</span><span>8 GB</span><span class="pill-ok">Default</span></div>
-                <div><span>Ornith 1.5 9B</span><span>6.64 GB</span><span>8 GB</span><span class="pill-off">Available</span></div>
+                <div class="head"><span>AI</span><span>Size</span><span>Good for</span><span>Status</span></div>
+                <div><span>Qwen 3.5 4B</span><span>3.5 GB</span><span>Most computers</span><span class="pill-ok">Start here</span></div>
+                <div><span>Ornith 1.5 9B</span><span>6.6 GB</span><span>Graphics card</span><span class="pill-off">Available</span></div>
+                <div><span>Bonsai 2.5 27B</span><span>7.7 GB</span><span>Powerful PCs</span><span class="pill-off">Available</span></div>
               </div>
             </div>
           </div>
@@ -242,17 +236,17 @@
         <article class="card feature">
           <span class="sticker-mini" data-art="chip"></span>
           <h3>Download once</h3>
-          <p>Weights land in <code>~/.simpld</code>. After that, the internet is optional.</p>
+          <p>The AI downloads the first time you use it. After that, it works without internet.</p>
         </article>
         <article class="card feature">
           <span class="sticker-mini" data-art="lock"></span>
-          <h3>Know before you fetch</h3>
-          <p>Every model lists its size, VRAM and RAM before you download a byte.</p>
+          <h3>Your chats stay yours</h3>
+          <p>Chats are saved on your computer, not on some company's server.</p>
         </article>
         <article class="card feature">
           <span class="sticker-mini" data-art="bubble"></span>
-          <h3>Long memory</h3>
-          <p>Up to 131K tokens of context — whole files, long threads.</p>
+          <h3>No guesswork</h3>
+          <p>Each AI tells you how big it is and whether your computer can run it, before you download.</p>
         </article>
       </div>
     </section>
@@ -261,26 +255,26 @@
     <section class="wrap section price" id="price" aria-labelledby="price-title">
       <div class="card gold">
         <p class="kicker" style="background: rgba(255,255,255,.55)"><i style="--k: var(--ink)"></i> Price</p>
-        <h2 class="display md" id="price-title">One price.<br />Zero.</h2>
+        <h2 class="display md" id="price-title">Free.<br />Really.</h2>
         <div class="price-big"><span class="cur">$</span>0</div>
         <p class="price-unit">forever</p>
         <dl class="price-scale">
-          <div><dt>Account</dt><dd>None</dd></div>
+          <div><dt>Sign-up</dt><dd>None</dd></div>
           <div><dt>Subscription</dt><dd>None</dd></div>
-          <div><dt>Telemetry</dt><dd>None</dd></div>
+          <div><dt>Tracking</dt><dd>None</dd></div>
         </dl>
         <div class="actions"><a class="btn btn-primary" href="./downloads.html">Get Simpld</a></div>
         <div class="stickers" data-layout="coins"></div>
       </div>
       <div class="card white" aria-labelledby="checks-title">
-        <h3 id="checks-title" style="padding: 0 10px">What $0 gets you</h3>
+        <h3 id="checks-title" style="padding: 0 10px">What you get for $0</h3>
         <ul class="checks" style="margin-top: 14px">
-          <li><span class="ck" aria-hidden="true">✓</span><code>source</code><span class="t">Open, read every line</span><span class="v">GitHub</span></li>
-          <li><span class="ck" aria-hidden="true">✓</span><code>builds</code><span class="t">Windows, macOS, Linux</span><span class="v">5</span></li>
-          <li><span class="ck" aria-hidden="true">✓</span><code>models</code><span class="t">In-app library</span><span class="v">2</span></li>
-          <li><span class="ck" aria-hidden="true">✓</span><code>context</code><span class="t">Tokens in view</span><span class="v">131K</span></li>
-          <li><span class="ck" aria-hidden="true">✓</span><code>tools</code><span class="t">Files, shell, web</span><span class="v">6</span></li>
-          <li><span class="ck" aria-hidden="true">✓</span><code>offline</code><span class="t">After the download</span><span class="v">Yes</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>apps</code><span class="t">Windows, Mac and Linux</span><span class="v">All</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>AIs</code><span class="t">Choose the one that fits</span><span class="v">3</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>offline</code><span class="t">Works without internet</span><span class="v">Yes</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>privacy</code><span class="t">Chats stay on your computer</span><span class="v">Yes</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>helpers</code><span class="t">Reads files, searches the web</span><span class="v">Yes</span></li>
+          <li><span class="ck" aria-hidden="true">✓</span><code>open</code><span class="t">Anyone can check how it works</span><span class="v"><a href="https://github.com/yashneil75/Simpld">Code</a></span></li>
         </ul>
       </div>
     </section>
@@ -290,11 +284,10 @@
       <div class="closing">
         <div class="stickers" data-layout="smallLeft"></div>
         <div class="center">
-          <h2 class="display md" id="closing-title">Stop renting answers.<br />Run your own.</h2>
-          <p class="lede">Pick the build that matches your GPU. Free for Windows, macOS and Linux.</p>
+          <h2 class="display md" id="closing-title">Your own AI.<br />Three steps away.</h2>
+          <p class="lede">Download it, open it, start typing. That's it.</p>
           <div class="actions">
             <a class="btn btn-primary" href="./downloads.html">Get Simpld</a>
-            <a class="btn" href="https://github.com/yashneil75/Simpld/releases">All releases</a>
           </div>
         </div>
         <div class="stickers" data-layout="smallRight"></div>
@@ -303,7 +296,7 @@
         <div class="window">
           <div class="window-bar">
             <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-            <div class="url">~/Downloads — zsh</div>
+            <div class="url">Getting started</div>
             <span class="bar-spacer" aria-hidden="true"></span>
           </div>
           <pre class="code term" id="term"></pre>
@@ -317,15 +310,15 @@
       <div class="footer-grid">
         <div class="footer-brand">
           <a class="brand" href="./index.html" aria-label="Simpld home"><img src="assets/mark.svg" alt="" width="30" height="30" /><span>Simpld</span></a>
-          <p>Your assistant. Your GPU.<br />Free &amp; open source.</p>
+          <p>Your own AI, on your computer.<br />Free, forever.</p>
         </div>
-        <nav class="footer-col" aria-label="Product"><h4>Product</h4><a href="#modes">Modes</a><a href="#hardware">Hardware</a><a href="#models">Models</a><a href="#price">Price</a></nav>
-        <nav class="footer-col" aria-label="Download"><h4>Download</h4><a href="./downloads.html#windows">Windows</a><a href="./downloads.html#macos">macOS</a><a href="./downloads.html#linux">Linux</a></nav>
-        <nav class="footer-col" aria-label="Project"><h4>Project</h4><a href="https://github.com/yashneil75/Simpld">GitHub</a><a href="https://github.com/yashneil75/Simpld/releases">Releases</a><a href="https://github.com/yashneil75/Simpld/issues">Report an issue</a></nav>
+        <nav class="footer-col" aria-label="Product"><h4>Simpld</h4><a href="#modes">How it works</a><a href="#hardware">Will it run?</a><a href="#models">Choosing an AI</a><a href="#price">Price</a></nav>
+        <nav class="footer-col" aria-label="Download"><h4>Download</h4><a href="./downloads.html#windows">Windows</a><a href="./downloads.html#macos">Mac</a><a href="./downloads.html#linux">Linux</a></nav>
+        <nav class="footer-col" aria-label="Help"><h4>Help</h4><a href="https://github.com/yashneil75/Simpld/issues">Report a problem</a><a href="https://github.com/yashneil75/Simpld/releases">Older versions</a><a href="https://github.com/yashneil75/Simpld">Source code</a></nav>
       </div>
       <div class="footer-base">
         <span>© <span id="year">2026</span> Simpld</span>
-        <span>Model weights are not bundled — download them in Settings → Models.</span>
+        <span>The AI downloads inside the app the first time you use it.</span>
       </div>
     </div>
   </footer>
