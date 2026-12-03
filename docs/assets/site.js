@@ -296,6 +296,44 @@
     }
   }
 
+  /* ---------- download counter ----------
+     Sums installer downloads (.exe, .dmg, .AppImage) across every GitHub
+     release. Cached for an hour so visitors stay under GitHub's limit of
+     60 unauthenticated requests per hour; hidden if anything fails. */
+  var counters = document.querySelectorAll("[data-download-count]");
+  if (counters.length && window.fetch) {
+    var CACHE = "simpld.downloadCount";
+    var show = function (count) {
+      if (!(count > 0)) return;
+      counters.forEach(function (el) {
+        el.querySelector("[data-count]").textContent = count.toLocaleString();
+        el.hidden = false;
+      });
+    };
+    var cached = null;
+    try { cached = JSON.parse(localStorage.getItem(CACHE)); } catch (e) { /* Storage may be unavailable. */ }
+    if (cached && cached.count) show(cached.count);
+    if (!cached || Date.now() - cached.at > 3600e3) {
+      var total = 0;
+      var fetchPage = function (n) {
+        return fetch("https://api.github.com/repos/yashneil75/Simpld/releases?per_page=100&page=" + n)
+          .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+          .then(function (releases) {
+            releases.forEach(function (release) {
+              release.assets.forEach(function (asset) {
+                if (/\.(exe|dmg|AppImage)$/.test(asset.name)) total += asset.download_count;
+              });
+            });
+            return releases.length === 100 ? fetchPage(n + 1) : total;
+          });
+      };
+      fetchPage(1).then(function (count) {
+        show(count);
+        try { localStorage.setItem(CACHE, JSON.stringify({ count: count, at: Date.now() })); } catch (e) { /* Storage may be unavailable. */ }
+      }).catch(function () { /* Keep the cached number, or stay hidden. */ });
+    }
+  }
+
   /* ---------- reveal on scroll ---------- */
   if (!reduce && "IntersectionObserver" in window) {
     var targets = document.querySelectorAll(".section-head > *, .section .card, .build-col, .split > div:first-child > *, .term-card");

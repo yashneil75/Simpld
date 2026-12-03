@@ -131,6 +131,12 @@ body.intro .stk, body.intro .stk-bg { animation-play-state: paused; }
 .hero-note { margin-top: 16px; color: var(--muted); font-size: 12.5px; }
 /* Darker than --red so small text stays readable on the light page. */
 .hero-note.is-warning, .hero-note.is-warning a { color: #c62d00; font-weight: 500; }
+.download-count { display: inline-flex; align-items: center; gap: 12px; margin-top: 22px; padding: 8px 20px 8px 8px; border-radius: 999px; background: var(--sky-wash); color: var(--body); font-size: 15px; font-weight: 500; box-shadow: 0 0 0 1px #04b3fe33; }
+.download-count[hidden] { display: none; }
+.download-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--sky); color: #fff; }
+.download-icon svg { width: 16px; height: 16px; }
+.download-count b { margin-right: 2px; color: var(--ink); font-family: var(--display); font-size: 24px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; vertical-align: -2px; }
+.download-count + .hero-note { margin-top: 12px; }
 
 /* ---------- sections ---------- */
 .section { padding-block: clamp(56px, 10vh, 112px); }
