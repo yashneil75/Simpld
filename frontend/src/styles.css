@@ -456,7 +456,6 @@ button.foot-status:hover { background: var(--surface-2); color: var(--ink); }
   gap: 4px;
   height: var(--bar-h);
   padding: 0 var(--wco) 0 max(var(--tl), 8px);
-  border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: saturate(1.4) blur(12px);
 }
