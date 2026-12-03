@@ -131,6 +131,10 @@ body.intro .stk, body.intro .stk-bg { animation-play-state: paused; }
 .hero-note { margin-top: 16px; color: var(--muted); font-size: 12.5px; }
 /* Darker than --red so small text stays readable on the light page. */
 .hero-note.is-warning, .hero-note.is-warning a { color: #c62d00; font-weight: 500; }
+.download-count { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 5px 12px 5px 10px; border-radius: 999px; background: var(--warm); color: var(--muted); font-size: 12.5px; }
+.download-count[hidden] { display: none; }
+.download-count svg { width: 14px; height: 14px; color: var(--sky); }
+.download-count b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* ---------- sections ---------- */
 .section { padding-block: clamp(56px, 10vh, 112px); }
