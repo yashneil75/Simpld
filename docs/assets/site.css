@@ -137,6 +137,7 @@ body.intro .stk, body.intro .stk-bg { animation-play-state: paused; }
 .download-icon svg { width: 16px; height: 16px; }
 .download-count b { margin-right: 2px; color: var(--ink); font-family: var(--display); font-size: 24px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; vertical-align: -2px; }
 .download-count + .hero-note { margin-top: 12px; }
+.hero-note + .hero-note { margin-top: 4px; }
 
 /* ---------- sections ---------- */
 .section { padding-block: clamp(56px, 10vh, 112px); }
