@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from backend import local_tools, tool_chat
+import os
+
+from backend import local_tools, processes, tool_chat
 
 
 class ToolPermissionsTest(unittest.IsolatedAsyncioTestCase):
@@ -88,3 +90,32 @@ class ToolPermissionsTest(unittest.IsolatedAsyncioTestCase):
             result = await local_tools.execute('shell', {'command': 'echo simpld-tool-check'}, project)
         self.assertEqual(result['exit_code'], 0)
         self.assertIn('simpld-tool-check', result['output'])
+
+
+class ShellTimeoutAndBackgroundTest(unittest.IsolatedAsyncioTestCase):
+    async def test_timeout_stops_command_and_reports_it(self):
+        command = 'Start-Sleep -Seconds 30' if os.name == 'nt' else 'sleep 30'
+        result = await local_tools.execute('shell', {'command': command, 'timeout': '2'}, '.')
+        self.assertTrue(result['timed_out'])
+        self.assertIn('2 seconds', result['note'])
+
+    async def test_invalid_timeout_rejected(self):
+        with self.assertRaises(ValueError):
+            await local_tools.execute('shell', {'command': 'echo hi', 'timeout': 'soon'}, '.')
+
+    async def test_background_runs_and_can_be_stopped(self):
+        command = 'echo started; Start-Sleep -Seconds 30' if os.name == 'nt' else 'echo started; sleep 30'
+        result = await local_tools.execute('shell', {'command': command, 'background': 'true'}, '.')
+        self.assertTrue(result['background'])
+        self.assertEqual(result['status'], 'running')
+        listed = await local_tools.execute('background_output', {}, '.')
+        self.assertIn(result['id'], [entry['id'] for entry in listed['background_commands']])
+        stopped = await local_tools.execute('stop_background', {'id': str(result['id'])}, '.')
+        self.assertEqual(stopped['status'], 'stopped')
+        for _ in range(50):
+            if processes.snapshot(result['id'])['exit_code'] is not None:
+                break
+            await asyncio.sleep(0.1)
+        output = await local_tools.execute('background_output', {'id': str(result['id'])}, '.')
+        self.assertIn('started', output['output'])
+        processes.remove(result['id'])

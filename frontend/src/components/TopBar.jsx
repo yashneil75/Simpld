@@ -10,6 +10,8 @@ export default function TopBar({
   menuOpen,
   onToggleMenu,
   menu,
+  panelOpen,
+  onTogglePanel,
 }) {
   return (
     <header className="bar">
@@ -36,6 +38,19 @@ export default function TopBar({
       </div>
 
       <div className={`bar-drag${desktop.isElectron ? ' draggable' : ''}`} />
+
+      <button
+        type="button"
+        className="panel-toggle"
+        aria-label={panelOpen ? 'Hide programs and files' : 'Show programs and files'}
+        title="Running programs and files"
+        aria-pressed={panelOpen}
+        onClick={onTogglePanel}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+      </button>
     </header>
   );
 }

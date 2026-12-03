@@ -41,6 +41,8 @@ class ModelManager:
             "error": self.error,
             "running": self.phase == Phase.READY,
             "loading": self.phase == Phase.LOADING,
+            # Lets the UI say "downloading" only when the file is really missing.
+            "downloaded": download.is_downloaded(self.name),
             "mock": False,
             "tiers": [
                 {"name": name, "label": spec["label"], "description": spec["description"],

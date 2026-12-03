@@ -30,7 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import config, download as download_mod
+from backend import config, download as download_mod, processes
 from backend.model import Phase, manager
 from backend.tool_chat import events as tool_events
 from backend.store import Store
@@ -43,6 +43,7 @@ async def lifespan(_app):
     try:
         yield
     finally:
+        await asyncio.to_thread(processes.stop_all)
         await manager.close()
 
 
@@ -429,6 +430,56 @@ async def decide_permission(approval_id: str, body: ApprovalBody) -> dict:
     return {"id": approval_id, "allowed": body.allow}
 
 
+@app.get("/api/processes")
+def get_processes() -> dict:
+    return {"processes": processes.listing()}
+
+
+@app.post("/api/processes/{process_id}/stop")
+def stop_process(process_id: int) -> dict:
+    try:
+        return processes.stop(process_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="That program is no longer listed.") from None
+
+
+@app.delete("/api/processes/{process_id}")
+def remove_process(process_id: int) -> dict:
+    try:
+        processes.remove(process_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="That program is no longer listed.") from None
+    return {"removed": process_id}
+
+
+_HIDDEN_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv"}
+
+
+@app.get("/api/files")
+def list_files(path: str = "") -> dict:
+    root = Path(_get_project()).resolve()
+    target = (root / path).resolve()
+    if target != root and root not in target.parents:
+        raise HTTPException(status_code=400, detail="That folder is outside this project.")
+    if not target.is_dir():
+        raise HTTPException(status_code=404, detail="That folder no longer exists.")
+    entries = []
+    try:
+        children = list(target.iterdir())
+    except OSError as exc:
+        raise HTTPException(status_code=403, detail=f"Simpld can't open this folder: {exc.strerror or exc}") from exc
+    for child in children:
+        try:
+            is_dir = child.is_dir()
+            size = None if is_dir else child.stat().st_size
+        except OSError:
+            continue
+        entries.append({"name": child.name, "path": child.relative_to(root).as_posix(), "dir": is_dir,
+                        "size": size, "hidden": child.name.startswith(".") or child.name in _HIDDEN_DIRS})
+    entries.sort(key=lambda entry: (not entry["dir"], entry["name"].lower()))
+    return {"root": str(root), "path": "" if target == root else target.relative_to(root).as_posix(), "entries": entries}
+
+
 @app.post("/api/chat")
 async def chat(body: ChatBody) -> dict:
     run = _begin_chat(body)
@@ -471,6 +522,11 @@ async def chat_stream(body: ChatBody):
         try:
             chats = await asyncio.to_thread(store.summaries)
             yield f"data: {json.dumps({'conversation': run.conversation, 'project': run.project, 'chats': chats})}\n\n"
+            if manager.phase != Phase.READY:
+                # Tell the UI whether it is waiting on a download or only on
+                # loading a model that is already on this computer.
+                on_disk = await asyncio.to_thread(download_mod.is_downloaded, manager.name)
+                yield f"data: {json.dumps({'model_status': 'loading' if on_disk else 'downloading'})}\n\n"
             async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, run.approvals)) as events:
                 async for event in events:
                     if event.get("reset"):

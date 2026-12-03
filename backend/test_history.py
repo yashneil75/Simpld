@@ -109,7 +109,7 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
             yield 'First part. '
             yield 'Last part.'
 
-        with patch.object(backend.manager, 'tokens', tokens):
+        with patch.object(backend.manager, 'tokens', tokens), patch.object(backend.manager, 'phase', Phase.READY):
             response = await backend.chat_stream(backend.ChatBody(content='Keep working'))
             events = response.body_iterator
             metadata = json.loads((await anext(events))[6:])

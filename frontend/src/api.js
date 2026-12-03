@@ -59,6 +59,10 @@ export const api = {
   cancelDownload: (name) => post('/api/models/download/cancel', { name }),
   deleteModel: (id) => remove(`/api/models/library/${encodeURIComponent(id)}`),
   loadModel: () => post('/api/models/load'),
+  processes: (signal) => req('/api/processes', { signal }),
+  stopProcess: (id) => post(`/api/processes/${id}/stop`),
+  removeProcess: (id) => remove(`/api/processes/${id}`),
+  files: (path, signal) => req(`/api/files?path=${encodeURIComponent(path)}`, { signal }),
 };
 
 /**
@@ -86,8 +90,9 @@ export async function streamChat(content, { onToken, onTool, onReset, onMeta, on
     if (!line.startsWith('data:')) return false;
     const payload = line.slice(5).trim();
     if (payload === '[DONE]') return true;
-    const { token, error, tool, reset, activity_message, work_seconds, approval, conversation, project, chats } = JSON.parse(payload);
+    const { token, error, tool, reset, activity_message, work_seconds, approval, conversation, project, chats, model_status } = JSON.parse(payload);
     if (conversation != null) onMeta?.({ conversation, project, chats });
+    if (model_status) onMeta?.({ model_status });
     if (approval) onApproval?.(approval);
     if (tool) onTool?.(tool);
     if (activity_message) onTool?.(activity_message);

@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('electron', {
   backendToken: getArgument('backend-token'),
   platform: process.platform,
   openFolder: () => ipcRenderer.invoke('dialog:open-folder'),
+  openPath: (target) => ipcRenderer.invoke('files:open', target),
+  revealPath: (target) => ipcRenderer.invoke('files:reveal', target),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   openReleases: () => ipcRenderer.invoke('update:releases'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
