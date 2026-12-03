@@ -9,6 +9,7 @@ import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
 import Stickers from './components/Stickers.jsx';
+import SidePanel from './components/SidePanel.jsx';
 import { api, desktop, streamChat } from './api.js';
 
 const idle = { phase: 'idle' };
@@ -17,6 +18,7 @@ const approvalHeadings = {
   write_file: 'Simpld wants to create a file',
   edit_file: 'Simpld wants to change a file',
   shell: 'Simpld wants to run a command on your computer',
+  stop_background: 'Simpld wants to stop a program it started',
 };
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
 const permissionOptions = [
@@ -37,7 +39,7 @@ function replyReducer(state, event) {
     case 'tool':
       return state.phase === 'idle' ? state : { ...state, loadingModel: false, tools: state.tools.some((tool) => tool.id === event.tool.id) ? state.tools.map((tool) => tool.id === event.tool.id ? event.tool : tool) : [...state.tools, event.tool] };
     case 'meta':
-      return state.phase === 'idle' ? state : { ...state, ...(event.conversation != null ? { conversation: event.conversation, project: event.project } : {}), ...(event.work_seconds != null ? { workSeconds: event.work_seconds } : {}) };
+      return state.phase === 'idle' ? state : { ...state, ...(event.conversation != null ? { conversation: event.conversation, project: event.project } : {}), ...(event.work_seconds != null ? { workSeconds: event.work_seconds } : {}), ...(event.model_status && state.loadingModel ? { loadingModel: event.model_status } : {}) };
     case 'reset':
       return state.phase === 'idle' ? state : { ...state, text: '' };
     case 'token':
@@ -87,6 +89,9 @@ export default function App() {
     }
   });
   const [reply, dispatchReply] = useReducer(replyReducer, idle);
+  const [panelOpen, setPanelOpen] = useState(() => {
+    try { return localStorage.getItem('simpld.panelOpen') === 'true'; } catch { return false; }
+  });
   const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState('');
   const stream = useRef(null);
@@ -164,6 +169,13 @@ export default function App() {
     window.electron?.setTheme?.(theme).catch(console.error);
   }, [theme]);
 
+  const togglePanel = () => {
+    setPanelOpen((open) => {
+      try { localStorage.setItem('simpld.panelOpen', String(!open)); } catch { /* Storage may be unavailable. */ }
+      return !open;
+    });
+  };
+
   const stopStream = () => {
     if (!stream.current) return;
     dispatchReply({ type: 'stop' });
@@ -186,7 +198,7 @@ export default function App() {
     setInput('');
     // The backend loads the model on the first message, which can take a
     // while; say so instead of showing an idle 0 tok/s counter.
-    dispatchReply({ type: 'start', conversation: session.currentChat, project: session.currentProject, revision: session.revision, loadingModel: catalog?.phase !== 'ready' });
+    dispatchReply({ type: 'start', conversation: session.currentChat, project: session.currentProject, revision: session.revision, loadingModel: catalog?.phase === 'ready' ? false : catalog?.downloaded === false ? 'downloading' : 'loading' });
 
     try {
       await streamChat(text, {
@@ -430,8 +442,12 @@ export default function App() {
                 onDelete={deleteProject}
               />
             }
+            panelOpen={panelOpen}
+            onTogglePanel={togglePanel}
           />
-          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel ? `Getting ${model?.label ?? 'the AI'} ready… The first time can take a few minutes while it downloads.` : null} />}
+          <div className="pane-body">
+          <div className="pane-main">
+          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel === 'downloading' ? `Downloading ${model?.label ?? 'the AI'}… The first time can take a few minutes.` : reply.loadingModel ? `Getting ${model?.label ?? 'the AI'} ready…` : null} />}
           {error && (
             <div className="dock" style={{ paddingBottom: 0 }}>
               <div className="error-bubble" role="alert">{error}</div>
@@ -451,6 +467,8 @@ export default function App() {
               <div className="permission-heading">{approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
               <div className="permission-project">{approval.project}</div>
               <pre>{approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>
+              {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. You can stop it from the ☰ panel.</div>}
+              {approval.name === 'shell' && approval.arguments.background?.toLowerCase() !== 'true' && approval.arguments.timeout && <div className="permission-project">Stops after {approval.arguments.timeout} seconds if it isn’t done.</div>}
               {approval.arguments.content != null && <pre className="permission-preview">{approval.arguments.content}</pre>}
               {approval.arguments.old_text != null && <div className="permission-diff"><pre className="permission-old">{approval.arguments.old_text}</pre><pre className="permission-new">{approval.arguments.new_text}</pre></div>}
               <div className="permission-actions"><span>Is that OK?</span><button type="button" disabled={deciding} onClick={() => decidePermission(false)}>No</button><button type="button" className="permission-allow" disabled={deciding} onClick={() => decidePermission(true)}>Yes, go ahead</button></div>
@@ -506,6 +524,9 @@ export default function App() {
                 />
               </div>}
             </div>
+          </div>
+          </div>
+          {panelOpen && <SidePanel project={currentProject} refreshKey={reply.phase === 'idle' ? messages.length : 'busy'} onError={setError} />}
           </div>
         </div>
       )}

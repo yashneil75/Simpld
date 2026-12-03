@@ -184,6 +184,16 @@ ipcMain.handle('dialog:open-folder', async () => {
   return res.filePaths[0];
 });
 
+// File explorer panel: open a file in its default app, or show it in the
+// system file manager. Paths must be absolute.
+ipcMain.handle('files:open', async (_event, target) => {
+  if (typeof target !== 'string' || !path.isAbsolute(target)) return 'Invalid path.';
+  return shell.openPath(target);
+});
+ipcMain.handle('files:reveal', (_event, target) => {
+  if (typeof target === 'string' && path.isAbsolute(target)) shell.showItemInFolder(target);
+});
+
 let updateStatus = { phase: 'idle', currentVersion: app.getVersion() };
 
 function publishUpdate(phase, fields = {}) {

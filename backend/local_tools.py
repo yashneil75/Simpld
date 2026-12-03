@@ -3,7 +3,10 @@ import asyncio
 import os
 from pathlib import Path
 
-from backend import web_tools
+from backend import processes, web_tools
+
+DEFAULT_TIMEOUT = 60
+MAX_TIMEOUT = 3600
 
 
 def schema(name, description, properties, required):
@@ -16,12 +19,22 @@ TOOLS = web_tools.TOOLS + [
     schema("read_file", "Read a UTF-8 file. Relative paths use the current project.", {"path": "File path"}, ["path"]),
     schema("write_file", "Create or replace a UTF-8 file. Creates parent directories.", {"path": "File path", "content": "Complete file content"}, ["path", "content"]),
     schema("edit_file", "Replace one exact occurrence of old_text in a UTF-8 file. Fails if the match is missing or ambiguous.", {"path": "File path", "old_text": "Exact text to replace", "new_text": "Replacement text"}, ["path", "old_text", "new_text"]),
-    schema("shell", "Run a shell command in the current project (PowerShell on Windows). Commands time out after 60 seconds.", {"command": "Command to execute"}, ["command"]),
+    schema("shell", "Run a shell command in the current project (PowerShell on Windows). It is stopped after `timeout` seconds (default 60). "
+           "For servers, watchers or anything long-running, set background to true: it starts, returns an id right away, and keeps running; "
+           "check it with background_output.",
+           {"command": "Command to execute",
+            "timeout": f"Seconds to wait before stopping the command (default {DEFAULT_TIMEOUT}, max {MAX_TIMEOUT}). Ignored when background is true.",
+            "background": "true to run in the background and return immediately; false (default) to wait for it to finish."},
+           ["command"]),
+    schema("background_output", "Show the status and recent output of a background command started by shell. Omit id to list all of them.",
+           {"id": "Background command id (optional)"}, []),
+    schema("stop_background", "Stop a background command started by shell, including any programs it started.",
+           {"id": "Background command id"}, ["id"]),
 ]
 NAMES = {tool["function"]["name"] for tool in TOOLS}
 AUTO = {
-    "read_only": {"read_file", "search_web", "web_fetch"},
-    "accept_edits": {"read_file", "search_web", "web_fetch", "write_file", "edit_file"},
+    "read_only": {"read_file", "search_web", "web_fetch", "background_output"},
+    "accept_edits": {"read_file", "search_web", "web_fetch", "background_output", "write_file", "edit_file"},
     "allow_all": NAMES,
 }
 
@@ -68,33 +81,79 @@ def execute_file(name, arguments, project):
     return {"path": str(path), "characters_written": len(content)}
 
 
+def _timeout(arguments):
+    raw = arguments.get("timeout", "").strip()
+    if not raw:
+        return DEFAULT_TIMEOUT
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError("timeout must be a number of seconds.") from None
+    if not 0 < value <= MAX_TIMEOUT:
+        raise ValueError(f"timeout must be between 1 and {MAX_TIMEOUT} seconds.")
+    return value
+
+
+def _process_id(arguments):
+    try:
+        return int(arguments["id"].strip())
+    except ValueError:
+        raise ValueError("id must be a background command number.") from None
+
+
+def _background(name, arguments, project):
+    if name == "stop_background":
+        try:
+            return processes.stop(_process_id(arguments))
+        except KeyError:
+            raise ValueError("No background command has that id.") from None
+    if arguments.get("id", "").strip():
+        try:
+            return processes.snapshot(_process_id(arguments), tail=20000)
+        except KeyError:
+            raise ValueError("No background command has that id.") from None
+    return {"background_commands": [{key: value for key, value in entry.items() if key != "output"}
+                                    for entry in processes.listing(tail=0)]}
+
+
 async def execute(name, arguments, project):
     if name in {"search_web", "web_fetch"}:
         return await asyncio.wait_for(asyncio.to_thread(web_tools.execute, name, arguments), 30)
+    if name in {"background_output", "stop_background"}:
+        return await asyncio.to_thread(_background, name, arguments, project)
     if name != "shell":
         return await asyncio.to_thread(execute_file, name, arguments, project)
     if not arguments["command"].strip():
         raise ValueError("Provide a command.")
-    command = (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", arguments["command"]]
-               if os.name == "nt" else ["/bin/sh", "-c", arguments["command"]])
-    process = await asyncio.create_subprocess_exec(*command, cwd=project, stdout=asyncio.subprocess.PIPE,
+    background = arguments.get("background", "").strip().lower()
+    if background not in {"", "true", "false"}:
+        raise ValueError("background must be true or false.")
+    if background == "true":
+        started = await asyncio.to_thread(processes.start, arguments["command"], project)
+        await asyncio.sleep(1)  # Catch commands that fail immediately.
+        return {**processes.snapshot(started["id"], tail=4000), "background": True,
+                "note": "Running in the background. Use background_output to check on it."}
+    timeout = _timeout(arguments)
+    process = await asyncio.create_subprocess_exec(*processes.shell_command(arguments["command"]), cwd=project,
+                                                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.STDOUT,
                                                 **({"creationflags": 0x08000000} if os.name == "nt" else {"start_new_session": True}))
     output = bytearray()
+    timed_out = False
     async def collect():
         while chunk := await process.stdout.read(8192):
             if len(output) < 60000:
                 output.extend(chunk[:60000 - len(output)])
         await process.wait()
     try:
-        await asyncio.wait_for(collect(), 60)
+        await asyncio.wait_for(collect(), timeout)
+    except TimeoutError:
+        timed_out = True
     finally:
         if process.returncode is None:
-            if os.name == "nt":
-                killer = await asyncio.create_subprocess_exec("taskkill", "/PID", str(process.pid), "/T", "/F", stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, creationflags=0x08000000)
-                await killer.wait()
-            else:
-                import signal
-                os.killpg(process.pid, signal.SIGKILL)
+            await asyncio.to_thread(processes.kill_tree, process.pid)
             await process.wait()
-    return {"exit_code": process.returncode, "output": output.decode("utf-8", errors="replace"), "truncated": len(output) >= 60000}
+    result = {"exit_code": process.returncode, "output": output.decode("utf-8", errors="replace"), "truncated": len(output) >= 60000}
+    if timed_out:
+        result.update(timed_out=True, note=f"Stopped after {timeout:g} seconds. Use a longer timeout, or background true for long-running programs.")
+    return result
