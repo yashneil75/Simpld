@@ -103,9 +103,11 @@ def library() -> list[dict]:
 def delete(name: str) -> bool:
     with _changed:
         path = find_local(name)
-        if path is None:
+        # Also clear shards kept from an unfinished split download.
+        partial = [shard for shard in shard_paths(name, local_path(name)) if shard.is_file()]
+        if path is None and not partial:
             return False
-        for shard in shard_paths(name, path):
+        for shard in (shard_paths(name, path) if path else []) + partial:
             shard.unlink(missing_ok=True)
         _progress.pop(name, None)
         return True
@@ -200,21 +202,28 @@ def _worker(name: str, entry: dict) -> None:
             entry["total"] = int(spec["size_gb"] * 1e9) if len(remote_files(name)) > 1 else None
         first.parent.mkdir(parents=True, exist_ok=True)
         done = 0
-        finished: list[tuple[Path, Path]] = []
         for file, dest in zip(remote_files(name), shard_paths(name, first)):
+            if dest.is_file():
+                # Kept from an earlier attempt that stopped on a later shard.
+                done += dest.stat().st_size
+                with _changed:
+                    entry["downloaded"] = done
+                continue
             tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
             temporary.append(tmp)
             url = f"https://huggingface.co/{quote(spec['repo'])}/resolve/main/{quote(file)}"
             done += _fetch(url, tmp, entry, done)
-            finished.append((tmp, dest))
-        with _changed:
-            _check_cancelled(entry)
-            # Move shards into place only once all of them have arrived.
-            for tmp, dest in finished:
+            with _changed:
+                _check_cancelled(entry)
+                # Each verified shard goes into place at once, so a retry after a
+                # failure on a later shard does not download it again. The model
+                # only counts as downloaded once every shard is there.
                 if dest.is_file():
                     tmp.unlink()
                 else:
                     tmp.replace(dest)
+        with _changed:
+            _check_cancelled(entry)
             entry.update(status=Phase.DONE, total=done, downloaded=done)
             _changed.notify_all()
     except Exception as exc:

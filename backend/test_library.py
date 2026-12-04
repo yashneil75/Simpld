@@ -78,6 +78,42 @@ class LibraryTest(unittest.TestCase):
         self.assertTrue(all(shard.read_bytes() == b"GGUFok!" for shard in download.shard_paths(name, path)))
         self.assertEqual(download.download_progress()[name]["downloaded"], 14)
 
+    @patch("backend.download.requests.get")
+    def test_retry_after_second_shard_fails_keeps_first_shard(self, get):
+        name = QWEN4[0]
+        first, second = download.shard_paths(name, download.local_path(name))
+        result = get.return_value.__enter__.return_value
+        result.headers = {"Content-Length": "7"}
+        # The first shard arrives; the second stops partway.
+        result.iter_content.side_effect = [iter([b"GGUFone"]), iter([b"GGU"])]
+        with self.assertRaisesRegex(RuntimeError, "stopped partway"):
+            download.download(name)
+        self.assertEqual(first.read_bytes(), b"GGUFone")
+        self.assertFalse(second.exists())
+        self.assertFalse(download.is_downloaded(name))
+        self.assertEqual(list(config.MODEL_DIR.rglob("*.part")), [])
+
+        # The retry asks only for the second shard.
+        get.reset_mock()
+        result = get.return_value.__enter__.return_value
+        result.headers = {"Content-Length": "7"}
+        result.iter_content.side_effect = [iter([b"GGUFtwo"])]
+        self.assertEqual(download.download(name), first)
+        self.assertEqual(get.call_count, 1)
+        self.assertTrue(get.call_args.args[0].endswith("-00002-of-00002.gguf"))
+        self.assertEqual(second.read_bytes(), b"GGUFtwo")
+        self.assertEqual(download.download_progress()[name]["downloaded"], 14)
+
+    def test_delete_clears_unfinished_split_download(self):
+        name = QWEN4[2]
+        first = download.local_path(name)
+        first.parent.mkdir()
+        first.write_bytes(b"GGUF1")
+        self.assertFalse(download.is_downloaded(name))
+        self.assertTrue(download.delete(name))
+        self.assertFalse(first.exists())
+        self.assertFalse(download.delete(name))
+
     def test_discover_and_delete_nested_artifact(self):
         path = config.MODEL_DIR / "manually-downloaded" / config.MODELS[MODEL]["file"]
         path.parent.mkdir()
