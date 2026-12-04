@@ -66,4 +66,24 @@ MODELS = {
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
+    "MiniCPM5-15B-A2.5B": {
+        # Needs llama.cpp b12847+ (MiniCPM5 MoE support).
+        "label": "MiniCPM5 15B",
+        "repo": "bartowski/MiniCPM5-15B-A2.5B-GGUF",
+        "file": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+        "ctx": 262144,
+        "reasoning": True,
+        # The chat template has no reasoning_effort setting.
+        "reasoning_levels": [],
+        "size_gb": 9.78,
+        "min_vram_gb": 8,
+        "min_ram_gb": 12,
+        "arch": "MiniCPM5 MoE (2.5B active)",
+        "quant": "Q4_K_M",
+        "tool_format": "minicpm5",
+        "description": "Smart, and usually faster to run than its size suggests: it only uses a small part of itself for each word. Needs a big download.",
+        # MiniCPM5 card, thinking mode for general tasks.
+        "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 0,
+                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+    },
 }

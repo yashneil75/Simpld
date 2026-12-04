@@ -192,6 +192,8 @@ mark { padding: 0 .25em; border-radius: 6px; background: var(--gold-wash); color
 .seg button { height: 32px; padding: 0 15px; border: 0; border-radius: 999px; background: none; color: var(--body); font: 500 13px var(--sans); cursor: pointer; transition: background-color .2s, color .2s; }
 .seg button:hover { color: var(--ink); }
 .seg button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(26, 26, 26, .12); }
+/* Four AI tabs fit a phone-width card. */
+@media (max-width: 420px) { .seg button { padding: 0 11px; } }
 
 .demo-card { padding: clamp(16px, 4vw, 56px); }
 .demo-card .stickers { position: absolute; width: 180px; }

@@ -15,23 +15,18 @@ jobs:
         include:
           - os: windows-latest
             artifact: windows-cuda
-            wheel_backend: cu124
             builder_args: --win nsis
           - os: windows-latest
             artifact: windows-vulkan
-            wheel_backend: vulkan
             builder_args: --win nsis
           - os: macos-latest
             artifact: macos-metal
-            wheel_backend: metal
             builder_args: --mac dmg zip
           - os: ubuntu-latest
             artifact: linux-cuda
-            wheel_backend: cu124
             builder_args: --linux AppImage
           - os: ubuntu-latest
             artifact: linux-vulkan
-            wheel_backend: vulkan
             builder_args: --linux AppImage
 
     steps:
@@ -50,23 +45,9 @@ jobs:
           cache: "npm"
 
       - name: Install Python dependencies
-        shell: bash
-        env:
-          WHEEL_BACKEND: ${{ matrix.wheel_backend }}
         run: |
           python -m pip install --upgrade pip
-          # Resolve the GPU wheel using only the selected backend's index.
-          python -m pip install --no-cache-dir --retries 5 --upgrade --no-deps --only-binary=:all: \
-            --index-url "https://abetlen.github.io/llama-cpp-python/whl/$WHEEL_BACKEND" \
-            -c backend/requirements.txt llama-cpp-python
           python -m pip install --no-cache-dir --retries 5 -r backend/requirements.txt pyinstaller
-
-      - name: Bundle CUDA runtime libraries
-        if: matrix.wheel_backend == 'cu124'
-        shell: bash
-        run: |
-          pip install --no-cache-dir --retries 5 -r backend/requirements-cuda.txt
-          python scripts/prepare-cuda-runtime.py
 
       - name: Install Node dependencies
         run: npm ci
@@ -79,6 +60,10 @@ jobs:
 
       - name: Build backend
         run: npm run backend:build
+
+      # llama.cpp's own build for this target (llama-server and its libraries).
+      - name: Bundle llama.cpp runtime
+        run: node scripts/bundle-runtime.mjs ${{ matrix.artifact }}
 
       - name: Build Electron app
         shell: bash

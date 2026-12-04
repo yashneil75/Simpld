@@ -11,6 +11,7 @@ from unittest.mock import patch
 import httpx
 
 from backend import app as backend
+from backend import config
 from backend.model import ModelManager, Phase
 from backend.store import Store
 
@@ -46,6 +47,11 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
         )
         values.start()
         self.addCleanup(values.stop)
+        # The app starts on the last model saved in the real data folder; these
+        # tests speak Qwen's tool-call format, so pin a Qwen model.
+        model = patch.object(backend.manager, "name", config.DEFAULT_MODEL)
+        model.start()
+        self.addCleanup(model.stop)
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=backend.app),
             base_url="http://127.0.0.1",
@@ -149,13 +155,16 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
         runtime = ModelManager()
         self.addAsyncCleanup(runtime.close)
 
-        def chunks(**_kwargs):
-            yield {"choices": [{"delta": {"content": "Working through it"}}]}
-            yield {"choices": [{"delta": {"content": "</think>"}}]}
-            yield {"choices": [{"delta": {"content": "The answer"}}]}
+        def server(request):
+            if request.url.path == "/apply-template":
+                return httpx.Response(200, json={"prompt": "<prompt>"})
+            chunks = [{"content": "Working through it"}, {"content": "</think>"},
+                      {"content": "The answer"}, {"content": "", "stop": True}]
+            return httpx.Response(200, content="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks))
 
-        runtime._llm = SimpleNamespace(create_chat_completion=chunks, close=lambda: None)
-        runtime._chat_handler = lambda **_kwargs: None
+        # A llama-server that is already running.
+        runtime._process = SimpleNamespace(poll=lambda: None, terminate=lambda: None, wait=lambda *_: 0)
+        runtime._client = httpx.AsyncClient(base_url="http://llama", transport=httpx.MockTransport(server))
         runtime.phase = Phase.READY
         with patch.object(backend, "manager", runtime):
             response = await self.client.post("/api/chat/stream", json={"content": "prompt"})

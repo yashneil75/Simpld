@@ -22,11 +22,11 @@ class LibraryTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_catalogue_displays_exact_requested_artifact(self):
-        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", "Ornith-1.5-9B", MODEL])
+        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", "Ornith-1.5-9B", MODEL, "MiniCPM5-15B-A2.5B"])
         spec = config.MODELS[MODEL]
         self.assertEqual(spec["repo"], "prism-ml/Ternary-Bonsai-2.5-27B-GGUF")
         self.assertEqual(spec["file"], "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf")
-        qwen, ornith, entry = download.library()
+        qwen, ornith, entry, _minicpm = download.library()
         self.assertEqual(entry["label"], "Bonsai 2.5 27B")
         self.assertFalse(entry["downloaded"])
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
@@ -36,12 +36,20 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(config.MODELS[qwen["id"]]["file"], "Qwen3.5-4B-Q6_K.gguf")
         self.assertEqual(qwen["quant"], "Q6_K")
 
+    def test_minicpm_follows_bonsai(self):
+        spec = config.MODELS["MiniCPM5-15B-A2.5B"]
+        self.assertEqual(spec["repo"], "bartowski/MiniCPM5-15B-A2.5B-GGUF")
+        self.assertEqual(spec["file"], "MiniCPM5-15B-A2.5B-Q4_K_M.gguf")
+        self.assertEqual(spec["tool_format"], "minicpm5")
+        self.assertIn("faster", spec["description"])
+
     def test_discover_and_delete_nested_artifact(self):
         path = config.MODEL_DIR / "manually-downloaded" / config.MODELS[MODEL]["file"]
         path.parent.mkdir()
         path.write_bytes(b"weights")
         self.assertEqual(download.find_local(MODEL), path)
-        self.assertEqual(download.library()[-1]["size_bytes"], 7)
+        entry = next(item for item in download.library() if item["id"] == MODEL)
+        self.assertEqual(entry["size_bytes"], 7)
         self.assertTrue(download.delete(MODEL))
         self.assertFalse(download.delete(MODEL))
 

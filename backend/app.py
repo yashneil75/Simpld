@@ -550,9 +550,6 @@ async def chat_stream(body: ChatBody):
 def main() -> None:
     import multiprocessing
 
-    # On Windows, initialize NumPy's native DLLs before the stdin watcher blocks
-    # in read(); importing them on the inference thread can otherwise stall.
-    import numpy  # noqa: F401 (imported for its side effect)
     import uvicorn
 
     multiprocessing.freeze_support()  # no-op unless frozen (PyInstaller on Windows)

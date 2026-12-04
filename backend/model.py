@@ -1,18 +1,30 @@
-"""Local llama-cpp-python inference, serialized on a dedicated worker thread."""
+"""Local inference through a managed llama.cpp server (llama-server).
+
+Simpld starts one llama-server per loaded model on a private 127.0.0.1 port
+with a random API key. Each reply renders the model's own chat template with
+/apply-template and streams raw text from /completion, so tool calls and
+<think> blocks reach tool_chat.py exactly as the model wrote them.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import json
-from concurrent.futures import ThreadPoolExecutor
+import re
+import secrets
+import socket
+import subprocess
 from contextlib import suppress
 from enum import StrEnum
-from functools import partial
 from pathlib import Path
 
-from anyio import CancelScope
+import httpx
 
-from backend import config, download, hardware
+from backend import config, download, hardware, runtime
+
+# Loading a large model from a slow disk can take minutes.
+LOAD_TIMEOUT = 600
+LOG_NAME = "llama-server.log"
 
 
 class Phase(StrEnum):
@@ -23,18 +35,49 @@ class Phase(StrEnum):
     UNLOADING = "unloading"
 
 
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _log_tail(lines: int = 6) -> str:
+    try:
+        text = (config.MODEL_DIR / LOG_NAME).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return "\n".join(text.strip().splitlines()[-lines:])
+
+
+def server_arguments(path: Path, ctx: int, port: int, key: str) -> list[str]:
+    tuned = hardware.settings(path, ctx)
+    return [
+        "--model", str(path), "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
+        "--ctx-size", str(tuned["n_ctx"]), "--batch-size", str(tuned["n_batch"]),
+        "--ubatch-size", str(tuned["n_ubatch"]),
+        "--threads", str(tuned["n_threads"]), "--threads-batch", str(tuned["n_threads_batch"]),
+        # One conversation at a time; --fit places as many layers on the GPU as fit.
+        "--parallel", "1", "--fit", "on", "--flash-attn", "on",
+        "--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
+        # Print special tokens: some models write tool-call tags as special tokens.
+        "--special", "--no-webui", "--offline",
+    ]
+
+
 class ModelManager:
     def __init__(self):
         self.name = config.DEFAULT_MODEL
         self.phase = Phase.UNLOADED
         self.error: str | None = None
         self._load_task: asyncio.Task | None = None
-        self._llm = None
-        self._chat_handler = None
-        self._worker: ThreadPoolExecutor | None = None
+        self._process: subprocess.Popen | None = None
+        self._client: httpx.AsyncClient | None = None
         self._runtime_lock = asyncio.Lock()
 
     def status(self) -> dict:
+        if self.phase == Phase.READY and (self._process is None or self._process.poll() is not None):
+            self.phase = Phase.FAILED
+            self.error = "The AI model stopped unexpectedly. Send your message again to restart it."
         return {
             "current": self.name,
             "phase": self.phase,
@@ -60,79 +103,68 @@ class ModelManager:
         self.phase = Phase.UNLOADING
         try:
             async with self._runtime_lock:
-                await self._run(self._close_runtime)
+                await self._close_runtime()
                 self.name = name
         finally:
             self.phase, self.error = Phase.UNLOADED, None
         return self.status()
 
     def load_in_background(self) -> dict:
+        self.status()
         if self.phase in {Phase.UNLOADED, Phase.FAILED}:
             self.phase, self.error = Phase.LOADING, None
             self._load_task = asyncio.create_task(self._load())
         return self.status()
 
-    async def _run(self, function, *args):
-        if self._worker is None:
-            self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="simpld-llama")
-        future = asyncio.get_running_loop().run_in_executor(self._worker, function, *args)
-        # Starlette cancels disconnected streams with an AnyIO cancel scope.
-        # Shield cleanup from repeated cancellation at each await as well.
-        with CancelScope(shield=True):
-            try:
-                return await asyncio.shield(future)
-            except asyncio.CancelledError:
-                # Native calls cannot be cancelled. Finish before releasing the
-                # lock so requests cannot use or free a context still in flight.
-                with suppress(Exception):
-                    await future
-                raise
-
-    def _open_runtime(self, path: Path) -> None:
-        from llama_cpp import GGML_TYPE_Q4_0, Llama
-        from llama_cpp.llama_chat_format import Jinja2ChatFormatter
-
-        path = path.resolve()
-        self._llm = Llama(
-            model_path=str(path),
-            # GPU offload, context, batch sizes, and threads for this machine.
-            **hardware.settings(path, config.MODELS[self.name]["ctx"]),
-            flash_attn=True,
-            type_k=GGML_TYPE_Q4_0,
-            type_v=GGML_TYPE_Q4_0,
-            swa_full=False,
-            no_perf=True,
-            verbose=False,
+    async def _open_runtime(self, path: Path) -> None:
+        port, key = _free_port(), secrets.token_urlsafe(32)
+        arguments = await asyncio.to_thread(
+            server_arguments, path.resolve(), config.MODELS[self.name]["ctx"], port, key)
+        self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
+        self._client = httpx.AsyncClient(
+            base_url=f"http://127.0.0.1:{port}",
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=httpx.Timeout(120, connect=2),
+            trust_env=False,
         )
-        eos = self._llm.token_eos()
-        bos = self._llm.token_bos()
-        self._chat_handler = Jinja2ChatFormatter(
-            template=self._llm.metadata["tokenizer.chat_template"],
-            eos_token=self._llm.detokenize([eos], special=True).decode("utf-8") if eos >= 0 else "",
-            bos_token=self._llm.detokenize([bos], special=True).decode("utf-8") if bos >= 0 else "",
-            stop_token_ids=[eos] if eos >= 0 else [],
-        ).to_chat_handler()
+        async with asyncio.timeout(LOAD_TIMEOUT):
+            while self._process.poll() is None:
+                with suppress(httpx.RequestError):
+                    if (await self._client.get("/health", timeout=2)).status_code == 200:
+                        return
+                await asyncio.sleep(0.25)
+        detail = _log_tail()
+        raise RuntimeError("The AI model could not start. Try restarting Simpld, or pick a smaller model in Settings."
+                           + (f"\n\n{detail}" if detail else ""))
 
-    def _close_runtime(self) -> None:
-        if self._llm is not None:
-            self._llm.close()
-            self._llm = None
-        self._chat_handler = None
+    async def _close_runtime(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+        if self._process is not None:
+            process, self._process = self._process, None
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    await asyncio.to_thread(process.wait, 10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    await asyncio.to_thread(process.wait)
 
     async def _load(self) -> None:
         try:
             path = await download.download_for_runtime(self.name)
             async with self._runtime_lock:
-                await self._run(self._close_runtime)
-                await self._run(self._open_runtime, path)
+                await self._close_runtime()
+                await self._open_runtime(path)
                 self.phase = Phase.READY
         except asyncio.CancelledError:
             async with self._runtime_lock:
-                await self._run(self._close_runtime)
+                await self._close_runtime()
             raise
         except Exception as exc:
             async with self._runtime_lock:
-                await self._run(self._close_runtime)
+                await self._close_runtime()
             self.error = str(exc) or "The AI model could not start. Try restarting Simpld, or pick a smaller model in Settings."
             self.phase = Phase.FAILED
 
@@ -150,62 +182,81 @@ class ModelManager:
             and isinstance(message.get("content"), str)
         ]
         for message in history:
-            if message['role'] == 'assistant' and message.get('tool_calls'):
+            if message["role"] == "assistant" and message.get("tool_calls"):
                 calls = []
-                for call in message['tool_calls']:
-                    function = dict(call['function'])
-                    arguments = function.get('arguments', {})
-                    # Qwen's native Jinja template iterates arguments.items().
-                    # Stored/OpenAI tool calls encode these as JSON strings.
+                for call in message["tool_calls"]:
+                    function = dict(call["function"])
+                    arguments = function.get("arguments", {})
                     if isinstance(arguments, str):
                         arguments = json.loads(arguments)
                     if not isinstance(arguments, dict):
-                        raise ValueError('Tool call arguments must be a JSON object.')
-                    function['arguments'] = arguments
-                    calls.append({**call, 'function': function})
-                message['tool_calls'] = calls
+                        raise ValueError("Tool call arguments must be a JSON object.")
+                    # llama-server takes OpenAI-style calls: arguments as a JSON string.
+                    function["arguments"] = json.dumps(arguments)
+                    calls.append({**call, "function": function})
+                message["tool_calls"] = calls
             if message["role"] == "assistant" and message["content"].startswith("<think>"):
                 reasoning, separator, answer = message["content"][len("<think>"):].partition("</think>")
                 message["reasoning_content"] = reasoning.strip()
                 message["content"] = answer.lstrip() if separator else ""
         async with self._runtime_lock:
+            self.status()
             if self.phase != Phase.READY:
                 raise RuntimeError(self.error or "The AI model is not ready yet. Please try again in a moment.")
-            stream = None
-
-            def start_stream():
-                nonlocal stream
-                # create_chat_completion has no chat_template_kwargs parameter.
-                # Bind native template variables through its supported handler API.
-                spec = config.MODELS[self.name]
-                template_options = {"enable_thinking": True, "preserve_thinking": True}
-                if spec.get("reasoning_levels", config.REASONING_LEVELS):
-                    template_options["reasoning_effort"] = reasoning_level
-                self._llm.chat_handler = partial(self._chat_handler, **template_options)
-                stream = self._llm.create_chat_completion(
-                    messages=history, stream=True, max_tokens=4096,
-                    **spec.get("sampling", {}),
-                    **({"tools": tools} if tools else {}),
-                )
-
-            try:
-                await self._run(start_stream)
-                # The GGUF prompt opens <think> before generation starts. Put
-                # that marker back so the UI can stream reasoning in its toggle.
-                needs_think_marker = config.MODELS[self.name].get("reasoning", False)
-                # StopIteration cannot cross an asyncio Future boundary.
-                while (chunk := await self._run(next, stream, None)) is not None:
+            spec = config.MODELS[self.name]
+            template_options = {"enable_thinking": True, "preserve_thinking": True}
+            if spec.get("reasoning_levels", config.REASONING_LEVELS):
+                template_options["reasoning_effort"] = reasoning_level
+            response = await self._client.post("/apply-template", json={
+                "messages": history, "chat_template_kwargs": template_options,
+                **({"tools": tools} if tools else {}),
+            })
+            if response.is_error:
+                raise RuntimeError(_error_text(response.text))
+            body = {
+                "prompt": response.json()["prompt"], "stream": True,
+                # No output limit: a reply runs until the model ends it or the context is full.
+                "n_predict": -1,
+                # Reuse the KV cache for the shared start of the conversation.
+                "cache_prompt": True, "return_tokens": True,
+                **spec.get("sampling", {}),
+            }
+            # The template opens <think> before generation starts. Put that
+            # marker back so the UI can stream reasoning in its toggle.
+            needs_think_marker = spec.get("reasoning", False)
+            # --special keeps tool-call tags that are special tokens (MiniCPM5's
+            # <function ...>), but also prints the end-of-turn token as the last
+            # chunk. Hold each chunk back by one so that token can be dropped.
+            held = None
+            async with self._client.stream("POST", "/completion", json=body, timeout=httpx.Timeout(None, connect=2)) as stream:
+                if stream.is_error:
+                    await stream.aread()
+                    raise RuntimeError(_error_text(stream.text))
+                async for line in stream.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    chunk = json.loads(line[5:])
                     if chunk.get("error"):
-                        raise RuntimeError(str(chunk["error"]))
-                    for choice in chunk.get("choices", []):
-                        if token := choice.get("delta", {}).get("content"):
+                        raise RuntimeError(_error_text(chunk["error"]))
+                    ended_on_eos = chunk.get("stop") and chunk.get("stop_type") == "eos"
+                    if held is not None:
+                        text = held["content"]
+                        if ended_on_eos and not chunk.get("content"):
+                            text = _without_end_token(held)
+                        if text:
                             if needs_think_marker:
-                                token = "<think>\n" + token
+                                text = "<think>\n" + text
                                 needs_think_marker = False
-                            yield token
-            finally:
-                if stream is not None:
-                    await self._run(stream.close)
+                            yield text
+                    held = chunk if chunk.get("content") else None
+                    if chunk.get("stop"):
+                        if held is not None:
+                            # The final chunk carried text itself.
+                            text = _without_end_token(held) if ended_on_eos else held["content"]
+                            if text:
+                                yield ("<think>\n" + text) if needs_think_marker else text
+                        return
+            raise RuntimeError("The AI model stopped partway through its answer. Please try again.")
 
     async def delete_weights(self, name: str) -> bool:
         download.spec_for(name)
@@ -216,7 +267,7 @@ class ModelManager:
         self.phase = Phase.UNLOADING
         try:
             async with self._runtime_lock:
-                await self._run(self._close_runtime)
+                await self._close_runtime()
                 return await asyncio.to_thread(download.delete, name)
         finally:
             self.phase, self.error = Phase.UNLOADED, None
@@ -229,10 +280,30 @@ class ModelManager:
                 await self._load_task
             self._load_task = None
         async with self._runtime_lock:
-            await self._run(self._close_runtime)
-            self._worker.shutdown(wait=True)
-            self._worker = None
+            await self._close_runtime()
         self.phase, self.error = Phase.UNLOADED, None
+
+
+_END_TOKEN = re.compile(r"(?:<\|[^<>|]{1,32}\|>|</s>|<eos>|<end_of_turn>)$")
+
+
+def _without_end_token(chunk: dict) -> str:
+    """A stream chunk's text minus the end-of-turn token that closes it."""
+    if len(chunk.get("tokens") or []) == 1:
+        return ""  # The usual case: the end token arrives on its own.
+    return _END_TOKEN.sub("", chunk["content"])
+
+
+def _error_text(error) -> str:
+    """llama-server errors arrive as {"error": {"message": ...}} or plain text."""
+    if isinstance(error, str):
+        with suppress(ValueError):
+            error = json.loads(error)
+    if isinstance(error, dict):
+        error = error.get("error", error)
+        if isinstance(error, dict):
+            error = error.get("message") or json.dumps(error)
+    return str(error) or "The AI model returned an error."
 
 
 manager = ModelManager()
