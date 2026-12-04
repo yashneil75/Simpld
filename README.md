@@ -1,16 +1,18 @@
 # Simpld Desktop
 
-Desktop chat app. React (Vite) frontend, Python (FastAPI + llama-cpp-python) backend,
-Electron frameless shell.
+Desktop chat app. React (Vite) frontend, Python (FastAPI) backend that runs models
+through a managed llama.cpp server (`llama-server`), Electron frameless shell.
 
 ```
 Simpld-Desktop/
   backend/          Python API: app.py (FastAPI), config.py, store.py,
-                    model.py, download.py, requirements.txt
+                    model.py (llama-server lifecycle), runtime.py, hardware.py,
+                    download.py, requirements.txt
     test_store.py   SQLite store tests (15 tests)
   backend_main.py   PyInstaller entry point (freezes backend/ to an exe)
   frontend/         React + Vite app (src/, public/fonts/, dist/ after build)
   electron/         main.cjs (window + backend sidecar), preload.cjs (bridge)
+  runtime/llama/    llama-server and its libraries (npm run runtime:bundle, not in git)
   dist-backend/     Frozen backend (build artifact, not in git)
   release/          Installer + portable exe (build artifact, not in git)
 ```
@@ -21,23 +23,23 @@ Simpld-Desktop/
 npm run dist
 ```
 
-This builds the frontend, freezes the Python backend together with the installed
-`llama_cpp` package and its native libraries, and packages the app into `release/`.
-Install the GPU build of `llama-cpp-python` for your platform before building
-(see Dev below). Release builds select the latest compatible CUDA 12.4, Vulkan,
-or Metal wheel from its upstream index. CUDA releases include the matching
-runtime and cuBLAS redistributables.
+This builds the frontend, freezes the Python backend, downloads the pinned
+llama.cpp build (`npm run runtime:bundle`), and packages the app into `release/`.
+The llama.cpp build ships beside the backend as `resources/backend/llama`.
+Release builds use llama.cpp's own CUDA 12.4 (Windows), CUDA 12.8 (Linux),
+Vulkan, or Metal (macOS) build; CUDA builds include llama.cpp's CUDA runtime.
 
 - `Simpld-0.1.0-setup.exe` — installer (Start Menu shortcut, uninstaller)
 - `Simpld-0.1.0-portable.exe` — single file, runs anywhere
 
-Double-click either to open Simpld. The model runs inside the frozen Python
-backend and stops when the app quits. Launching again focuses the existing window.
+Double-click either to open Simpld. The backend starts `llama-server` on a private
+127.0.0.1 port with a random API key, and stops it when the app quits (or if the
+backend crashes). Launching again focuses the existing window.
 
-The installer includes `llama-cpp-python`. New installs start on **Qwen 3.5 4B**
+The installer includes llama.cpp. New installs start on **Qwen 3.5 4B**
 (Q6_K, ~3.5 GB), which downloads on the first message. After that, Simpld starts
 on whichever model was chosen last. Open **Settings → AI models** to download
-**Ornith 1.5 9B** or **Bonsai 2.5 27B**, or run this command.
+**Ornith 1.5 9B**, **Bonsai 2.5 27B** or **MiniCPM5 15B**, or run this command.
 
 ```
 python -m backend.download Qwen3.5-4B
@@ -56,37 +58,27 @@ model files remain on disk when you upgrade.
 
 ## Dev
 
-Use Python 3.11. Install Python dependencies with the GPU wheel index for your hardware:
+Use Python 3.11 and install the Python dependencies, then download llama.cpp:
 
 ```powershell
-# Windows or Linux: Vulkan (AMD, Intel, or NVIDIA)
-python -m pip install --upgrade --no-deps --only-binary=:all: --index-url https://abetlen.github.io/llama-cpp-python/whl/vulkan -c backend/requirements.txt llama-cpp-python
 python -m pip install -r backend/requirements.txt
-
-# Windows or Linux: NVIDIA CUDA 12.4
-python -m pip install --upgrade --no-deps --only-binary=:all: --index-url https://abetlen.github.io/llama-cpp-python/whl/cu124 -c backend/requirements.txt llama-cpp-python
-python -m pip install -r backend/requirements.txt -r backend/requirements-cuda.txt
-python scripts/prepare-cuda-runtime.py
-
+npm run runtime:bundle
 ```
 
-On Apple Silicon, use the Metal wheel:
-
-```sh
-python -m pip install --upgrade --no-deps --only-binary=:all: --index-url https://abetlen.github.io/llama-cpp-python/whl/metal -c backend/requirements.txt llama-cpp-python
-python -m pip install -r backend/requirements.txt
-```
-
-When switching backends in an existing environment, add `--force-reinstall --no-cache-dir`
-to the GPU wheel install command.
-For CPU-only development, use `python -m pip install --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu -r backend/requirements.txt`.
-The [upstream installation guide](https://github.com/abetlen/llama-cpp-python#installation)
-also covers compiling from source. Install `pyinstaller` to build the desktop bundle.
+`runtime:bundle` fetches the build pinned in `scripts/bundle-runtime.mjs` into
+`runtime/llama`: Vulkan on Windows and Linux, Metal on macOS. Pass a target for
+another build, for example `node scripts/bundle-runtime.mjs windows-cuda`. To use a
+`llama-server` you built yourself, set `SIMPLD_LLAMA_SERVER` to its path.
+To support a new model architecture, raise `release` in that script to a llama.cpp
+build that has it. Install `pyinstaller` to build the desktop bundle.
 
 Run `npm ci` and `npm --prefix frontend ci` to install the Node dependencies,
 then run `npm run dev` to open Electron. Electron starts its Python sidecar.
-Inference loads the GGUF directly through `llama_cpp.Llama`, with GPU offload,
-flash attention, and Q4 KV caching on a dedicated worker thread.
+Each model runs in its own `llama-server` process with flash attention, Q4 KV
+caching, and `--fit` placing as many layers on the GPU as fit. Each reply renders
+the model's chat template with `/apply-template` and streams raw text from
+`/completion`, so tool calls and reasoning reach the backend as the model wrote them.
+The server's log is `llama-server.log` in the model folder.
 
 For browser-only development, run `npm run backend` and
 `npm run frontend:dev` in separate terminals.
@@ -95,7 +87,8 @@ For browser-only development, run `npm run backend` and
 
 Chat can call `search_web` (DDGS search) and `web_fetch` (public webpage text).
 Tool definitions go through the model's native chat template; calls are parsed
-using Qwen Coder XML (`tool_call`, `function=`, `parameter=`). No additional
+using Qwen Coder XML (`tool_call`, `function=`, `parameter=`), or MiniCPM5's
+`<function name=...><param name=...>` format for that model. No additional
 call-format prompt is injected. Results feed back into generation, and the
 collapsible web activity list is saved with the assistant's reply. Each turn
 allows up to eight tool rounds, with four calls per round.

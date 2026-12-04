@@ -1,18 +1,24 @@
-"""Choose llama.cpp load settings that keep inference on the GPU.
+"""Choose llama-server settings that keep inference on the GPU.
 
 Order of preference: a discrete GPU, then an integrated GPU, and only then the
 CPU. The context is shortened to fit memory (never below 120K, the practical
 floor for agent work) before any layer is moved off a discrete GPU. When the
 GPU does the work, only a few CPU threads are started so idle workers do not
 spin, heat the machine, and slow down other apps.
+
+Which layers sit on the GPU is left to llama-server's --fit, which measures the
+real buffer sizes. The context is chosen here because --fit only shrinks a
+context it was not given, and each model's cap in config.py must hold.
 """
 
 from __future__ import annotations
 
 import ctypes
 import os
-import re
+import struct
 from pathlib import Path
+
+from backend import runtime
 
 GIB = 1024**3
 
@@ -34,15 +40,32 @@ def _cpu_counts() -> tuple[int, int]:
     return physical, logical
 
 
-def _gpu_devices() -> list[tuple[int, int, int, str]]:
-    """(device type, free bytes, total bytes, name) for each GPU or iGPU ggml sees."""
-    try:
-        from llama_cpp import _ggml
-        from llama_cpp._ctypes_extensions import load_shared_library
+_ggml = None
 
-        ggml = _ggml.libggml
-        base = ggml if hasattr(ggml, "ggml_backend_dev_memory") else (
-            load_shared_library("ggml-base", _ggml.libggml_base_path))
+
+def _library(directory: Path, stem: str) -> ctypes.CDLL:
+    # ggml.dll / libggml.so / libggml.0.dylib, never the ggml-base variant.
+    for pattern in (f"{stem}.dll", f"lib{stem}.so", f"lib{stem}.so.*", f"lib{stem}.dylib", f"lib{stem}.*.dylib"):
+        for path in sorted(directory.glob(pattern)):
+            return ctypes.CDLL(str(path))
+    raise FileNotFoundError(stem)
+
+
+def _ggml_libraries():
+    """(registry library, base library) from the bundled llama.cpp, loaded once."""
+    global _ggml
+    if _ggml is None:
+        directory = runtime.library_dir()
+        if directory is None:
+            raise FileNotFoundError("llama-server")
+        if os.name == "nt":
+            os.add_dll_directory(str(directory))
+        base = _library(directory, "ggml-base")
+        ggml = _library(directory, "ggml")
+        # GPU backends (CUDA, Vulkan, Metal) are separate libraries loaded at runtime.
+        ggml.ggml_backend_load_all_from_path.restype = None
+        ggml.ggml_backend_load_all_from_path.argtypes = [ctypes.c_char_p]
+        ggml.ggml_backend_load_all_from_path(str(directory).encode())
         ggml.ggml_backend_dev_count.restype = ctypes.c_size_t
         ggml.ggml_backend_dev_get.restype = ctypes.c_void_p
         ggml.ggml_backend_dev_get.argtypes = [ctypes.c_size_t]
@@ -53,6 +76,14 @@ def _gpu_devices() -> list[tuple[int, int, int, str]]:
             ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t)]
         base.ggml_backend_dev_description.restype = ctypes.c_char_p
         base.ggml_backend_dev_description.argtypes = [ctypes.c_void_p]
+        _ggml = (ggml, base)
+    return _ggml
+
+
+def _gpu_devices() -> list[tuple[int, int, int, str]]:
+    """(device type, free bytes, total bytes, name) for each GPU or iGPU llama.cpp sees."""
+    try:
+        ggml, base = _ggml_libraries()
         devices = []
         for index in range(ggml.ggml_backend_dev_count()):
             device = ggml.ggml_backend_dev_get(index)
@@ -79,45 +110,80 @@ def gpu() -> dict | None:
             "free_bytes": free, "total_bytes": total}
 
 
+# GGUF value types: struct format for scalars; 8 is a string, 9 an array.
+_GGUF_SCALARS = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
+
+
+def gguf_metadata(path: Path) -> dict:
+    """The key/value header of a GGUF file. Long arrays (the vocabulary) are skipped."""
+    with open(path, "rb") as file:
+        def read(fmt: str):
+            size = struct.calcsize("<" + fmt)
+            data = file.read(size)
+            if len(data) != size:
+                raise ValueError("Truncated GGUF header.")
+            return struct.unpack("<" + fmt, data)[0]
+
+        def string() -> str:
+            return file.read(read("Q")).decode("utf-8", errors="replace")
+
+        def value(kind: int):
+            if kind in _GGUF_SCALARS:
+                return read(_GGUF_SCALARS[kind])
+            if kind == 8:
+                return string()
+            if kind == 9:
+                item, count = read("I"), read("Q")
+                if count <= 4096:
+                    return [value(item) for _ in range(count)]
+                if item in _GGUF_SCALARS:
+                    file.seek(count * struct.calcsize("<" + _GGUF_SCALARS[item]), 1)
+                else:
+                    for _ in range(count):
+                        value(item)
+                return None
+            raise ValueError(f"Unknown GGUF value type {kind}.")
+
+        if file.read(4) != b"GGUF":
+            raise ValueError("Not a GGUF file.")
+        if read("I") < 2:
+            raise ValueError("Unsupported GGUF version.")
+        read("Q")  # tensor count
+        metadata = {}
+        for _ in range(read("Q")):
+            key = string()
+            metadata[key] = value(read("I"))
+        return metadata
+
+
 def _shape(path: Path) -> tuple[int, float, int]:
     """(layer count, KV bytes per context token, trained context) from GGUF metadata."""
-    import llama_cpp
+    metadata = gguf_metadata(path)
+    arch = metadata.get("general.architecture") or ""
 
-    params = llama_cpp.llama_model_default_params()
-    params.vocab_only = True
-    model = llama_cpp.llama_model_load_from_file(str(path).encode(), params)
-    if not model:
-        raise RuntimeError("Could not read model metadata.")
-    try:
-        def ints(key: str) -> list[int]:
-            buffer = ctypes.create_string_buffer(8192)
-            if llama_cpp.llama_model_meta_val_str(model, key.encode(), buffer, len(buffer)) < 0:
-                return []
-            return [int(value) for value in re.findall(r"-?\d+", buffer.value.decode())]
+    def ints(key: str) -> list[int]:
+        found = metadata.get(f"{arch}.{key}")
+        if found is None:
+            return []
+        return [int(item) for item in (found if isinstance(found, list) else [found])]
 
-        buffer = ctypes.create_string_buffer(256)
-        llama_cpp.llama_model_meta_val_str(model, b"general.architecture", buffer, len(buffer))
-        arch = buffer.value.decode()
-        # llama_model_n_layer() reports 0 for vocab-only loads; read the GGUF key.
-        layers = (ints(f"{arch}.block_count") or [0])[0]
-        if layers <= 0:
-            raise RuntimeError("Model metadata has no layer count.")
-        trained = (ints(f"{arch}.context_length") or [0])[0]
-        if llama_cpp.llama_model_is_recurrent(model):
-            return layers, 0.0, trained
-        heads = ints(f"{arch}.attention.head_count") or [1]
-        kv_heads = ints(f"{arch}.attention.head_count_kv") or heads
-        embd = (ints(f"{arch}.embedding_length") or [0])[0]
-        key = (ints(f"{arch}.attention.key_length") or [embd // max(max(heads), 1)])[0]
-        value = (ints(f"{arch}.attention.value_length") or [key])[0]
-        if len(kv_heads) == layers:  # per-layer list; recurrent layers have 0
-            elements = sum(kv_heads) * (key + value)
-        else:
-            interval = (ints(f"{arch}.full_attention_interval") or [1])[0]
-            elements = (layers // max(interval, 1)) * kv_heads[0] * (key + value)
-        return layers, elements * _KV_BYTES_PER_ELEMENT, trained
-    finally:
-        llama_cpp.llama_model_free(model)
+    layers = (ints("block_count") or [0])[0]
+    if layers <= 0:
+        raise RuntimeError("Model metadata has no layer count.")
+    trained = (ints("context_length") or [0])[0]
+    heads = ints("attention.head_count")
+    if not heads:  # purely recurrent (state-space) models keep no KV cache
+        return layers, 0.0, trained
+    kv_heads = ints("attention.head_count_kv") or heads
+    embd = (ints("embedding_length") or [0])[0]
+    key = (ints("attention.key_length") or [embd // max(max(heads), 1)])[0]
+    value = (ints("attention.value_length") or [key])[0]
+    if len(kv_heads) == layers:  # per-layer list; recurrent layers have 0
+        elements = sum(kv_heads) * (key + value)
+    else:
+        interval = (ints("full_attention_interval") or [1])[0]
+        elements = (layers // max(interval, 1)) * kv_heads[0] * (key + value)
+    return layers, elements * _KV_BYTES_PER_ELEMENT, trained
 
 
 def _threads(on_gpu: bool) -> dict:
@@ -136,17 +202,14 @@ def _ram_available() -> int:
 
 
 def settings(path: Path, n_ctx: int) -> dict:
-    """Llama() keyword arguments for this machine."""
+    """Context, batch and thread settings for llama-server on this machine."""
     devices = _gpu_devices()
     discrete = [free for kind, free, *_ in devices if kind == _DEV_GPU]
     on_gpu = bool(devices)
-    # llama.cpp uses an iGPU only when no discrete GPU exists, and an iGPU
-    # always takes every layer: its memory is system RAM, so nothing spills.
-    full = {"n_gpu_layers": -1 if on_gpu else 0, "n_batch": 2048, "n_ubatch": 512,
-            **_threads(on_gpu)}
+    full = {"n_batch": 2048, "n_ubatch": 512, **_threads(on_gpu)}
 
     try:
-        layers, kv_per_token, trained = _shape(path)
+        _layers, kv_per_token, trained = _shape(path)
     except Exception:
         return {"n_ctx": n_ctx, **full}
     if trained > 0:
@@ -171,10 +234,7 @@ def settings(path: Path, n_ctx: int) -> dict:
         spare = budget - needed
         # Larger micro-batches speed up prompt processing when VRAM allows.
         ubatch = 2048 if spare >= 2 * GIB else 1024 if spare >= GIB else 512
-        return {"n_ctx": n_ctx, "n_gpu_layers": -1, "n_batch": 2048, "n_ubatch": ubatch,
-                **_threads(True)}
+        return {"n_ctx": n_ctx, "n_batch": 2048, "n_ubatch": ubatch, **_threads(True)}
 
-    # Still too big: keep as many layers as fit on the GPU (+1 for the output layer).
-    gpu_layers = max(int(budget / (needed / (layers + 1))), 0)
-    return {"n_ctx": n_ctx, "n_gpu_layers": gpu_layers, "n_batch": 2048, "n_ubatch": 512,
-            **_threads(False)}
+    # Still too big: --fit keeps some layers on the CPU, so give it more threads.
+    return {"n_ctx": n_ctx, "n_batch": 2048, "n_ubatch": 512, **_threads(False)}
