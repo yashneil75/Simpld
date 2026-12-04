@@ -188,7 +188,8 @@
     linux: { lang: "text", code: "1. Click Download.\n2. Right-click the file → Properties,\n   and allow it to run as a program.\n3. Double-click it to open Simpld.\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
     qwen: { lang: "text", code: "Qwen 3.5 4B  (where everyone starts)\n\nSmall and fast. Works on most\ncomputers, including laptops.\n\nDownload:  3.5 GB\nMemory:    8 GB or more" },
     ornith: { lang: "text", code: "Ornith 1.5 9B\n\nA good middle ground. Smarter than\nthe small one, and still quick on a\ncomputer with a graphics card.\n\nDownload:  6.6 GB\nMemory:    10 GB or more" },
-    bonsai: { lang: "text", code: "Bonsai 2.5 27B\n\nThe smartest choice, for big or tricky\njobs. Needs a powerful computer.\n\nDownload:  7.7 GB\nMemory:    10 GB or more, plus a\n           graphics card with 8 GB" }
+    bonsai: { lang: "text", code: "Bonsai 2.5 27B\n\nThe smartest choice, for big or tricky\njobs. Needs a powerful computer.\n\nDownload:  7.7 GB\nMemory:    10 GB or more, plus a\n           graphics card with 8 GB" },
+    minicpm: { lang: "text", code: "MiniCPM5 15B\n\nSmart, and usually faster to run than\nits size suggests: it only uses a small\npart of itself for each word.\n\nDownload:  9.8 GB\nMemory:    12 GB or more, plus a\n           graphics card with 8 GB" }
   };
 
   var snippet = document.getElementById("snippet");
