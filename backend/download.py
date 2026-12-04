@@ -34,20 +34,40 @@ def spec_for(name: str) -> dict:
     return config.MODELS[name]
 
 
+def remote_files(name: str) -> list[str]:
+    """Repo paths of the model's GGUF files; a split model lists every shard."""
+    spec = spec_for(name)
+    return list(spec.get("files") or [spec["file"]])
+
+
 def local_path(name: str) -> Path:
-    return config.MODEL_DIR / name / spec_for(name)["file"]
+    """Where the model is saved: the file llama-server opens (the first shard)."""
+    return config.MODEL_DIR / name / Path(remote_files(name)[0]).name
+
+
+def shard_paths(name: str, first: Path) -> list[Path]:
+    """Every file of the model, saved next to its first file."""
+    return [first.with_name(Path(file).name) for file in remote_files(name)]
+
+
+def _complete(name: str, first: Path) -> bool:
+    return all(path.is_file() for path in shard_paths(name, first))
 
 
 def find_local(name: str) -> Path | None:
     if name not in config.MODELS:
         return None
     canonical = local_path(name)
-    if canonical.is_file():
+    if _complete(name, canonical):
         return canonical
     for path in config.MODEL_DIR.rglob(canonical.name):
-        if ".cache" not in path.relative_to(config.MODEL_DIR).parts and path.is_file():
+        if ".cache" not in path.relative_to(config.MODEL_DIR).parts and _complete(name, path):
             return path
     return None
+
+
+def _size(name: str, first: Path) -> int:
+    return sum(path.stat().st_size for path in shard_paths(name, first))
 
 
 def is_downloaded(name: str) -> bool:
@@ -59,7 +79,7 @@ def library() -> list[dict]:
     for name, spec in config.MODELS.items():
         path = find_local(name)
         try:
-            size = path.stat().st_size if path is not None else None
+            size = _size(name, path) if path is not None else None
         except FileNotFoundError:
             path, size = None, None
         entries.append({
@@ -85,7 +105,8 @@ def delete(name: str) -> bool:
         path = find_local(name)
         if path is None:
             return False
-        path.unlink()
+        for shard in shard_paths(name, path):
+            shard.unlink(missing_ok=True)
         _progress.pop(name, None)
         return True
 
@@ -101,7 +122,7 @@ def _start_locked(name: str) -> dict:
     if entry and entry["status"] in _ACTIVE:
         return entry
     path = find_local(name)
-    size = path.stat().st_size if path else 0
+    size = _size(name, path) if path else 0
     entry = _progress[name] = {
         "downloaded": size, "total": size or None,
         "status": Phase.DONE if path else Phase.QUEUED, "error": None,
@@ -136,53 +157,72 @@ def _check_cancelled(entry: dict) -> None:
         raise _Cancelled
 
 
+def _fetch(url: str, tmp: Path, entry: dict, before: int) -> int:
+    """Stream one file to tmp; progress counts the files already done."""
+    with requests.get(
+        url,
+        headers={"Accept-Encoding": "identity"}, stream=True, timeout=30,
+    ) as response:
+        response.raise_for_status()
+        length = response.headers.get("Content-Length")
+        total = int(length) if length else None
+        if total is not None:
+            with _changed:
+                _check_cancelled(entry)
+                if entry["total"] is None:
+                    entry["total"] = before + total
+        done = 0
+        with tmp.open("wb") as output:
+            for chunk in response.iter_content(chunk_size=1024 * 1024):
+                with _changed:
+                    _check_cancelled(entry)
+                output.write(chunk)
+                done += len(chunk)
+                with _changed:
+                    entry["downloaded"] = before + done
+    if not done or (total is not None and done != total):
+        raise RuntimeError("The download stopped partway. Check your internet connection and try again.")
+    with tmp.open("rb") as downloaded:
+        if downloaded.read(4) != b"GGUF":
+            raise RuntimeError("The download did not work. Check your internet connection and try again.")
+    return done
+
+
 def _worker(name: str, entry: dict) -> None:
-    dest = local_path(name)
-    tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
+    spec = spec_for(name)
+    first = local_path(name)
+    temporary: list[Path] = []
     try:
         with _changed:
             _check_cancelled(entry)
             entry["status"] = Phase.DOWNLOADING
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        spec = spec_for(name)
-        url = f"https://huggingface.co/{quote(spec['repo'])}/resolve/main/{quote(spec['file'])}"
-        with requests.get(
-            url,
-            headers={"Accept-Encoding": "identity"}, stream=True, timeout=30,
-        ) as response:
-            response.raise_for_status()
-            length = response.headers.get("Content-Length")
-            total = int(length) if length else None
-            with _changed:
-                _check_cancelled(entry)
-                entry["total"] = total
-            done = 0
-            with tmp.open("wb") as output:
-                for chunk in response.iter_content(chunk_size=1024 * 1024):
-                    with _changed:
-                        _check_cancelled(entry)
-                    output.write(chunk)
-                    done += len(chunk)
-                    with _changed:
-                        entry["downloaded"] = done
-        if not done or (total is not None and done != total):
-            raise RuntimeError("The download stopped partway. Check your internet connection and try again.")
-        with tmp.open("rb") as downloaded:
-            if downloaded.read(4) != b"GGUF":
-                raise RuntimeError("The download did not work. Check your internet connection and try again.")
+            # Total of every shard, so progress covers the whole model.
+            entry["total"] = int(spec["size_gb"] * 1e9) if len(remote_files(name)) > 1 else None
+        first.parent.mkdir(parents=True, exist_ok=True)
+        done = 0
+        finished: list[tuple[Path, Path]] = []
+        for file, dest in zip(remote_files(name), shard_paths(name, first)):
+            tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
+            temporary.append(tmp)
+            url = f"https://huggingface.co/{quote(spec['repo'])}/resolve/main/{quote(file)}"
+            done += _fetch(url, tmp, entry, done)
+            finished.append((tmp, dest))
         with _changed:
             _check_cancelled(entry)
-            if dest.is_file():
-                tmp.unlink()
-            else:
-                tmp.replace(dest)
-            entry.update(status=Phase.DONE, total=done)
+            # Move shards into place only once all of them have arrived.
+            for tmp, dest in finished:
+                if dest.is_file():
+                    tmp.unlink()
+                else:
+                    tmp.replace(dest)
+            entry.update(status=Phase.DONE, total=done, downloaded=done)
             _changed.notify_all()
     except Exception as exc:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for tmp in temporary:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
         with _changed:
             if entry["status"] == Phase.CANCELLING:
                 entry["status"] = Phase.CANCELLED

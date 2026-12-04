@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import struct
 from pathlib import Path
 
@@ -186,6 +187,18 @@ def _shape(path: Path) -> tuple[int, float, int]:
     return layers, elements * _KV_BYTES_PER_ELEMENT, trained
 
 
+def _weights(path: Path) -> int:
+    """Bytes of the model's weights, adding up every shard of a split GGUF."""
+    split = re.search(r"-00001-of-(\d{5})\.gguf$", path.name)
+    if not split:
+        return path.stat().st_size
+    stem = path.name[:split.start()]
+    return sum(
+        path.with_name(f"{stem}-{index:05d}-of-{split.group(1)}.gguf").stat().st_size
+        for index in range(1, int(split.group(1)) + 1)
+    )
+
+
 def _threads(on_gpu: bool) -> dict:
     physical, _ = _cpu_counts()
     # A fully offloaded model barely uses the CPU; extra threads only spin.
@@ -201,8 +214,12 @@ def _ram_available() -> int:
     return psutil.virtual_memory().available
 
 
-def settings(path: Path, n_ctx: int) -> dict:
-    """Context, batch and thread settings for llama-server on this machine."""
+def settings(path: Path, n_ctx: int, first_shard_only: bool = False) -> dict:
+    """Context, batch and thread settings for llama-server on this machine.
+
+    first_shard_only sizes just the first shard, for a split model whose other
+    shards stay memory-mapped on disk (default: every shard must fit).
+    """
     devices = _gpu_devices()
     discrete = [free for kind, free, *_ in devices if kind == _DEV_GPU]
     on_gpu = bool(devices)
@@ -214,7 +231,7 @@ def settings(path: Path, n_ctx: int) -> dict:
         return {"n_ctx": n_ctx, **full}
     if trained > 0:
         n_ctx = min(n_ctx, trained)
-    weights = path.stat().st_size
+    weights = path.stat().st_size if first_shard_only else _weights(path)
     if discrete:
         budget = sum(discrete) - _RESERVE
     elif devices:

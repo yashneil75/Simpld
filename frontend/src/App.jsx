@@ -27,8 +27,10 @@ const permissionOptions = [
   { name: 'allow_all', label: 'Full control', description: 'Can change files and run programs without asking. Only use this in folders you trust.', risky: true },
 ];
 const reasoningOptions = [
+  { name: 'off', label: 'No thinking' },
   { name: 'low', label: 'Quick' },
   { name: 'medium', label: 'Normal' },
+  { name: 'high', label: 'Thorough' },
   { name: 'xhigh', label: 'Careful' },
 ];
 
@@ -74,8 +76,7 @@ export default function App() {
   const [reasoningLevel, setReasoningLevel] = useState(() => {
     try {
       const stored = localStorage.getItem('simpld.reasoningLevel');
-      const saved = stored === 'high' ? 'xhigh' : stored;
-      return ['low', 'medium', 'xhigh'].includes(saved) ? saved : 'medium';
+      return reasoningOptions.some((option) => option.name === stored) ? stored : 'medium';
     } catch {
       return 'medium';
     }
@@ -382,12 +383,13 @@ export default function App() {
   const { messages, chats, currentChat, projects, currentProject, workspace } = session;
   const model = catalog?.tiers.find((item) => item.name === catalog.current);
   // Offer only the levels this model's chat template accepts; a saved level
-  // it does not support falls back to Medium (or its first level).
+  // it does not support falls back to Medium, then High (or its first level).
   const supportedLevels = model?.reasoning_levels ?? reasoningOptions.map((option) => option.name);
   const effortOptions = reasoningOptions.filter((option) => supportedLevels.includes(option.name));
   const hasEffort = effortOptions.length > 0;
   const effort = effortOptions.some((option) => option.name === reasoningLevel) ? reasoningLevel
-    : (effortOptions.find((option) => option.name === 'medium') ?? effortOptions[0])?.name ?? 'medium';
+    : (effortOptions.find((option) => option.name === 'medium')
+      ?? effortOptions.find((option) => option.name === 'high') ?? effortOptions[0])?.name ?? 'medium';
   const effortLabel = effortOptions.find((option) => option.name === effort)?.label;
   const projectName = projects.find((project) => project.path === currentProject)?.name ?? currentProject;
   const viewingReply = reply.phase !== 'idle' && reply.project === currentProject && (reply.conversation != null ? reply.conversation === currentChat : reply.revision === session.revision);

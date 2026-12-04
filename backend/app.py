@@ -118,7 +118,7 @@ class DeleteProjectBody(BaseModel):
 class ChatBody(BaseModel):
     content: str
     revision: int | None = None
-    reasoning_level: Literal["low", "medium", "xhigh"] = "medium"
+    reasoning_level: Literal["off", "low", "medium", "high", "xhigh"] = "medium"
     current_date: date | None = None
 
 

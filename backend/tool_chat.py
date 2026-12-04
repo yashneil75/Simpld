@@ -12,14 +12,8 @@ CALL = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
 FUNCTION = re.compile(r"<function=([A-Za-z_][A-Za-z0-9_]*)>\s*(.*?)\s*</function>", re.S)
 PARAMETER = re.compile(r"<parameter=([A-Za-z_][A-Za-z0-9_]*)>(.*?)</parameter>", re.S)
 
-# MiniCPM5: <function name="x"><param name="p">value</param></function>, where
-# a value may be wrapped in CDATA so it can hold < & or newlines.
-MINICPM_OPEN = '<function name="'
-MINICPM_CALL = re.compile(r'<function name="([A-Za-z_][A-Za-z0-9_]*)">(.*?)</function>', re.S)
-MINICPM_PARAM = re.compile(r'<param name="([A-Za-z_][A-Za-z0-9_]*)">(?:<!\[CDATA\[(.*?)\]\]>|(.*?))</param>', re.S)
-
 # Text that starts a tool call, per chat template.
-OPENERS = {"qwen": "<tool_call>", "minicpm5": MINICPM_OPEN}
+OPENERS = {"qwen": "<tool_call>"}
 
 
 def tool_format(model_name):
@@ -27,7 +21,7 @@ def tool_format(model_name):
 
 
 def strip_calls(text, fmt="qwen"):
-    return (MINICPM_CALL if fmt == "minicpm5" else CALL).sub("", text)
+    return CALL.sub("", text)
 
 
 def _call(name, arguments):
@@ -35,34 +29,9 @@ def _call(name, arguments):
         "name": name, "arguments": json.dumps(arguments)}, "arguments": arguments}
 
 
-def _parse_minicpm(answer):
-    if answer.count(MINICPM_OPEN) != len(MINICPM_CALL.findall(answer)):
-        raise ValueError("Incomplete MiniCPM tool call.")
-    calls = []
-    for match in MINICPM_CALL.finditer(answer):
-        name, parameters = match.groups()
-        arguments = {}
-        position = 0
-        for parameter in MINICPM_PARAM.finditer(parameters):
-            if parameters[position:parameter.start()].strip():
-                raise ValueError("Malformed MiniCPM tool parameter.")
-            key, cdata, plain = parameter.groups()
-            if key in arguments:
-                raise ValueError(f"Duplicate tool parameter: {key}")
-            value = cdata if cdata is not None else plain
-            arguments[key] = value if key in {"content", "old_text", "new_text"} else value.strip()
-            position = parameter.end()
-        if parameters[position:].strip():
-            raise ValueError("Malformed MiniCPM tool parameter.")
-        calls.append(_call(name, arguments))
-    return calls
-
-
 def parse_calls(text, fmt="qwen"):
     # Ignore tool-looking text inside the model's reasoning block.
     answer = re.sub(r"<think>.*?(?:</think>|$)", "", text, flags=re.S)
-    if fmt == "minicpm5":
-        return _parse_minicpm(answer)
     calls = []
     if answer.count("<tool_call>") != len(CALL.findall(answer)):
         raise ValueError("Incomplete Qwen tool call.")
