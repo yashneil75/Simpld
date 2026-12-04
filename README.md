@@ -91,7 +91,8 @@ using Qwen Coder XML (`tool_call`, `function=`, `parameter=`), or MiniCPM5's
 `<function name=...><param name=...>` format for that model. No additional
 call-format prompt is injected. Results feed back into generation, and the
 collapsible web activity list is saved with the assistant's reply. Each turn
-allows up to eight tool rounds, with four calls per round.
+has no limit on tool rounds (stop it any time), with up to four calls per round.
+Replies have no output token limit beyond the model's context size.
 
 - `GET /api/health`, `GET /api/models`, `POST /api/models/select`
 - `GET /api/projects`, `POST /api/projects/open`, `POST /api/projects/delete`

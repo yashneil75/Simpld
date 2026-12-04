@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -126,6 +127,75 @@ class ToolChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history[0]['content'], '<think>look</think>Checking.\n')
         self.assertFalse(any('<func' in event.get('token', '') for event in events))
         self.assertEqual(events[-1]['token'], 'Answer')
+
+    async def test_tool_rounds_are_not_limited(self):
+        class Manager:
+            calls = 0
+            async def tokens(self, history, **kwargs):
+                self.calls += 1
+                if self.calls <= 20:
+                    yield '<tool_call><function=search_web><parameter=query>more</parameter></function></tool_call>'
+                else:
+                    yield 'Done.'
+        manager, activity, history = Manager(), [], []
+        with patch.object(web_tools, 'execute', return_value={'results': []}):
+            events = [event async for event in tool_chat.events(manager, [], 'medium', activity, history)]
+        self.assertEqual(manager.calls, 21)
+        self.assertEqual(sum(1 for entry in activity if entry.get('name') == 'search_web'), 20)
+        self.assertEqual(events[-1]['token'], 'Done.')
+
+    async def test_repeated_identical_call_gets_a_gentle_note(self):
+        class Manager:
+            calls = 0
+            async def tokens(self, history, **kwargs):
+                self.calls += 1
+                if self.calls <= 3:
+                    yield '<tool_call><function=search_web><parameter=query>same</parameter></function></tool_call>'
+                else:
+                    yield 'Done.'
+        activity, history = [], []
+        with patch.object(web_tools, 'execute', return_value={'results': []}):
+            _ = [event async for event in tool_chat.events(Manager(), [], 'medium', activity, history)]
+        results = [json.loads(item['content']) for item in history if item['role'] == 'tool']
+        self.assertNotIn('note', results[0])
+        self.assertNotIn('note', results[1])
+        self.assertIn('3 times', results[2]['note'])
+        # The person still sees the plain result.
+        self.assertNotIn('note', [entry for entry in activity if entry.get('name')][2]['result'])
+
+    async def test_repeating_text_is_paused_and_nudged(self):
+        loop = 'I should double check the answer once more. ' * 12
+
+        class Manager:
+            calls = 0
+            async def tokens(self, history, **kwargs):
+                self.calls += 1
+                self.history = [dict(message) for message in history]
+                if self.calls == 1:
+                    for index in range(0, len(loop), 10):
+                        yield loop[index:index + 10]
+                    self.finished_loop = True
+                else:
+                    yield 'The answer is 4.'
+        manager, activity = Manager(), []
+        events = [event async for event in tool_chat.events(manager, [{'role': 'user', 'content': '2+2?'}], 'medium', activity, [])]
+        self.assertFalse(getattr(manager, 'finished_loop', False))  # generation was stopped early
+        self.assertEqual(manager.history[-1], {'role': 'user', 'content': tool_chat.REPEATED_TEXT_NOTE})
+        self.assertEqual(manager.history[-2]['content'].count('double check'), 1)
+        self.assertEqual(activity[0]['content'].count('double check'), 1)
+        self.assertEqual(events[-1]['token'], 'The answer is 4.')
+
+    async def test_model_that_keeps_looping_is_stopped_kindly(self):
+        class Manager:
+            async def tokens(self, history, **kwargs):
+                yield 'Thinking about the same thing again. ' * 12
+        with self.assertRaisesRegex(RuntimeError, 'kept repeating itself'):
+            _ = [event async for event in tool_chat.events(Manager(), [], 'medium', [], [])]
+
+    def test_repetition_ignores_normal_structure(self):
+        self.assertIsNone(tool_chat.repetition('Title\n' + '=' * 300 + '\nBody text.'))
+        self.assertIsNone(tool_chat.repetition(''.join(f'| row {i} | value {i * 7} |\n' for i in range(50))))
+        self.assertIsNotNone(tool_chat.repetition('Wait, let me reconsider the approach.\nok\n' * 6))
 
     async def test_tool_failure_returns_to_model(self):
         class Manager:

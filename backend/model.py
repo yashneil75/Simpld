@@ -214,7 +214,9 @@ class ModelManager:
             if response.is_error:
                 raise RuntimeError(_error_text(response.text))
             body = {
-                "prompt": response.json()["prompt"], "stream": True, "n_predict": 4096,
+                "prompt": response.json()["prompt"], "stream": True,
+                # No output limit: a reply runs until the model ends it or the context is full.
+                "n_predict": -1,
                 # Reuse the KV cache for the shared start of the conversation.
                 "cache_prompt": True, "return_tokens": True,
                 **spec.get("sampling", {}),

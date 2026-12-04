@@ -90,6 +90,50 @@ def parse_calls(text, fmt="qwen"):
     return calls
 
 
+# Loop checks. Simpld sets no limit on reply length or tool rounds, so these
+# notice a model going in circles and nudge it, gently, to change course.
+REPEATED_CALL_NOTE = ("Note from Simpld: you have now made this exact call {count} times in this turn. "
+                      "If it isn't getting you what you need, it's fine to try a different approach, "
+                      "or to answer with what you have so far.")
+REPEATED_TEXT_NOTE = ("(Automatic note from Simpld, not from the person: your last reply started repeating "
+                      "the same text, so it was paused. No problem. Please carry on from where you were "
+                      "without repeating yourself, and wrap up your answer.)")
+REPEAT_CALLS_BEFORE_NOTE = 3
+MAX_TEXT_NUDGES = 3
+_CHECK_EVERY = 200  # characters of new text between repetition checks
+_REPEATED_RUN = re.compile(r"(.{20,300}?)\1{4,}", re.S)
+
+
+def repetition(text):
+    """Where a reply started looping, or None. Keeps one copy of the repeated part.
+
+    Two simple signs: the same text repeated five or more times in a row, or one
+    line of 20+ characters making up six of the last 60 lines.
+    """
+    window_start = max(len(text) - 3000, 0)
+    window = text[window_start:]
+    for match in _REPEATED_RUN.finditer(window):
+        # Dividers like ===== or ----- repeat too; a real loop says something.
+        if len(set(match.group(1))) >= 8:
+            return window_start + match.start() + len(match.group(1))
+    lines = window.splitlines(keepends=True)[-60:]
+    stripped = [line.strip() for line in lines]
+    counts = {}
+    for line in stripped:
+        if len(line) >= 20 and len(set(line)) >= 8:
+            counts[line] = counts.get(line, 0) + 1
+    looping = next((line for line, count in counts.items() if count >= 6), None)
+    if looping is None:
+        return None
+    # Cut just after the first time that line appears in the window.
+    offset = len(text) - len("".join(lines))
+    for line, raw in zip(stripped, lines):
+        offset += len(raw)
+        if line == looping:
+            return offset
+    return None
+
+
 async def events(manager, messages, reasoning_level, activity, tool_history, current_date=None, project=None, permission_mode="read_only", approvals=None):
     history = []
     for message in messages:
@@ -104,10 +148,15 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
         history.insert(0, {'role': 'system', 'content': date_context})
     fmt = tool_format(getattr(manager, "name", None))
     opener = OPENERS[fmt]
-    for round_number in range(9):
+    call_counts = {}
+    text_nudges = 0
+    # No limit on tool rounds: the model works until it answers or the user stops it.
+    while True:
         text = ""
         pending = ""
         hiding = False
+        looped_at = None
+        checked = 0
         async with aclosing(manager.tokens(history, reasoning_level=reasoning_level, tools=local_tools.TOOLS)) as tokens:
             async for token in tokens:
                 text += token
@@ -115,6 +164,11 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
                 if hiding:
                     pending = ""
                     continue
+                if len(text) - checked >= _CHECK_EVERY:
+                    checked = len(text)
+                    if (looped_at := repetition(text)) is not None:
+                        break  # closing the stream stops generation
+
                 if opener in pending:
                     offset = len(text) - len(pending) + pending.index(opener)
                     before_call = text[:offset]
@@ -132,6 +186,22 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
                 pending = pending[-held:] if held else ""
                 if visible:
                     yield {"token": visible}
+        if looped_at is not None:
+            text_nudges += 1
+            if text_nudges > MAX_TEXT_NUDGES:
+                raise RuntimeError("The AI kept repeating itself, so Simpld stopped this answer. "
+                                   "Try asking again, or in different words.")
+            kept = text[:looped_at]
+            # Show what it wrote up to the loop, then let it continue fresh.
+            if kept.strip():
+                entry = {'id': uuid4().hex, 'type': 'message', 'content': kept, 'status': 'done'}
+                activity.append(entry)
+                yield {'activity_message': dict(entry), 'reset': True}
+            else:
+                yield {'reset': True}
+            history.append({"role": "assistant", "content": kept})
+            history.append({"role": "user", "content": REPEATED_TEXT_NOTE})
+            continue
         if pending and not hiding:
             yield {"token": pending}
         calls = parse_calls(text, fmt)
@@ -139,8 +209,6 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
             if hiding:
                 raise ValueError("The model produced an incomplete tool call. Please retry.")
             return
-        if round_number == 8:
-            raise RuntimeError("Tool limit reached. Ask a follow-up to continue.")
         assistant = {"role": "assistant", "content": strip_calls(text, fmt), "tool_calls": [
             {key: value for key, value in call.items() if key != "arguments"} for call in calls]}
         history.append(assistant)
@@ -186,6 +254,11 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
                 result = {"error": str(exc)}
                 entry.update(status="error", result=result)
             yield {"tool": dict(entry)}
+            signature = (name, json.dumps(call["arguments"], sort_keys=True))
+            call_counts[signature] = count = call_counts.get(signature, 0) + 1
+            if count >= REPEAT_CALLS_BEFORE_NOTE:
+                # The person sees the real result; only the model gets the note.
+                result = {**result, "note": REPEATED_CALL_NOTE.format(count=count)}
             response = {"role": "tool", "tool_call_id": call["id"], "name": name, "content": json.dumps(result)}
             history.append(response)
             tool_history.append(response)

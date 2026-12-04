@@ -193,6 +193,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         completion = self.sent("/completion")[0]
         self.assertEqual(completion["prompt"], "<prompt>")
         self.assertTrue(completion["stream"] and completion["cache_prompt"])
+        self.assertEqual(completion["n_predict"], -1)  # no output token limit
         self.assertEqual(completion["temperature"], config.MODELS["Kintsugi-27b"]["sampling"]["temperature"])
 
     async def test_model_without_effort_levels_gets_no_effort_option(self):
