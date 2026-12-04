@@ -39,7 +39,9 @@ backend crashes). Launching again focuses the existing window.
 The installer includes llama.cpp. New installs start on **Qwen 3.5 4B**
 (Q6_K, ~3.5 GB), which downloads on the first message. After that, Simpld starts
 on whichever model was chosen last. Open **Settings → AI models** to download
-**Ornith 1.5 9B**, **Bonsai 2.5 27B** or **MiniCPM5 15B**, or run this command.
+**Ornith 1.5 9B**, **Bonsai 2.5 27B**, or **Qwen 4 35B** in three sizes
+(Q2 ~28 GB, Q4 ~35 GB, Q6 ~51 GB), or run this command. Qwen 4 comes as two
+GGUF shards, which download into the same folder; llama.cpp loads them as one model.
 
 ```
 python -m backend.download Qwen3.5-4B
@@ -87,8 +89,7 @@ For browser-only development, run `npm run backend` and
 
 Chat can call `search_web` (DDGS search) and `web_fetch` (public webpage text).
 Tool definitions go through the model's native chat template; calls are parsed
-using Qwen Coder XML (`tool_call`, `function=`, `parameter=`), or MiniCPM5's
-`<function name=...><param name=...>` format for that model. No additional
+using Qwen Coder XML (`tool_call`, `function=`, `parameter=`). No additional
 call-format prompt is injected. Results feed back into generation, and the
 collapsible web activity list is saved with the assistant's reply. Each turn
 has no limit on tool rounds (stop it any time), with up to four calls per round.

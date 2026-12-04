@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import struct
 from pathlib import Path
 
@@ -186,6 +187,18 @@ def _shape(path: Path) -> tuple[int, float, int]:
     return layers, elements * _KV_BYTES_PER_ELEMENT, trained
 
 
+def _weights(path: Path) -> int:
+    """Bytes of the model's weights, adding up every shard of a split GGUF."""
+    split = re.search(r"-00001-of-(\d{5})\.gguf$", path.name)
+    if not split:
+        return path.stat().st_size
+    stem = path.name[:split.start()]
+    return sum(
+        path.with_name(f"{stem}-{index:05d}-of-{split.group(1)}.gguf").stat().st_size
+        for index in range(1, int(split.group(1)) + 1)
+    )
+
+
 def _threads(on_gpu: bool) -> dict:
     physical, _ = _cpu_counts()
     # A fully offloaded model barely uses the CPU; extra threads only spin.
@@ -214,7 +227,7 @@ def settings(path: Path, n_ctx: int) -> dict:
         return {"n_ctx": n_ctx, **full}
     if trained > 0:
         n_ctx = min(n_ctx, trained)
-    weights = path.stat().st_size
+    weights = _weights(path)
     if discrete:
         budget = sum(discrete) - _RESERVE
     elif devices:

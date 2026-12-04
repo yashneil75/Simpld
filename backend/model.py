@@ -224,9 +224,8 @@ class ModelManager:
             # The template opens <think> before generation starts. Put that
             # marker back so the UI can stream reasoning in its toggle.
             needs_think_marker = spec.get("reasoning", False)
-            # --special keeps tool-call tags that are special tokens (MiniCPM5's
-            # <function ...>), but also prints the end-of-turn token as the last
-            # chunk. Hold each chunk back by one so that token can be dropped.
+            # --special keeps tool-call tags that are special tokens, but also
+            # prints the end-of-turn token as the last chunk. Hold each chunk back by one so that token can be dropped.
             held = None
             async with self._client.stream("POST", "/completion", json=body, timeout=httpx.Timeout(None, connect=2)) as stream:
                 if stream.is_error:

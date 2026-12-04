@@ -15,6 +15,7 @@ CTX = 262144
 class SettingsTest(unittest.TestCase):
     def setUp(self):
         self.path = MagicMock(spec=Path)
+        self.path.name = "model.gguf"
         self.path.stat.return_value.st_size = 7 * GIB
         # 64 layers, 4 GiB of KV cache at the full 256K context.
         patches = [
@@ -96,6 +97,18 @@ def _gguf(path, metadata):
         else:
             out += struct.pack("<II", 4, value)
     path.write_bytes(out)
+
+
+class SplitWeightsTest(unittest.TestCase):
+    def test_split_gguf_counts_every_shard(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / "m-00001-of-00002.gguf").write_bytes(b"x" * 3)
+        (root / "m-00002-of-00002.gguf").write_bytes(b"x" * 5)
+        (root / "single.gguf").write_bytes(b"x" * 2)
+        self.assertEqual(hardware._weights(root / "m-00001-of-00002.gguf"), 8)
+        self.assertEqual(hardware._weights(root / "single.gguf"), 2)
 
 
 class GgufTest(unittest.TestCase):

@@ -14,8 +14,8 @@ import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 const repo = 'ggml-org/llama.cpp';
-// b12847 is the first build with MiniCPM5 support.
-const release = 'b12847';
+// b12969 is the first build with Qwen4 support.
+const release = 'b12969';
 const target = process.argv[2] || ({
   darwin: 'macos-metal', win32: 'windows-vulkan', linux: 'linux-vulkan',
 })[process.platform];
