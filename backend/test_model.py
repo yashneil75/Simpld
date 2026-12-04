@@ -202,6 +202,55 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("reasoning_effort", self.sent("/apply-template")[0]["chat_template_kwargs"])
         self.assertEqual(self.sent("/completion")[0]["temperature"], 0.6)
 
+    async def test_qwen4_native_effort_levels(self):
+        self.runtime.name = "Qwen4-35B-A3B-Q4"
+        self.assertEqual(self.runtime.status()["tiers"][-2]["reasoning_levels"], ["off", "low", "high", "xhigh"])
+        for level in ("low", "high", "xhigh"):
+            self.requests.clear()
+            await self.reply([{"role": "user", "content": "hi"}], reasoning_level=level)
+            self.assertEqual(self.sent("/apply-template")[0]["chat_template_kwargs"],
+                             {"enable_thinking": True, "preserve_thinking": True, "reasoning_effort": level})
+            self.assertEqual(self.sent("/completion")[0]["temperature"], 1.0)
+        # A level Qwen4 lacks falls back to its default, high.
+        self.requests.clear()
+        await self.reply([], reasoning_level="medium")
+        self.assertEqual(self.sent("/apply-template")[0]["chat_template_kwargs"]["reasoning_effort"], "high")
+
+    async def test_off_disables_thinking_and_uses_non_thinking_sampling(self):
+        self.runtime.name = "Qwen4-35B-A3B-Q2"
+        reply = await self.reply([{"role": "user", "content": "hi"}], reasoning_level="off")
+        self.assertFalse(reply[0].startswith("<think>"))
+        # Never reasoning_effort="off": Qwen4's template rejects it in chat_template_kwargs.
+        self.assertEqual(self.sent("/apply-template")[0]["chat_template_kwargs"],
+                         {"enable_thinking": False, "preserve_thinking": True})
+        completion = self.sent("/completion")[0]
+        self.assertEqual((completion["temperature"], completion["top_p"], completion["presence_penalty"]), (0.7, 0.8, 1.5))
+
+    async def test_other_models_map_unsupported_levels_to_medium(self):
+        self.runtime.name = "Kintsugi-27b"
+        await self.reply([], reasoning_level="high")
+        self.assertEqual(self.sent("/apply-template")[0]["chat_template_kwargs"]["reasoning_effort"], "medium")
+        with self.assertRaises(ValueError):
+            await self.reply([], reasoning_level="max")
+
+    def test_engram_stays_on_disk_and_out_of_gpu_budget(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        first = Path(directory.name) / "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf"
+        first.write_bytes(b"x" * 5)
+        (first.with_name("Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf")).write_bytes(b"x" * 50)
+        spec = config.MODELS["Qwen4-35B-A3B-Q2"]
+        arguments = model.server_arguments(first, spec["ctx"], 1234, "key", spec)
+        flags = {flag: arguments[index + 1] for index, flag in enumerate(arguments[:-1])
+                 if flag in {"--override-tensor", "--load-mode", "--lazy-mode"}}
+        self.assertEqual(flags["--override-tensor"], "per_layer_token_embd=CPU")
+        self.assertEqual((flags["--load-mode"], flags["--lazy-mode"]), ("mmap", "on"))
+        self.assertEqual(model.hardware.settings.call_args.args, (first, spec["ctx"], True))
+        # Other models size every shard as before.
+        plain = model.server_arguments(first, 4096, 1234, "key", config.MODELS["Kintsugi-27b"])
+        self.assertNotIn("--override-tensor", plain)
+        self.assertEqual(model.hardware.settings.call_args.args, (first, 4096, False))
+
     async def test_special_tags_stay_and_end_of_turn_token_is_dropped(self):
         self.assertIn("--special", (await self.load()) or self.started[0])
         self.completion = sse(

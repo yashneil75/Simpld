@@ -14,8 +14,11 @@ PORT = int(os.environ.get("SIMPLD_PORT", "8000"))
 # New installs start on the small model, which runs on most computers.
 DEFAULT_MODEL = "Qwen3.5-4B"
 
-# Native reasoning_effort values accepted by the GGUF's chat template.
+# Native reasoning_effort values accepted by the GGUF's chat template, for
+# models that do not list their own.
 REASONING_LEVELS = ("medium", "xhigh")
+# Every level the app knows. "off" turns thinking off (enable_thinking=False).
+ALL_REASONING_LEVELS = ("off", "low", "medium", "high", "xhigh")
 
 MODELS = {
     "Qwen3.5-4B": {
@@ -76,18 +79,26 @@ MODELS = {
         ],
         "ctx": 262144,
         "reasoning": True,
-        # The template's reasoning_effort levels (xhigh, high, low, off) differ
-        # from Simpld's, so it keeps its default (high).
-        "reasoning_levels": [],
+        # Qwen4's native reasoning_effort levels; high is its default.
+        "reasoning_levels": ["off", "low", "high", "xhigh"],
         "size_gb": 27.68,
-        "min_vram_gb": 16,
-        "min_ram_gb": 32,
+        # Engram stays on disk: only the 16.2 GB first shard must fit.
+        "min_vram_gb": 18,
+        "min_ram_gb": 20,
         "arch": "Qwen4 MoE (3B active)",
         "quant": "UD-Q2_K_XL",
-        "description": "Qwen's newest large model, packed as small as it goes. It only wakes a small part of itself for each word, so it answers faster than its size suggests. Needs plenty of memory.",
-        # Qwen4 card, thinking mode.
+        "description": "Qwen's newest large model, packed as small as it goes. It only wakes a small part of itself for each word, so it answers faster than its size suggests. Its word table stays on your SSD, so it needs less memory than its download size.",
+        # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+        "sampling_off": {"temperature": 0.7, "top_p": 0.8, "top_k": 20,
+                         "min_p": 0.0, "presence_penalty": 1.5, "repeat_penalty": 1.0},
+        # The second shard is only the n-gram (engram) table. Keep it memory-
+        # mapped from disk on the CPU side: rows are read from the SSD as needed,
+        # so it takes no VRAM and little RAM.
+        "engram_on_disk": True,
+        "server_args": ["--load-mode", "mmap", "--lazy-mode", "on",
+                        "--override-tensor", "per_layer_token_embd=CPU"],
     },
     "Qwen4-35B-A3B-Q4": {
         "label": "Qwen 4 35B (Q4)",
@@ -99,18 +110,26 @@ MODELS = {
         ],
         "ctx": 262144,
         "reasoning": True,
-        # The template's reasoning_effort levels (xhigh, high, low, off) differ
-        # from Simpld's, so it keeps its default (high).
-        "reasoning_levels": [],
+        # Qwen4's native reasoning_effort levels; high is its default.
+        "reasoning_levels": ["off", "low", "high", "xhigh"],
         "size_gb": 35.18,
-        "min_vram_gb": 24,
-        "min_ram_gb": 40,
+        # Engram stays on disk: only the 23.7 GB first shard must fit.
+        "min_vram_gb": 26,
+        "min_ram_gb": 28,
         "arch": "Qwen4 MoE (3B active)",
         "quant": "UD-Q4_K_M",
         "description": "The same Qwen 4 model with sharper, more reliable answers. The best balance of quality and size for a powerful computer.",
-        # Qwen4 card, thinking mode.
+        # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+        "sampling_off": {"temperature": 0.7, "top_p": 0.8, "top_k": 20,
+                         "min_p": 0.0, "presence_penalty": 1.5, "repeat_penalty": 1.0},
+        # The second shard is only the n-gram (engram) table. Keep it memory-
+        # mapped from disk on the CPU side: rows are read from the SSD as needed,
+        # so it takes no VRAM and little RAM.
+        "engram_on_disk": True,
+        "server_args": ["--load-mode", "mmap", "--lazy-mode", "on",
+                        "--override-tensor", "per_layer_token_embd=CPU"],
     },
     "Qwen4-35B-A3B-Q6": {
         "label": "Qwen 4 35B (Q6)",
@@ -122,17 +141,25 @@ MODELS = {
         ],
         "ctx": 262144,
         "reasoning": True,
-        # The template's reasoning_effort levels (xhigh, high, low, off) differ
-        # from Simpld's, so it keeps its default (high).
-        "reasoning_levels": [],
+        # Qwen4's native reasoning_effort levels; high is its default.
+        "reasoning_levels": ["off", "low", "high", "xhigh"],
         "size_gb": 50.95,
+        # Engram stays on disk: only the 29.2 GB first shard must fit.
         "min_vram_gb": 32,
-        "min_ram_gb": 56,
+        "min_ram_gb": 34,
         "arch": "Qwen4 MoE (3B active)",
         "quant": "UD-Q6_K",
-        "description": "The highest-quality Qwen 4 version, nearly as good as the original. For workstations with lots of memory and disk space.",
-        # Qwen4 card, thinking mode.
+        "description": "The highest-quality Qwen 4 version, nearly as good as the original. For computers with lots of memory and disk space.",
+        # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+        "sampling_off": {"temperature": 0.7, "top_p": 0.8, "top_k": 20,
+                         "min_p": 0.0, "presence_penalty": 1.5, "repeat_penalty": 1.0},
+        # The second shard is only the n-gram (engram) table. Keep it memory-
+        # mapped from disk on the CPU side: rows are read from the SSD as needed,
+        # so it takes no VRAM and little RAM.
+        "engram_on_disk": True,
+        "server_args": ["--load-mode", "mmap", "--lazy-mode", "on",
+                        "--override-tensor", "per_layer_token_embd=CPU"],
     }
 }

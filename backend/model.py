@@ -49,8 +49,11 @@ def _log_tail(lines: int = 6) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
-def server_arguments(path: Path, ctx: int, port: int, key: str) -> list[str]:
-    tuned = hardware.settings(path, ctx)
+def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | None = None) -> list[str]:
+    spec = spec or {}
+    # An engram table kept on disk never needs GPU memory: size only the first shard.
+    first_shard_only = bool(spec.get("engram_on_disk"))
+    tuned = hardware.settings(path, ctx, first_shard_only)
     return [
         "--model", str(path), "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
         "--ctx-size", str(tuned["n_ctx"]), "--batch-size", str(tuned["n_batch"]),
@@ -61,6 +64,7 @@ def server_arguments(path: Path, ctx: int, port: int, key: str) -> list[str]:
         "--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
         # Print special tokens: some models write tool-call tags as special tokens.
         "--special", "--no-webui", "--offline",
+        *spec.get("server_args", []),
     ]
 
 
@@ -119,7 +123,8 @@ class ModelManager:
     async def _open_runtime(self, path: Path) -> None:
         port, key = _free_port(), secrets.token_urlsafe(32)
         arguments = await asyncio.to_thread(
-            server_arguments, path.resolve(), config.MODELS[self.name]["ctx"], port, key)
+            server_arguments, path.resolve(), config.MODELS[self.name]["ctx"], port, key,
+            config.MODELS[self.name])
         self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",
@@ -169,7 +174,7 @@ class ModelManager:
             self.phase = Phase.FAILED
 
     async def tokens(self, messages: list[dict], reasoning_level: str = "medium", tools=None):
-        if reasoning_level not in config.REASONING_LEVELS:
+        if reasoning_level not in config.ALL_REASONING_LEVELS:
             raise ValueError("Unknown reasoning level.")
         self.load_in_background()
         if self.phase == Phase.LOADING:
@@ -204,8 +209,15 @@ class ModelManager:
             if self.phase != Phase.READY:
                 raise RuntimeError(self.error or "The AI model is not ready yet. Please try again in a moment.")
             spec = config.MODELS[self.name]
-            template_options = {"enable_thinking": True, "preserve_thinking": True}
-            if spec.get("reasoning_levels", config.REASONING_LEVELS):
+            levels = spec.get("reasoning_levels", config.REASONING_LEVELS)
+            if levels and reasoning_level not in levels:
+                # A level this model lacks (chosen for another model): use its default.
+                reasoning_level = next(level for level in ("medium", "high", *levels) if level in levels)
+            thinking = reasoning_level != "off"
+            template_options = {"enable_thinking": thinking, "preserve_thinking": True}
+            # "off" is sent as enable_thinking=False alone: Qwen4's template rejects
+            # reasoning_effort="off" in chat_template_kwargs.
+            if levels and thinking:
                 template_options["reasoning_effort"] = reasoning_level
             response = await self._client.post("/apply-template", json={
                 "messages": history, "chat_template_kwargs": template_options,
@@ -219,11 +231,11 @@ class ModelManager:
                 "n_predict": -1,
                 # Reuse the KV cache for the shared start of the conversation.
                 "cache_prompt": True, "return_tokens": True,
-                **spec.get("sampling", {}),
+                **(spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))),
             }
             # The template opens <think> before generation starts. Put that
             # marker back so the UI can stream reasoning in its toggle.
-            needs_think_marker = spec.get("reasoning", False)
+            needs_think_marker = spec.get("reasoning", False) and thinking
             # --special keeps tool-call tags that are special tokens, but also
             # prints the end-of-turn token as the last chunk. Hold each chunk back by one so that token can be dropped.
             held = None

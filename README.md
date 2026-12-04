@@ -42,6 +42,11 @@ on whichever model was chosen last. Open **Settings → AI models** to download
 **Ornith 1.5 9B**, **Bonsai 2.5 27B**, or **Qwen 4 35B** in three sizes
 (Q2 ~28 GB, Q4 ~35 GB, Q6 ~51 GB), or run this command. Qwen 4 comes as two
 GGUF shards, which download into the same folder; llama.cpp loads them as one model.
+The second shard is only Qwen 4's n-gram (engram) table. Simpld keeps it
+memory-mapped from disk on the CPU side (`--load-mode mmap --lazy-mode on
+--override-tensor per_layer_token_embd=CPU`), so only the rows it needs are read
+from the SSD. Only the first shard has to fit in memory: about 16 GB (Q2),
+24 GB (Q4) or 29 GB (Q6), plus room for the context.
 
 ```
 python -m backend.download Qwen3.5-4B
@@ -50,10 +55,12 @@ python -m backend.download Qwen3.5-4B
 Simpld uses up to a 256K context for text chat with Q4 KV caching. On smaller
 GPUs it shortens the context to fit (never below 120K) before using the CPU.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
-The **Reasoning** selector beside the model offers Low, Medium, and Extra high
-and remembers your choice. It passes the model's native `reasoning_effort`
-(`low`, `medium`, `xhigh`) into the GGUF's own chat template. See the
-[official model documentation](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF).
+The **Reasoning** selector beside the model offers only the levels that model's
+chat template accepts, and remembers your choice. It passes the model's native
+`reasoning_effort` into the GGUF's own chat template: `medium` and `xhigh` for
+Bonsai ([model documentation](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF)),
+and `low`, `high` (default) and `xhigh` for Qwen 4, which can also turn thinking
+off (`enable_thinking: false`, with Qwen 4's non-thinking sampling).
 Weights and chats live in
 `%USERPROFILE%\.simpld` on Windows and `~/.simpld` on macOS and Linux. Existing
 model files remain on disk when you upgrade.

@@ -214,8 +214,12 @@ def _ram_available() -> int:
     return psutil.virtual_memory().available
 
 
-def settings(path: Path, n_ctx: int) -> dict:
-    """Context, batch and thread settings for llama-server on this machine."""
+def settings(path: Path, n_ctx: int, first_shard_only: bool = False) -> dict:
+    """Context, batch and thread settings for llama-server on this machine.
+
+    first_shard_only sizes just the first shard, for a split model whose other
+    shards stay memory-mapped on disk (default: every shard must fit).
+    """
     devices = _gpu_devices()
     discrete = [free for kind, free, *_ in devices if kind == _DEV_GPU]
     on_gpu = bool(devices)
@@ -227,7 +231,7 @@ def settings(path: Path, n_ctx: int) -> dict:
         return {"n_ctx": n_ctx, **full}
     if trained > 0:
         n_ctx = min(n_ctx, trained)
-    weights = _weights(path)
+    weights = path.stat().st_size if first_shard_only else _weights(path)
     if discrete:
         budget = sum(discrete) - _RESERVE
     elif devices:
