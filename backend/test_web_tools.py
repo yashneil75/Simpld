@@ -31,6 +31,22 @@ class WebToolsTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 tool_chat.parse_calls(text)
 
+    def test_parses_minicpm_calls(self):
+        text = ('Sure.\n<function name="write_file"><param name="path">a.txt</param>\n'
+                '<param name="content"><![CDATA[x < 1 & </param>\n]]></param></function>'
+                '<function name="search_web"><param name="query"> cats </param></function>')
+        calls = tool_chat.parse_calls(text, 'minicpm5')
+        self.assertEqual([call['function']['name'] for call in calls], ['write_file', 'search_web'])
+        self.assertEqual(calls[0]['arguments'], {'path': 'a.txt', 'content': 'x < 1 & </param>\n'})
+        self.assertEqual(calls[1]['arguments'], {'query': 'cats'})
+        self.assertEqual(tool_chat.strip_calls(text, 'minicpm5'), 'Sure.\n')
+        self.assertEqual(tool_chat.parse_calls('<think><function name="x"></function></think>Hi', 'minicpm5'), [])
+        for bad in ['<function name="x"><param name="a">1', '<function name="x">junk</function>']:
+            with self.assertRaises(ValueError):
+                tool_chat.parse_calls(bad, 'minicpm5')
+        # Qwen models never treat MiniCPM-style text as a call.
+        self.assertEqual(tool_chat.parse_calls(text), [])
+
     def test_reasoning_is_not_executed(self):
         self.assertEqual(tool_chat.parse_calls('<think><tool_call>example</tool_call></think>Answer'), [])
         self.assertEqual(tool_chat.parse_calls('<think><tool_call>example'), [])
@@ -87,6 +103,29 @@ class ToolChatTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(activity[1]['name'], 'search_web')
         self.assertFalse(any('<tool_' in event.get('token', '') for event in events))
         self.assertEqual(events[-1]['token'], '<think>done</think>Answer')
+
+    async def test_minicpm_call_is_hidden_and_executed(self):
+        name = 'MiniCPM5-15B-A2.5B'
+
+        class Manager:
+            calls = 0
+            def __init__(self):
+                self.name = name
+            async def tokens(self, history, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    for token in ['<think>look</think>Checking.\n<func', 'tion name="search_web"><param name="query">',
+                                  'test</param></function>']:
+                        yield token
+                else:
+                    yield 'Answer'
+        activity, history = [], []
+        with patch.object(web_tools, 'execute', return_value={'results': []}) as execute:
+            events = [event async for event in tool_chat.events(Manager(), [], 'medium', activity, history)]
+        execute.assert_called_once()
+        self.assertEqual(history[0]['content'], '<think>look</think>Checking.\n')
+        self.assertFalse(any('<func' in event.get('token', '') for event in events))
+        self.assertEqual(events[-1]['token'], 'Answer')
 
     async def test_tool_failure_returns_to_model(self):
         class Manager:
