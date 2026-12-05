@@ -1,4 +1,11 @@
 import { desktop } from '../api.js';
+import { DIFF, FOLDER, TERMINAL } from './icons.jsx';
+
+const PANELS = [
+  { view: 'programs', icon: TERMINAL, label: 'Running programs' },
+  { view: 'files', icon: FOLDER, label: 'Files' },
+  { view: 'changes', icon: DIFF, label: 'Changes in this chat' },
+];
 
 /* The window is frameless with a hidden title bar: Windows paints the native
  * minimize/maximize/close buttons over the pane's top-right corner, drag comes
@@ -10,7 +17,7 @@ export default function TopBar({
   menuOpen,
   onToggleMenu,
   menu,
-  panelOpen,
+  panel,
   onTogglePanel,
 }) {
   return (
@@ -39,18 +46,21 @@ export default function TopBar({
 
       <div className={`bar-drag${desktop.isElectron ? ' draggable' : ''}`} />
 
-      <button
-        type="button"
-        className="panel-toggle"
-        aria-label={panelOpen ? 'Hide programs and files' : 'Show programs and files'}
-        title="Running programs and files"
-        aria-pressed={panelOpen}
-        onClick={onTogglePanel}
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-          <path d="M4 7h16M4 12h16M4 17h16" />
-        </svg>
-      </button>
+      <div className="panel-toggles">
+        {PANELS.map(({ view, icon, label }) => (
+          <button
+            key={view}
+            type="button"
+            className="panel-toggle"
+            aria-label={label}
+            title={label}
+            aria-pressed={panel === view}
+            onClick={() => onTogglePanel(view)}
+          >
+            {icon}
+          </button>
+        ))}
+      </div>
     </header>
   );
 }

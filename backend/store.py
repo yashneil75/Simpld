@@ -29,6 +29,16 @@ CREATE TABLE IF NOT EXISTS messages (
     payload TEXT NOT NULL
 );
 
+-- What a file held before the chat's tools first wrote to it, so the
+-- session's changes can be shown as one diff against what is on disk now.
+CREATE TABLE IF NOT EXISTS file_changes (
+    conversation_id INTEGER NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    existed INTEGER NOT NULL,
+    original TEXT,
+    PRIMARY KEY (conversation_id, path)
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -188,6 +198,23 @@ class Store:
                 (conversation_id,),
             ).fetchall()
             return [json.loads(row["payload"]) for row in rows]
+
+    def record_original(self, conversation_id: int, path: str, existed: bool, original: str | None) -> None:
+        """Remember a file's starting point in a chat. Later writes keep the first one."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO file_changes (conversation_id, path, existed, original) VALUES (?, ?, ?, ?)",
+                (conversation_id, path, int(existed), original),
+            )
+
+    def originals(self, conversation_id: int) -> list[dict]:
+        """Files a chat's tools wrote to, in the order they were first touched."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT path, existed, original FROM file_changes WHERE conversation_id = ? ORDER BY rowid",
+                (conversation_id,),
+            ).fetchall()
+        return [{"path": row["path"], "existed": bool(row["existed"]), "original": row["original"]} for row in rows]
 
     # Preferences, kept in the same file so they outlive a session.
     def setting(self, key: str) -> str | None:

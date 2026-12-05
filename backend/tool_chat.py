@@ -103,7 +103,7 @@ def repetition(text):
     return None
 
 
-async def events(manager, messages, reasoning_level, activity, tool_history, current_date=None, project=None, permission_mode="read_only", approvals=None):
+async def events(manager, messages, reasoning_level, activity, tool_history, current_date=None, project=None, permission_mode="read_only", approvals=None, before_write=None):
     history = []
     for message in messages:
         history.extend(message.get("tool_history", []))
@@ -211,6 +211,9 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
                         raise PermissionError("User denied this action. Do not retry it through another tool.")
                     entry["status"] = "running"
                     yield {"tool": dict(entry)}
+                if before_write is not None and name in {"write_file", "edit_file"}:
+                    # Save the file's starting point so the session's changes can be diffed.
+                    await asyncio.to_thread(before_write, local_tools.file_path(call["arguments"], project))
                 result = await local_tools.execute(name, call["arguments"], project)
                 entry.update(status="done", result=result)
             except PermissionError as exc:

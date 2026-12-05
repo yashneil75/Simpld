@@ -63,6 +63,7 @@ export const api = {
   stopProcess: (id) => post(`/api/processes/${id}/stop`),
   removeProcess: (id) => remove(`/api/processes/${id}`),
   files: (path, signal) => req(`/api/files?path=${encodeURIComponent(path)}`, { signal }),
+  changes: (conversation, signal) => req(`/api/conversations/${conversation}/changes`, { signal }),
 };
 
 /**

@@ -8,7 +8,6 @@ import ChatThread from './components/ChatThread.jsx';
 import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
-import Stickers from './components/Stickers.jsx';
 import SidePanel from './components/SidePanel.jsx';
 import { api, desktop, streamChat } from './api.js';
 
@@ -22,9 +21,9 @@ const approvalHeadings = {
 };
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
 const permissionOptions = [
-  { name: 'read_only', label: 'Ask before changes', description: 'Can look at your files and search the internet. Asks you before changing anything.' },
-  { name: 'accept_edits', label: 'Can edit files', description: 'Can make and change files on its own. Still asks before running programs.' },
-  { name: 'allow_all', label: 'Full control', description: 'Can change files and run programs without asking. Only use this in folders you trust.', risky: true },
+  { name: 'read_only', label: 'Ask before changes' },
+  { name: 'accept_edits', label: 'Can edit files' },
+  { name: 'allow_all', label: 'Full control', risky: true },
 ];
 const reasoningOptions = [
   { name: 'off', label: 'No thinking' },
@@ -90,8 +89,12 @@ export default function App() {
     }
   });
   const [reply, dispatchReply] = useReducer(replyReducer, idle);
-  const [panelOpen, setPanelOpen] = useState(() => {
-    try { return localStorage.getItem('simpld.panelOpen') === 'true'; } catch { return false; }
+  // Which right-hand panel is showing: 'programs', 'files', 'changes' or null.
+  const [panel, setPanel] = useState(() => {
+    try {
+      const saved = localStorage.getItem('simpld.panel');
+      return ['programs', 'files', 'changes'].includes(saved) ? saved : null;
+    } catch { return null; }
   });
   const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState('');
@@ -170,10 +173,11 @@ export default function App() {
     window.electron?.setTheme?.(theme).catch(console.error);
   }, [theme]);
 
-  const togglePanel = () => {
-    setPanelOpen((open) => {
-      try { localStorage.setItem('simpld.panelOpen', String(!open)); } catch { /* Storage may be unavailable. */ }
-      return !open;
+  const togglePanel = (view) => {
+    setPanel((open) => {
+      const next = open === view ? null : view;
+      try { localStorage.setItem('simpld.panel', next ?? ''); } catch { /* Storage may be unavailable. */ }
+      return next;
     });
   };
 
@@ -444,7 +448,7 @@ export default function App() {
                 onDelete={deleteProject}
               />
             }
-            panelOpen={panelOpen}
+            panel={panel}
             onTogglePanel={togglePanel}
           />
           <div className="pane-body">
@@ -458,18 +462,13 @@ export default function App() {
 
           <div className="dock">
             {isHero && <div className="hero-head">
-              <Stickers layout="heroLeft" />
-              <div className="hero-copy">
-                <p className="eyebrow"><b>Simply</b> · {model?.label || 'No AI model chosen'}</p>
-                <h1 className="hero">What can I help with?</h1>
-              </div>
-              <Stickers layout="heroRight" />
+              <h1 className="hero">What can I help with?</h1>
             </div>}
             {approval && <section className="permission-card" role="region" aria-label="Permission request" aria-live="polite">
               <div className="permission-heading">{approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
               <div className="permission-project">{approval.project}</div>
               <pre>{approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>
-              {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. You can stop it from the ☰ panel.</div>}
+              {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. You can stop it from the Running panel at the top right.</div>}
               {approval.name === 'shell' && approval.arguments.background?.toLowerCase() !== 'true' && approval.arguments.timeout && <div className="permission-project">Stops after {approval.arguments.timeout} seconds if it isn’t done.</div>}
               {approval.arguments.content != null && <pre className="permission-preview">{approval.arguments.content}</pre>}
               {approval.arguments.old_text != null && <div className="permission-diff"><pre className="permission-old">{approval.arguments.old_text}</pre><pre className="permission-new">{approval.arguments.new_text}</pre></div>}
@@ -488,7 +487,7 @@ export default function App() {
                 <button type="button" className={`model-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`What Simpld can do: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Choose what Simpld can do on its own" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
                   <span>{permissionOptions.find((option) => option.name === permissionMode)?.label}</span>
                 </button>
-                <ModelMenu open={menu === 'permissions'} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="What Simpld can do" heading="What can Simpld do on its own?" wide />
+                <ModelMenu open={menu === 'permissions'} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="What Simpld can do" />
               </div>
               <div className="model">
                 <button
@@ -503,7 +502,7 @@ export default function App() {
                 >
                   <span>{model?.label || 'Choose AI'}</span>
                 </button>
-                {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} heading="Which AI should answer?" label="AI model" wide />}
+                {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} label="AI model" />}
               </div>
               {hasEffort && <div className="model">
                 <button
@@ -528,7 +527,7 @@ export default function App() {
             </div>
           </div>
           </div>
-          {panelOpen && <SidePanel project={currentProject} refreshKey={reply.phase === 'idle' ? messages.length : 'busy'} onError={setError} />}
+          {panel && <SidePanel view={panel} project={currentProject} conversation={currentChat} refreshKey={reply.phase === 'idle' ? messages.length : `busy-${reply.tools?.filter((tool) => tool.status === 'done').length ?? 0}`} onError={setError} />}
           </div>
         </div>
       )}
