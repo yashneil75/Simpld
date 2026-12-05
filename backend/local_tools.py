@@ -7,6 +7,8 @@ from backend import processes, web_tools
 
 DEFAULT_TIMEOUT = 60
 MAX_TIMEOUT = 3600
+READ_LINES = 2000          # lines read_file returns when no limit is given
+READ_CHARS = 60000         # most characters one read_file call returns
 
 
 def schema(name, description, properties, required):
@@ -16,7 +18,11 @@ def schema(name, description, properties, required):
 
 
 TOOLS = web_tools.TOOLS + [
-    schema("read_file", "Read a UTF-8 file. Relative paths use the current project.", {"path": "File path"}, ["path"]),
+    schema("read_file", f"Read a UTF-8 file. Relative paths use the current project. Returns up to {READ_LINES} lines "
+           f"(at most {READ_CHARS} characters) starting at offset. If more remains, the result has next_offset: "
+           "call again with that offset to keep reading.",
+           {"path": "File path", "offset": "Line number to start at, counting from 1 (default 1)",
+            "limit": f"Most lines to return (default {READ_LINES})"}, ["path"]),
     schema("write_file", "Create or replace a UTF-8 file. Creates parent directories.", {"path": "File path", "content": "Complete file content"}, ["path", "content"]),
     schema("edit_file", "Replace one exact occurrence of old_text in a UTF-8 file. Fails if the match is missing or ambiguous.", {"path": "File path", "old_text": "Exact text to replace", "new_text": "Replacement text"}, ["path", "old_text", "new_text"]),
     schema("shell", "Run a shell command in the current project (PowerShell on Windows). It is stopped after `timeout` seconds (default 60). "
@@ -59,16 +65,56 @@ def validate(name, arguments):
         raise ValueError("Tool arguments exceed 1 MB.")
 
 
+def _line_number(arguments, key, default):
+    raw = arguments.get(key, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{key} must be a whole number of lines.") from None
+    if value < 1:
+        raise ValueError(f"{key} must be 1 or more.")
+    return value
+
+
+def read_file(path, arguments):
+    """One page of a text file: `limit` lines from line `offset`, capped at READ_CHARS characters."""
+    offset = _line_number(arguments, "offset", 1)
+    limit = _line_number(arguments, "limit", READ_LINES)
+    parts, size, total, cut, partial = [], 0, 0, False, False
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        for total, line in enumerate(handle, 1):
+            if total < offset or len(parts) >= limit or cut:
+                continue
+            if size + len(line) > READ_CHARS:
+                if not parts:  # one line longer than a page: return its start
+                    parts.append(line[:READ_CHARS])
+                    size, partial = READ_CHARS, True
+                cut = True
+                continue
+            parts.append(line)
+            size += len(line)
+    if offset > max(total, 1):
+        raise ValueError(f"offset {offset} is past the end of the file, which has {total} lines.")
+    end = offset + len(parts) - 1  # offset - 1 for an empty file
+    result = {"path": str(path), "content": "".join(parts), "start_line": offset, "end_line": end, "total_lines": total}
+    if end < total:
+        result["next_offset"] = end + 1
+    if partial:
+        result["note"] = f"Line {offset} is longer than {READ_CHARS} characters; only its start is shown."
+    return result
+
+
 def execute_file(name, arguments, project):
     path = file_path(arguments, project)
-    if name in {"read_file", "edit_file"}:
+    if name == "read_file":
+        return read_file(path, arguments)
+    if name == "edit_file":
         with path.open("r", encoding="utf-8", newline="") as handle:
             content = handle.read(1_000_001)
         if len(content) > 1_000_000:
             raise ValueError("File exceeds the 1 MB limit.")
-    if name == "read_file":
-        return {"path": str(path), "content": content[:60000], "truncated": len(content) > 60000}
-    if name == "edit_file":
         old = arguments["old_text"]
         if not old or content.count(old) != 1:
             raise ValueError("old_text must match exactly once. Read the file and retry.")

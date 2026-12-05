@@ -119,3 +119,57 @@ class ShellTimeoutAndBackgroundTest(unittest.IsolatedAsyncioTestCase):
         output = await local_tools.execute('background_output', {'id': str(result['id'])}, '.')
         self.assertIn('started', output['output'])
         processes.remove(result['id'])
+
+
+class ReadFilePagingTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / 'big.txt'
+        self.path.write_text(''.join(f'line {n}\n' for n in range(1, 5001)), encoding='utf-8', newline='')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def read(self, **arguments):
+        arguments = {'path': str(self.path), **{key: str(value) for key, value in arguments.items()}}
+        local_tools.validate('read_file', arguments)
+        return local_tools.execute_file('read_file', arguments, self._tmp.name)
+
+    def test_default_page_then_next_offset_reads_the_rest(self):
+        first = self.read()
+        self.assertEqual((first['start_line'], first['end_line'], first['total_lines'], first['next_offset']), (1, 2000, 5000, 2001))
+        self.assertTrue(first['content'].startswith('line 1\n'))
+        pages, offset = [first['content']], first['next_offset']
+        while offset:
+            page = self.read(offset=offset)
+            pages.append(page['content'])
+            offset = page.get('next_offset')
+        self.assertEqual(''.join(pages), self.path.read_bytes().decode('utf-8'))
+
+    def test_offset_and_limit_pick_a_slice(self):
+        page = self.read(offset=4999, limit=10)
+        self.assertEqual((page['content'], page['end_line']), ('line 4999\nline 5000\n', 5000))
+        self.assertNotIn('next_offset', page)
+        self.assertEqual(self.read(offset=10, limit=2)['content'], 'line 10\nline 11\n')
+
+    def test_character_cap_ends_page_on_a_whole_line(self):
+        self.path.write_text('x' * 100 + '\n' + ('y' * 999 + '\n') * 100, encoding='utf-8', newline='')
+        page = self.read()
+        self.assertLessEqual(len(page['content']), local_tools.READ_CHARS)
+        self.assertTrue(page['content'].endswith('\n'))
+        self.assertEqual(page['next_offset'], page['end_line'] + 1)
+
+    def test_overlong_single_line_returns_its_start(self):
+        self.path.write_text('z' * (local_tools.READ_CHARS + 10) + '\nend\n', encoding='utf-8', newline='')
+        page = self.read()
+        self.assertEqual((len(page['content']), page['end_line'], page['next_offset']), (local_tools.READ_CHARS, 1, 2))
+        self.assertIn('longer than', page['note'])
+
+    def test_bad_offsets_and_empty_file(self):
+        for bad in ({'offset': 5001}, {'offset': 0}, {'limit': 'ten'}):
+            with self.assertRaises(ValueError):
+                self.read(**bad)
+        self.path.write_text('', encoding='utf-8')
+        empty = self.read()
+        self.assertEqual((empty['content'], empty['total_lines'], empty['end_line']), ('', 0, 0))
+        self.assertNotIn('next_offset', empty)
