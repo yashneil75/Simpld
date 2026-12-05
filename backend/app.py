@@ -30,7 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import config, download as download_mod, processes
+from backend import changes, config, download as download_mod, processes
 from backend.model import Phase, manager
 from backend.tool_chat import events as tool_events
 from backend.store import Store
@@ -203,6 +203,10 @@ def _finish_chat(run: ChatRun, reply: str) -> None:
             run.approvals.clear()
             _active_chat = None
             run.finished.set()
+
+
+def _change_recorder(run: ChatRun):
+    return lambda path: changes.record(store, run.conversation, path)
 
 
 def _setting(key: str, default):
@@ -485,13 +489,21 @@ def list_files(path: str = "") -> dict:
     return {"root": str(root), "path": "" if target == root else target.relative_to(root).as_posix(), "entries": entries}
 
 
+@app.get("/api/conversations/{conversation_id}/changes")
+def get_changes(conversation_id: int) -> dict:
+    project = store.project_of(conversation_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="That chat no longer exists.")
+    return {"conversation": conversation_id, "files": changes.summary(store, conversation_id, project)}
+
+
 @app.post("/api/chat")
 async def chat(body: ChatBody) -> dict:
     run = _begin_chat(body)
     conversation = run.conversation
     parts = []
     try:
-        async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode)) as events:
+        async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, before_write=_change_recorder(run))) as events:
             async for event in events:
                 if event.get("reset"):
                     parts.clear()
@@ -532,7 +544,7 @@ async def chat_stream(body: ChatBody):
                 # loading a model that is already on this computer.
                 on_disk = await asyncio.to_thread(download_mod.is_downloaded, manager.name)
                 yield f"data: {json.dumps({'model_status': 'loading' if on_disk else 'downloading'})}\n\n"
-            async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, run.approvals)) as events:
+            async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, run.approvals, _change_recorder(run))) as events:
                 async for event in events:
                     if event.get("reset"):
                         parts.clear()

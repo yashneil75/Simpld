@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { BACK, FILE, FOLDER, TERMINAL } from './icons.jsx';
+import { BACK, FILE, FOLDER } from './icons.jsx';
 
-/* Right-hand panel: programs Simpld left running in the background, and a
- * file explorer for the current project. */
+/* Right-hand panel, one view at a time (picked from the top bar): programs
+ * Simpld left running in the background, a file explorer for the current
+ * project, or the changes this chat's file tools made, as diffs. */
 
 function elapsed(start, end) {
   const seconds = Math.max(0, Math.round((end ?? Date.now() / 1000) - start));
@@ -157,22 +158,75 @@ function Files({ project, refreshKey, onError }) {
   );
 }
 
-export default function SidePanel({ project, refreshKey, onError }) {
-  const [tab, setTab] = useState(() => {
-    try { return localStorage.getItem('simpld.panelTab') === 'files' ? 'files' : 'programs'; } catch { return 'programs'; }
+const statusMark = { added: 'A', modified: 'M', deleted: 'D' };
+
+function Changes({ conversation, refreshKey, onError }) {
+  const [files, setFiles] = useState(null);
+  const [open, setOpen] = useState(() => new Set());
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => { setOpen(new Set()); }, [conversation]);
+
+  useEffect(() => {
+    if (conversation == null) { setFiles([]); return undefined; }
+    const controller = new AbortController();
+    api.changes(conversation, controller.signal).then((data) => setFiles(data.files)).catch((err) => {
+      if (err.name !== 'AbortError') onError(err.message);
+    });
+    return () => controller.abort();
+  }, [conversation, refreshKey, reload]);
+
+  const toggle = (path) => setOpen((current) => {
+    const next = new Set(current);
+    if (next.has(path)) next.delete(path); else next.add(path);
+    return next;
   });
-  const choose = (next) => {
-    setTab(next);
-    try { localStorage.setItem('simpld.panelTab', next); } catch { /* Storage may be unavailable. */ }
-  };
+
+  const additions = files?.reduce((sum, file) => sum + file.additions, 0) ?? 0;
+  const deletions = files?.reduce((sum, file) => sum + file.deletions, 0) ?? 0;
+
   return (
-    <aside className="side-panel" aria-label="Programs and files">
-      <div className="panel-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'programs'} className="panel-tab" onClick={() => choose('programs')}>{TERMINAL}<span>Running</span></button>
-        <button type="button" role="tab" aria-selected={tab === 'files'} className="panel-tab" onClick={() => choose('files')}>{FOLDER}<span>Files</span></button>
+    <>
+      <div className="files-crumbs">
+        <span className="changes-total">
+          {files?.length ? <>{files.length} {files.length === 1 ? 'file' : 'files'} <span className="diff-add">+{additions}</span> <span className="diff-del">−{deletions}</span></> : null}
+        </span>
+        <button type="button" className="crumb-refresh" title="Refresh" aria-label="Refresh changes" onClick={() => setReload((n) => n + 1)}>↻</button>
       </div>
+      {files === null ? <p className="panel-empty">Loading…</p> : !files.length ? (
+        <p className="panel-empty">No file changes in this chat yet. Files Simpld writes or edits show up here.</p>
+      ) : (
+        <ul className="change-list">
+          {files.map((file) => (
+            <li key={file.path} className="change">
+              <button type="button" className="change-row" aria-expanded={open.has(file.path)} onClick={() => toggle(file.path)} title={file.path}>
+                <span className={`change-status is-${file.status}`} title={file.status}>{statusMark[file.status]}</span>
+                <span className="change-name">{file.name}</span>
+                {!file.binary && <span className="change-count"><span className="diff-add">+{file.additions}</span> <span className="diff-del">−{file.deletions}</span></span>}
+              </button>
+              {open.has(file.path) && (file.binary
+                ? <p className="panel-empty">This file isn’t text, or is too big to show.</p>
+                : <pre className="diff">{file.diff.split('\n').filter((line, index, lines) => line || index < lines.length - 1).map((line, index) => (
+                    <span key={index} className={line.startsWith('@@') ? 'diff-hunk' : line.startsWith('+') ? 'diff-line-add' : line.startsWith('-') ? 'diff-line-del' : undefined}>{line || ' '}{'\n'}</span>
+                  ))}{file.truncated && <span className="diff-hunk">… diff cut short</span>}</pre>)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+const titles = { programs: 'Running', files: 'Files', changes: 'Changes' };
+
+export default function SidePanel({ view, project, conversation, refreshKey, onError }) {
+  return (
+    <aside className={`side-panel is-${view}`} aria-label={titles[view]}>
+      <div className="panel-head">{titles[view]}</div>
       <div className="panel-body">
-        {tab === 'programs' ? <Programs onError={onError} /> : <Files project={project} refreshKey={refreshKey} onError={onError} />}
+        {view === 'programs' && <Programs onError={onError} />}
+        {view === 'files' && <Files project={project} refreshKey={refreshKey} onError={onError} />}
+        {view === 'changes' && <Changes conversation={conversation} refreshKey={refreshKey} onError={onError} />}
       </div>
     </aside>
   );

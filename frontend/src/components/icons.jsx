@@ -63,6 +63,12 @@ export const TERMINAL = (
   </svg>
 );
 
+export const DIFF = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M8 3v8M4 7h8M4 18h8M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+  </svg>
+);
+
 export const GLOBE = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="12" cy="12" r="9" />
