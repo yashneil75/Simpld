@@ -1,81 +1,217 @@
+import { useState } from 'react';
 import { EDIT, FILE, GLOBE, IDEA, SEARCH, TERMINAL } from './icons.jsx';
-import { useLayoutEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-const TOOLS = {
-  search_web: { icon: SEARCH, verb: 'Searched the internet for ' },
-  web_fetch: { icon: GLOBE, verb: 'Read the page ' },
-  read_file: { icon: FILE, verb: 'Looked at ' },
-  write_file: { icon: EDIT, verb: 'Created ' },
-  edit_file: { icon: EDIT, verb: 'Changed ' },
-  shell: { icon: TERMINAL, verb: 'Ran the command ' },
-  background_output: { icon: TERMINAL, verb: 'Checked on background program ' },
-  stop_background: { icon: TERMINAL, verb: 'Stopped background program ' },
+/* The "work" block above an answer: a summary pill ("Edited app.py, ran
+ * 2 commands +4 −1") that opens into the list of steps. Each step reads
+ * verb + target, and opens on its own to show its detail: a command and its
+ * output, an edit as removed/added lines, search results, or the thinking. */
+
+const ICONS = {
+  search_web: SEARCH, web_fetch: GLOBE, read_file: FILE, write_file: EDIT, edit_file: EDIT,
+  shell: TERMINAL, background_output: TERMINAL, stop_background: TERMINAL,
 };
 
-function verb(run) {
-  if (run.name === 'shell' && run.arguments?.background?.toLowerCase() === 'true') return 'Started in the background: ';
-  return TOOLS[run.name]?.verb;
+function summaryIcon(steps) {
+  const has = (...names) => steps.some((run) => names.includes(run.name));
+  if (has('write_file', 'edit_file')) return EDIT;
+  if (has('shell', 'background_output', 'stop_background')) return TERMINAL;
+  if (has('read_file')) return FILE;
+  if (has('search_web')) return SEARCH;
+  if (has('web_fetch')) return GLOBE;
+  return IDEA;
 }
 
-function target(run) {
+const lines = (text) => (text ? text.replace(/\n$/, '').split('\n').length : 0);
+const base = (path = '') => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+const host = (url = '') => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
+const plural = (count, one, many = `${one}s`) => `${count === 1 ? 'a' : count} ${count === 1 ? one : many}`;
+const clip = (text = '', size = 80) => (text.length > size ? `${text.slice(0, size - 1)}…` : text);
+
+// What a finished (or running) step says, and its +/− line counts.
+function describe(run) {
   const args = run.arguments ?? {};
-  if (run.name === 'background_output' && !args.id) return 'all background programs';
-  return args.query || args.url || args.path || args.command || (args.id ? `#${args.id}` : run.name);
+  switch (run.name) {
+    case 'read_file': {
+      const range = args.offset || args.limit ? ` (from line ${args.offset || 1})` : '';
+      return { verb: 'Read', target: base(args.path), title: args.path, extra: range };
+    }
+    case 'write_file': return { verb: 'Created', target: base(args.path), title: args.path, add: lines(args.content), del: 0 };
+    case 'edit_file': return { verb: 'Edited', target: base(args.path), title: args.path, add: lines(args.new_text), del: lines(args.old_text) };
+    case 'shell': return { verb: args.background?.toLowerCase() === 'true' ? 'Started' : 'Ran', target: clip(args.command), title: args.command, code: true };
+    case 'search_web': return { verb: 'Searched', target: args.query };
+    case 'web_fetch': return { verb: 'Read', target: host(args.url), title: args.url };
+    case 'background_output': return { verb: 'Checked on', target: args.id ? `program #${args.id}` : 'running programs' };
+    case 'stop_background': return { verb: 'Stopped', target: `program #${args.id}` };
+    default: return { verb: 'Used', target: run.name };
+  }
 }
 
-const STATUS = {
-  awaiting_permission: 'Waiting for your OK', denied: 'You said no', running: 'Working…', error: 'Didn’t work', cancelled: 'Stopped',
+// What the model is doing right now, for the line under a streaming answer.
+const LIVE = {
+  read_file: (t) => `Reading ${t ? base(t) : 'a file'}`,
+  write_file: (t) => `Writing ${t ? base(t) : 'a file'}`,
+  edit_file: (t) => `Editing ${t ? base(t) : 'a file'}`,
+  shell: (t) => (t ? `Running ${clip(t, 60)}` : 'Preparing a command'),
+  search_web: (t) => (t ? `Searching the web for “${clip(t, 60)}”` : 'Searching the web'),
+  web_fetch: (t) => (t ? `Fetching ${host(t)}` : 'Fetching a page'),
+  background_output: () => 'Checking on a program',
+  stop_background: () => 'Stopping a program',
 };
+const TARGET_ARG = { read_file: 'path', write_file: 'path', edit_file: 'path', shell: 'command', search_web: 'query', web_fetch: 'url' };
 
-function ActivityText({ content }) {
-  return <div className="activity-model-message"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{content.replace(/<\/?(?:think|thinking)>/g, '\n\n')}</ReactMarkdown></div>;
+export function liveStatus({ runs = [], composing, thinkingOpen, answer }) {
+  if (runs.some((run) => run.status === 'awaiting_permission')) return 'Waiting for your OK';
+  const running = runs.findLast((run) => run.status === 'running');
+  if (running) return `${(LIVE[running.name] ?? (() => 'Working'))(running.arguments?.[TARGET_ARG[running.name]])}…`;
+  if (composing) return composing.name ? `${(LIVE[composing.name] ?? (() => 'Getting a tool ready'))(composing.target)}…` : 'Getting a tool ready…';
+  if (thinkingOpen || !answer) return 'Thinking…';
+  return 'Writing…';
 }
 
-function summarize(runs, streaming) {
-  const has = (...names) => runs.some((run) => names.includes(run.name));
-  const ran = has('shell', 'background_output', 'stop_background');
-  const files = has('read_file', 'write_file', 'edit_file');
-  const searched = has('search_web');
-  const fetched = has('web_fetch');
-  if (runs.some((run) => run.status === 'awaiting_permission')) return ['Waiting for your OK', ran ? TERMINAL : EDIT];
-  if (runs.some((run) => run.status === 'running') || streaming) {
-    const last = TOOLS[runs.at(-1)?.name];
-    return ['Working', last?.icon ?? IDEA];
-  }
-  if (files || ran) {
-    const parts = [files && 'Worked with your files', ran && (files ? 'ran commands' : 'Ran commands'), (searched || fetched) && 'searched the internet'];
-    return [parts.filter(Boolean).join(', '), ran && !files ? TERMINAL : has('write_file', 'edit_file') ? EDIT : FILE];
-  }
-  if (searched && fetched) return ['Searched the internet and read pages', SEARCH];
-  if (searched) return ['Searched the internet', SEARCH];
-  if (fetched) return ['Read web pages', GLOBE];
-  return ['Thought it through', IDEA];
+// The one-line summary of every step, e.g. "Edited app.py, read 3 files, ran a command".
+function summarize(steps, hasThinking) {
+  const tools = steps.filter((run) => run.type !== 'message');
+  const paths = (names) => [...new Set(tools.filter((run) => names.includes(run.name)).map((run) => run.arguments?.path))];
+  const count = (...names) => tools.filter((run) => names.includes(run.name)).length;
+  const changed = paths(['write_file', 'edit_file']);
+  const created = paths(['write_file']);
+  const read = paths(['read_file']).filter((path) => !changed.includes(path));
+  const parts = [];
+  if (changed.length === 1) parts.push(`${created.length === 1 && count('edit_file') === 0 ? 'Created' : 'Edited'} ${base(changed[0])}`);
+  else if (changed.length) parts.push(`Edited ${changed.length} files`);
+  if (read.length === 1) parts.push(`read ${base(read[0])}`);
+  else if (read.length) parts.push(`read ${read.length} files`);
+  if (count('shell')) parts.push(`ran ${plural(count('shell'), 'command')}`);
+  if (count('search_web')) parts.push(count('search_web') === 1 ? 'searched the web' : `searched the web ${count('search_web')} times`);
+  if (count('web_fetch')) parts.push(`read ${plural(count('web_fetch'), 'page')}`);
+  if (count('background_output', 'stop_background')) parts.push('checked on programs');
+  if (!parts.length) return hasThinking || steps.length ? 'Thought it through' : '';
+  const text = parts.join(', ');
+  return text[0].toUpperCase() + text.slice(1);
 }
 
-export default function ToolActivity({ runs = [], thinking = '', streaming = false }) {
-  const [open, setOpen] = useState(streaming);
-  const list = useRef(null);
-  const pinned = useRef(true);
-  useLayoutEffect(() => {
-    if (open && pinned.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [runs, thinking, open]);
+const STATUS = { awaiting_permission: 'Waiting for your OK', denied: 'You said no', error: 'Didn’t work', cancelled: 'Stopped' };
+
+function Markdown({ children }) {
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{children}</ReactMarkdown>;
+}
+
+function Counts({ add, del }) {
+  if (!add && !del) return null;
+  return <span className="work-counts"><span className="diff-add">+{add}</span> <span className="diff-del">−{del}</span></span>;
+}
+
+function Chevron({ open }) {
+  return <svg className={`work-chevron${open ? ' is-open' : ''}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>;
+}
+
+// The opened-up body of one step.
+function Detail({ run }) {
+  const args = run.arguments ?? {};
+  const result = run.result ?? {};
+  if (run.name === 'shell') {
+    return <>
+      <pre className="work-command"><span className="work-prompt">$ </span>{args.command}</pre>
+      {result.output != null && <pre className="work-output">{result.output || '(no output)'}{result.truncated ? '\n[There was more, but it was cut short]' : ''}{result.timed_out ? `\n${result.note}` : result.exit_code ? `\nExited with code ${result.exit_code}` : ''}</pre>}
+      {result.id != null && result.background && <div className="work-note">Running in the background as program #{result.id}.</div>}
+    </>;
+  }
+  if (run.name === 'edit_file' || run.name === 'write_file') {
+    const removed = run.name === 'edit_file' ? (args.old_text ?? '').replace(/\n$/, '').split('\n') : [];
+    const added = (run.name === 'edit_file' ? args.new_text : args.content ?? '').replace(/\n$/, '').split('\n');
+    const shown = added.slice(0, 400);
+    return <pre className="diff work-diff">
+      <span className="diff-hunk">{args.path}</span>
+      {removed.map((line, index) => <span key={`d${index}`} className="diff-line-del">-{line}</span>)}
+      {shown.map((line, index) => <span key={`a${index}`} className="diff-line-add">+{line}</span>)}
+      {added.length > shown.length && <span className="diff-hunk">… {added.length - shown.length} more lines</span>}
+    </pre>;
+  }
+  if (run.name === 'search_web' && result.results) {
+    return <ul className="work-sources">{result.results.map((item, index) => (
+      <li key={index}><a href={item.url} target="_blank" rel="noopener noreferrer" title={item.url}><span className="work-source-title">{item.title || item.url}</span><span className="work-source-host">{host(item.url)}</span></a></li>
+    ))}</ul>;
+  }
+  if (run.name === 'web_fetch' && (result.url || args.url)) {
+    return <a className="work-link" href={result.url || args.url} target="_blank" rel="noopener noreferrer">{result.url || args.url}</a>;
+  }
+  if (run.name === 'read_file' && result.content != null) {
+    const preview = result.content.split('\n').slice(0, 40).join('\n');
+    return <pre className="work-output">{preview}{result.next_offset ? `\n… continues at line ${result.next_offset} of ${result.total_lines}` : ''}</pre>;
+  }
+  if (run.name === 'background_output' || run.name === 'stop_background') {
+    return <pre className="work-output">{result.output ?? JSON.stringify(result, null, 2)}</pre>;
+  }
+  return null;
+}
+
+function hasDetail(run) {
+  if (['shell', 'edit_file', 'write_file', 'background_output', 'stop_background'].includes(run.name)) return true;
+  if (run.name === 'search_web') return !!run.result?.results?.length;
+  if (run.name === 'web_fetch') return true;
+  if (run.name === 'read_file') return run.result?.content != null;
+  return false;
+}
+
+function Step({ run }) {
+  const [open, setOpen] = useState(false);
+  const { verb, target, title, extra, add, del, code } = describe(run);
+  const expandable = hasDetail(run);
+  const label = <>
+    {ICONS[run.name] ?? IDEA}
+    <span className="work-text"><span className="work-verb">{verb}</span>{' '}
+    <span className={`work-target${code ? ' is-code' : ''}`} title={title}>{target}</span>
+    {extra && <span className="work-verb">{extra}</span>}</span>
+    <Counts add={add} del={del} />
+    {run.status === 'running' && <span className="spinner work-spinner" />}
+    {STATUS[run.status] && <span className={`work-status is-${run.status}`}>{STATUS[run.status]}</span>}
+    {expandable && <Chevron open={open} />}
+  </>;
+  return <li className="work-step">
+    {expandable
+      ? <button type="button" className="work-step-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{label}</button>
+      : <div className="work-step-head">{label}</div>}
+    {run.result?.error && <div className="work-error">{run.result.error}</div>}
+    {open && expandable && <div className="work-step-body"><Detail run={run} /></div>}
+  </li>;
+}
+
+function Thinking({ content, live }) {
+  const [open, setOpen] = useState(false);
+  return <li className="work-step">
+    <button type="button" className="work-step-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      {IDEA}
+      <span className="work-text"><span className="work-verb">{live ? 'Thinking' : 'Thought'}</span></span>
+      {live && <span className="spinner work-spinner" />}
+      <Chevron open={open} />
+    </button>
+    {open && <div className="work-step-body work-thinking"><Markdown>{content}</Markdown></div>}
+  </li>;
+}
+
+export default function ToolActivity({ runs = [], thinking = '', streaming = false, thinkingOpen = false }) {
+  const [open, setOpen] = useState(false);
   if (!runs.length && !thinking) return null;
-  const running = runs.some((run) => run.status === 'running');
-  const [title, icon] = summarize(runs, streaming);
-  return <details className="tool-activity" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary>{icon}<span>{title}</span>{running && <span className="spinner" />}<span className="tool-chevron">›</span></summary>
-    <div className="tool-activity-list" ref={list} onScroll={(event) => { const el = event.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>{runs.map((run) => run.type === 'message' ? <ActivityText key={run.id} content={run.content} /> : <div className="tool-activity-row" key={run.id}>
-      {TOOLS[run.name]?.icon ?? IDEA}<div>
-        <div className="tool-activity-label">{verb(run)}{target(run)}
-          <span className="tool-run-status">{STATUS[run.status] ?? ''}</span>
-        </div>
-        {run.result?.error && <div className="tool-run-error">{run.result.error}</div>}
-        {run.result?.output != null && <pre className="tool-output">{run.result.output}{run.result.truncated ? '\n[There was more, but it was cut short]' : ''}{run.result.timed_out ? `\n${run.result.note}` : run.result.exit_code ? `\nThe command didn’t finish cleanly (code ${run.result.exit_code})` : ''}</pre>}
-        {run.result?.results?.map((result, index) => <a key={index} className="tool-source" href={result.url} target="_blank" rel="noopener noreferrer">{result.title || result.url}</a>)}
-        {run.name === 'web_fetch' && run.result?.url && <a className="tool-source" href={run.result.url} target="_blank" rel="noopener noreferrer">{run.result.url}</a>}
-      </div>
-    </div>)}{thinking && <ActivityText content={thinking} />}</div>
-  </details>;
+  const tools = runs.filter((run) => run.type !== 'message');
+  const add = tools.reduce((sum, run) => sum + (describe(run).add ?? 0), 0);
+  const del = tools.reduce((sum, run) => sum + (describe(run).del ?? 0), 0);
+  const title = summarize(runs, !!thinking) || 'Thinking';
+  const clean = (text) => text.replace(/<\/?(?:think|thinking)>/g, '\n\n');
+  return <div className={`work${open ? ' is-open' : ''}`}>
+    <button type="button" className="work-summary" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      {summaryIcon(tools)}
+      <span>{title}</span>
+      <Counts add={add} del={del} />
+      {streaming && <span className="spinner" />}
+      <Chevron open={open} />
+    </button>
+    {open && <ul className="work-steps">
+      {runs.map((run) => run.type === 'message'
+        ? <li key={run.id} className="work-step work-message"><Markdown>{clean(run.content)}</Markdown></li>
+        : <Step key={run.id} run={run} />)}
+      {thinking && <Thinking content={clean(thinking)} live={streaming && thinkingOpen} />}
+    </ul>}
+  </div>;
 }

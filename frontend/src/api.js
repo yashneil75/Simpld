@@ -70,7 +70,7 @@ export const api = {
  * POST to /api/chat/stream and invoke onToken for each SSE token.
  * Returns the full assembled reply. Abort via AbortController signal.
  */
-export async function streamChat(content, { onToken, onTool, onReset, onMeta, onApproval, signal, revision, reasoningLevel = 'medium' } = {}) {
+export async function streamChat(content, { onToken, onTool, onReset, onMeta, onApproval, onComposing, signal, revision, reasoningLevel = 'medium' } = {}) {
   const now = new Date();
   const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const res = await fetch(url('/api/chat/stream'), {
@@ -91,10 +91,11 @@ export async function streamChat(content, { onToken, onTool, onReset, onMeta, on
     if (!line.startsWith('data:')) return false;
     const payload = line.slice(5).trim();
     if (payload === '[DONE]') return true;
-    const { token, error, tool, reset, activity_message, work_seconds, approval, conversation, project, chats, model_status } = JSON.parse(payload);
+    const { token, error, tool, reset, activity_message, work_seconds, approval, conversation, project, chats, model_status, composing } = JSON.parse(payload);
     if (conversation != null) onMeta?.({ conversation, project, chats });
     if (model_status) onMeta?.({ model_status });
     if (approval) onApproval?.(approval);
+    if (composing) onComposing?.(composing);
     if (tool) onTool?.(tool);
     if (activity_message) onTool?.(activity_message);
     if (work_seconds != null) onMeta?.({ work_seconds });

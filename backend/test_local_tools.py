@@ -173,3 +173,25 @@ class ReadFilePagingTest(unittest.TestCase):
         empty = self.read()
         self.assertEqual((empty['content'], empty['total_lines'], empty['end_line']), ('', 0, 0))
         self.assertNotIn('next_offset', empty)
+
+
+class ComposingEventsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_hidden_tool_call_reports_tool_then_target(self):
+        chunks = ['Let me write it.', '<tool_call>', '<function=write_file>', '<parameter=path>', 'src/app.py',
+                  '</parameter><parameter=content>', 'print(1)\n' * 50, '</parameter></function></tool_call>']
+
+        class Manager:
+            rounds = 0
+            async def tokens(self, history, **kwargs):
+                self.rounds += 1
+                if self.rounds == 1:
+                    for chunk in chunks:
+                        yield chunk
+                else:
+                    yield 'Done.'
+
+        with tempfile.TemporaryDirectory() as project:
+            seen = [event['composing'] async for event in tool_chat.events(
+                Manager(), [], 'medium', [], [], project=project, permission_mode='accept_edits') if 'composing' in event]
+        self.assertEqual(seen, [{'name': None, 'target': None}, {'name': 'write_file', 'target': None},
+                                {'name': 'write_file', 'target': 'src/app.py'}])

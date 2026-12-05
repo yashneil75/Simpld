@@ -36,13 +36,16 @@ const reasoningOptions = [
 function replyReducer(state, event) {
   switch (event.type) {
     case 'start':
-      return state.phase === 'idle' ? { phase: 'streaming', text: '', rate: 0, tools: [], conversation: event.conversation, project: event.project, revision: event.revision, loadingModel: event.loadingModel } : state;
+      return state.phase === 'idle' ? { phase: 'streaming', text: '', rate: 0, tools: [], composing: null, conversation: event.conversation, project: event.project, revision: event.revision, loadingModel: event.loadingModel } : state;
     case 'tool':
-      return state.phase === 'idle' ? state : { ...state, loadingModel: false, tools: state.tools.some((tool) => tool.id === event.tool.id) ? state.tools.map((tool) => tool.id === event.tool.id ? event.tool : tool) : [...state.tools, event.tool] };
+      return state.phase === 'idle' ? state : { ...state, loadingModel: false, composing: null, tools: state.tools.some((tool) => tool.id === event.tool.id) ? state.tools.map((tool) => tool.id === event.tool.id ? event.tool : tool) : [...state.tools, event.tool] };
     case 'meta':
       return state.phase === 'idle' ? state : { ...state, ...(event.conversation != null ? { conversation: event.conversation, project: event.project } : {}), ...(event.work_seconds != null ? { workSeconds: event.work_seconds } : {}), ...(event.model_status && state.loadingModel ? { loadingModel: event.model_status } : {}) };
     case 'reset':
-      return state.phase === 'idle' ? state : { ...state, text: '' };
+      return state.phase === 'idle' ? state : { ...state, text: '', composing: null };
+    case 'composing':
+      // The model is writing a tool call, which isn't shown as text.
+      return state.phase === 'idle' ? state : { ...state, loadingModel: false, composing: event.composing };
     case 'token':
       return state.phase === 'streaming' ? { ...state, loadingModel: false, text: event.text, rate: event.rate } : state;
     case 'stop':
@@ -227,6 +230,9 @@ export default function App() {
             }));
           }
           dispatchReply({ type: 'meta', ...meta });
+        },
+        onComposing: (composing) => {
+          if (stream.current === controller) dispatchReply({ type: 'composing', composing });
         },
         onReset: () => {
           if (stream.current === controller) { partial = ''; dispatchReply({ type: 'reset' }); }
@@ -453,7 +459,7 @@ export default function App() {
           />
           <div className="pane-body">
           <div className="pane-main">
-          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} streamStatus={reply.loadingModel === 'downloading' ? `Downloading ${model?.label ?? 'the AI'}… The first time can take a few minutes.` : reply.loadingModel ? `Getting ${model?.label ?? 'the AI'} ready…` : null} />}
+          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} composing={viewingReply ? reply.composing : null} streamStatus={reply.loadingModel === 'downloading' ? `Downloading ${model?.label ?? 'the AI'}… The first time can take a few minutes.` : reply.loadingModel ? `Getting ${model?.label ?? 'the AI'} ready…` : null} />}
           {error && (
             <div className="dock" style={{ paddingBottom: 0 }}>
               <div className="error-bubble" role="alert">{error}</div>
