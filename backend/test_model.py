@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from backend import config, model
+from backend import config, model, tool_chat
 from backend.model import ModelManager, Phase
 
 
@@ -40,6 +40,15 @@ def sse(*chunks):
     return "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks).encode()
 
 
+def chat_sse(*deltas, finish="stop", reset_at=()):
+    """bmoe-server's /v1/chat/completions stream: one delta per chunk, then [DONE]."""
+    chunks = [{"choices": [{"index": 0, "delta": delta}], **({"bmoe": {"reset": True}} if i in reset_at else {})}
+              for i, delta in enumerate(deltas)]
+    chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
+    return (": ping\n\n" + "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+            + "data: [DONE]\n\n").encode()
+
+
 class ModelTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -50,11 +59,15 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.requests = []
         self.healthy_after = 0
         self.prompt = "<prompt>"
+        self.chat = chat_sse({"reasoning_content": "reason"}, {"content": "reply"}, finish="stop")
         self.completion = sse({"content": "reason</think>", "stop": False},
                               {"content": "reply", "stop": False}, {"content": "", "stop": True})
 
-        def start(arguments, log_path):
+        self.engines = []
+
+        def start(arguments, log_path, engine="llama"):
             self.started.append(arguments)
+            self.engines.append(engine)
             process = FakeProcess()
             self.processes.append(process)
             return process
@@ -64,10 +77,14 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             if request.url.path == "/health":
                 if self.healthy_after > 0:
                     self.healthy_after -= 1
+                    if getattr(self, "no_model", False):
+                        return httpx.Response(503, json={"error": "no model", "code": "no_model"})
                     return httpx.Response(503, json={"error": {"message": "Loading model"}})
                 return httpx.Response(200, json={"status": "ok"})
             if request.url.path == "/apply-template":
                 return httpx.Response(200, json={"prompt": self.prompt})
+            if request.url.path == "/v1/chat/completions":
+                return httpx.Response(200, content=self.chat, headers={"Content-Type": "text/event-stream"})
             if request.url.path == "/completion":
                 if isinstance(self.completion, httpx.Response):
                     return self.completion
@@ -117,7 +134,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("--offline", arguments)
 
     async def test_failed_start_reports_log_and_can_retry(self):
-        def exits(arguments, log_path):
+        def exits(arguments, log_path, engine="llama"):
             log_path.write_text("loading model\nerror: unknown model architecture: 'newarch'\n")
             process = FakeProcess()
             process.returncode = 1
@@ -203,27 +220,28 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent("/completion")[0]["temperature"], 0.6)
 
     async def test_qwen4_native_effort_levels(self):
-        self.runtime.name = "Qwen4-35B-A3B-Q4"
-        self.assertEqual(self.runtime.status()["tiers"][-2]["reasoning_levels"], ["off", "low", "high", "xhigh"])
+        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        self.assertEqual(self.runtime.status()["tiers"][-1]["reasoning_levels"], ["off", "low", "high", "xhigh"])
         for level in ("low", "high", "xhigh"):
             self.requests.clear()
             await self.reply([{"role": "user", "content": "hi"}], reasoning_level=level)
-            self.assertEqual(self.sent("/apply-template")[0]["chat_template_kwargs"],
+            self.assertEqual(self.sent("/v1/chat/completions")[0]["chat_template_kwargs"],
                              {"enable_thinking": True, "preserve_thinking": True, "reasoning_effort": level})
-            self.assertEqual(self.sent("/completion")[0]["temperature"], 1.0)
+            self.assertEqual(self.sent("/v1/chat/completions")[0]["temperature"], 1.0)
         # A level Qwen4 lacks falls back to its default, high.
         self.requests.clear()
         await self.reply([], reasoning_level="medium")
-        self.assertEqual(self.sent("/apply-template")[0]["chat_template_kwargs"]["reasoning_effort"], "high")
+        self.assertEqual(self.sent("/v1/chat/completions")[0]["chat_template_kwargs"]["reasoning_effort"], "high")
 
     async def test_off_disables_thinking_and_uses_non_thinking_sampling(self):
-        self.runtime.name = "Qwen4-35B-A3B-Q2"
+        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        self.chat = chat_sse({"content": "reply"})  # no reasoning with thinking off
         reply = await self.reply([{"role": "user", "content": "hi"}], reasoning_level="off")
         self.assertFalse(reply[0].startswith("<think>"))
         # Never reasoning_effort="off": Qwen4's template rejects it in chat_template_kwargs.
-        self.assertEqual(self.sent("/apply-template")[0]["chat_template_kwargs"],
+        self.assertEqual(self.sent("/v1/chat/completions")[0]["chat_template_kwargs"],
                          {"enable_thinking": False, "preserve_thinking": True})
-        completion = self.sent("/completion")[0]
+        completion = self.sent("/v1/chat/completions")[0]
         self.assertEqual((completion["temperature"], completion["top_p"], completion["presence_penalty"]), (0.7, 0.8, 1.5))
 
     async def test_other_models_map_unsupported_levels_to_medium(self):
@@ -233,23 +251,85 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.reply([], reasoning_level="max")
 
-    def test_engram_stays_on_disk_and_out_of_gpu_budget(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        first = Path(directory.name) / "Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf"
-        first.write_bytes(b"x" * 5)
-        (first.with_name("Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf")).write_bytes(b"x" * 50)
-        spec = config.MODELS["Qwen4-35B-A3B-Q2"]
-        arguments = model.server_arguments(first, spec["ctx"], 1234, "key", spec)
-        flags = {flag: arguments[index + 1] for index, flag in enumerate(arguments[:-1])
-                 if flag in {"--override-tensor", "--load-mode", "--lazy-mode"}}
-        self.assertEqual(flags["--override-tensor"], "per_layer_token_embd=CPU")
-        self.assertEqual((flags["--load-mode"], flags["--lazy-mode"]), ("mmap", "on"))
-        self.assertEqual(model.hardware.settings.call_args.args, (first, spec["ctx"], True))
-        # Other models size every shard as before.
-        plain = model.server_arguments(first, 4096, 1234, "key", config.MODELS["Kintsugi-27b"])
-        self.assertNotIn("--override-tensor", plain)
-        self.assertEqual(model.hardware.settings.call_args.args, (first, 4096, False))
+    async def test_qwen4_streams_experts_on_bmoe_server(self):
+        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        await self.load()
+        self.assertEqual(self.engines, ["bmoe"])
+        arguments = self.started[0]
+        flags = dict(zip(arguments, arguments[1:]))
+        self.assertEqual(flags["-m"], str(Path("model.gguf").resolve()))
+        self.assertEqual(flags["--host"], "127.0.0.1")
+        self.assertEqual(flags["-c"], str(config.MODELS["Qwen4-35B-A3B-Q6"]["ctx"]))
+        self.assertEqual(flags["-n"], "0")  # no output limit
+        # The plan decides streaming: --moe-stream by hand clashes with it.
+        self.assertIn("--auto", arguments)
+        self.assertNotIn("--moe-stream", arguments)
+        # llama-server's own flags are not passed to bmoe-server.
+        self.assertNotIn("--fit", arguments)
+        self.assertNotIn("--api-key", arguments)
+        # The key goes through a file, never the process list.
+        key = Path(flags["--api-key-file"]).read_text()
+        self.assertGreater(len(key), 20)
+        self.assertNotIn(key, arguments)
+        self.assertTrue(all(request.headers["Authorization"] == f"Bearer {key}" for request in self.requests))
+        self.assertEqual(flags["--data-dir"], str(config.MODEL_DIR / "bmoe"))
+        self.assertIn("--parent-pid", arguments)
+        # Chat goes through bmoe's chat route, which keeps the conversation's KV
+        # cache, never /completion, which starts from an empty context.
+        reply = await self.reply([{"role": "user", "content": "hi"},
+                                  {"role": "assistant", "content": "<think>\nr</think>ok"},
+                                  {"role": "user", "content": "more"}], reasoning_level="low")
+        self.assertEqual("".join(reply), "<think>\nreason</think>reply")
+        self.assertEqual(self.sent("/apply-template") + self.sent("/completion"), [])
+        body = self.sent("/v1/chat/completions")[0]
+        self.assertTrue(body["stream"])
+        self.assertEqual(body["temperature"], 1.0)
+        self.assertNotIn("max_tokens", body)  # no output limit beyond the context
+        # Earlier reasoning goes back as reasoning_content, as llama-server is sent it.
+        self.assertEqual(body["messages"][1], {"role": "assistant", "content": "ok", "reasoning_content": "r"})
+
+    async def test_bmoe_chat_rebuilds_raw_text(self):
+        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        await self.load()
+        # Tool calls stream as OpenAI deltas and come back as Qwen XML that tool_chat parses.
+        self.chat = chat_sse(
+            {"reasoning_content": "look it up"},
+            {"tool_calls": [{"index": 0, "id": "a", "type": "function",
+                             "function": {"name": "search_web", "arguments": '{"query": "pa'}}]},
+            {"tool_calls": [{"index": 0, "function": {"arguments": 'ris"}'}}]},
+            {"tool_calls": [{"index": 1, "id": "b", "type": "function",
+                             "function": {"name": "write_file",
+                                          "arguments": json.dumps({"path": "a", "content": " x\n"})}}]},
+            finish="tool_calls")
+        text = "".join(await self.reply([{"role": "user", "content": "weather"}], tools=[{"type": "function"}]))
+        self.assertTrue(text.startswith("<think>\nlook it up</think><tool_call>"))
+        calls = tool_chat.parse_calls(text)
+        self.assertEqual([(call["function"]["name"], call["arguments"]) for call in calls],
+                         [("search_web", {"query": "paris"}), ("write_file", {"path": "a", "content": " x\n"})])
+        # A reset chunk resends a field whole: only what is new is passed on.
+        self.chat = chat_sse({"content": "Hel"}, {"content": "Hello"}, {"content": " there"}, reset_at=(1,))
+        self.assertEqual("".join(await self.reply([], reasoning_level="off")), "Hello there")
+        # An error inside the stream, and a stream cut short, are reported.
+        self.chat = b'data: {"error": {"message": "context full", "code": "context_full"}}\n\n'
+        with self.assertRaisesRegex(RuntimeError, "context full"):
+            await self.reply([])
+        self.chat = b'data: {"choices": [{"index": 0, "delta": {"content": "a"}}]}\n\n'
+        with self.assertRaisesRegex(RuntimeError, "partway"):
+            await self.reply([])
+
+    async def test_bmoe_without_a_model_fails_at_once(self):
+        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        (config.MODEL_DIR / model.BMOE_LOG_NAME).write_text("warning: not loading the model at start: clash\n")
+        self.healthy_after = 10**6
+        self.no_model = True
+        self.runtime.load_in_background()
+        await asyncio.wait_for(self.runtime._load_task, 5)
+        self.assertEqual(self.runtime.phase, Phase.FAILED)
+        self.assertIn("not loading the model", self.runtime.error)
+
+    def test_other_models_stay_on_llama_server(self):
+        self.assertTrue(all(spec.get("engine", "llama") == "llama"
+                            for name, spec in config.MODELS.items() if not name.startswith("Qwen4")))
 
     async def test_special_tags_stay_and_end_of_turn_token_is_dropped(self):
         self.assertIn("--special", (await self.load()) or self.started[0])

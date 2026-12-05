@@ -1,18 +1,21 @@
 # Simpld Desktop
 
 Desktop chat app. React (Vite) frontend, Python (FastAPI) backend that runs models
-through a managed llama.cpp server (`llama-server`), Electron frameless shell.
+through a managed llama.cpp server (`llama-server`), or BigMoeOnEdge's `bmoe-server`
+for Qwen 4, whose experts stream from the SSD. Electron frameless shell.
 
 ```
 Simpld-Desktop/
   backend/          Python API: app.py (FastAPI), config.py, store.py,
-                    model.py (llama-server lifecycle), runtime.py, hardware.py,
+                    model.py (server lifecycle), runtime.py (finds and starts
+                    llama-server or bmoe-server), hardware.py,
                     download.py, requirements.txt
     test_store.py   SQLite store tests (15 tests)
   backend_main.py   PyInstaller entry point (freezes backend/ to an exe)
   frontend/         React + Vite app (src/, public/fonts/, dist/ after build)
   electron/         main.cjs (window + backend sidecar), preload.cjs (bridge)
   runtime/llama/    llama-server and its libraries (npm run runtime:bundle, not in git)
+  runtime/bmoe/     bmoe-server, its UI and libraries (npm run runtime:bundle, not in git)
   dist-backend/     Frozen backend (build artifact, not in git)
   release/          Installer + portable exe (build artifact, not in git)
 ```
@@ -24,8 +27,9 @@ npm run dist
 ```
 
 This builds the frontend, freezes the Python backend, downloads the pinned
-llama.cpp build (`npm run runtime:bundle`), and packages the app into `release/`.
-The llama.cpp build ships beside the backend as `resources/backend/llama`.
+llama.cpp and BigMoeOnEdge builds (`npm run runtime:bundle`), and packages the app
+into `release/`. They ship beside the backend as `resources/backend/llama` and
+`resources/backend/bmoe`.
 Release builds use llama.cpp's own CUDA 12.4 (Windows), CUDA 12.8 (Linux),
 Vulkan, or Metal (macOS) build; CUDA builds include llama.cpp's CUDA runtime.
 
@@ -36,23 +40,31 @@ Double-click either to open Simpld. The backend starts `llama-server` on a priva
 127.0.0.1 port with a random API key, and stops it when the app quits (or if the
 backend crashes). Launching again focuses the existing window.
 
-The installer includes llama.cpp. New installs start on **Qwen 3.5 4B**
+The installer includes llama.cpp and BigMoeOnEdge. New installs start on **Qwen 3.5 4B**
 (Q6_K, ~3.5 GB), which downloads on the first message. After that, Simpld starts
 on whichever model was chosen last. Open **Settings → AI models** to download
-**Ornith 1.5 9B**, **Bonsai 2.5 27B**, or **Qwen 4 35B** in three sizes
-(Q2 ~28 GB, Q4 ~35 GB, Q6 ~51 GB), or run this command. Qwen 4 comes as two
-GGUF shards, which download into the same folder; llama.cpp loads them as one model.
-The second shard is only Qwen 4's n-gram (engram) table. Simpld keeps it
-memory-mapped from disk on the CPU side (`--load-mode mmap --lazy-mode on
---override-tensor per_layer_token_embd=CPU`), so only the rows it needs are read
-from the SSD. Only the first shard has to fit in memory: about 16 GB (Q2),
-24 GB (Q4) or 29 GB (Q6), plus room for the context.
+**Ornith 1.5 9B**, **Bonsai 2.5 27B**, or **Qwen 4 35B** (UD-Q6_K, ~51 GB), or run
+this command. Qwen 4 comes as two GGUF shards, which download into the same folder.
+
+Qwen 4 runs on [BigMoeOnEdge](https://github.com/Helldez/BigMoeOnEdge)'s
+`bmoe-server` instead of llama-server, started with `--auto`: it measures the machine
+and, where the model does not fit in memory, streams only the experts each token is
+routed to from the SSD and keeps the most-used ones cached in RAM (and VRAM where it
+measures that this helps). Qwen 4's n-gram (engram) table, the second shard, is then
+served row by row from the SSD. On a machine with room for the whole model the plan
+declines streaming and holds it in memory. The first one to five loads time these
+options, so they can be slower. Only lossless settings are
+used: the answers are the ones the whole model in memory would give. About 16 GB
+of RAM (or a 12 GB graphics card) is enough. bmoe-server's own state (settings,
+routing records, measured plans, backend packs such as CUDA) lives in
+`.simpld/bmoe`, and its log is `bmoe-server.log`. Other models stay on llama-server.
 
 ```
 python -m backend.download Qwen3.5-4B
 ```
 
-Simpld uses up to a 256K context for text chat with Q4 KV caching. On smaller
+Simpld uses up to a 256K context for text chat with Q4 KV caching (128K for
+Qwen 4, whose KV cache shares RAM with the expert cache). On smaller
 GPUs it shortens the context to fit (never below 120K) before using the CPU.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
@@ -74,20 +86,28 @@ python -m pip install -r backend/requirements.txt
 npm run runtime:bundle
 ```
 
-`runtime:bundle` fetches the build pinned in `scripts/bundle-runtime.mjs` into
-`runtime/llama`: Vulkan on Windows and Linux, Metal on macOS. Pass a target for
-another build, for example `node scripts/bundle-runtime.mjs windows-cuda`. To use a
-`llama-server` you built yourself, set `SIMPLD_LLAMA_SERVER` to its path.
-To support a new model architecture, raise `release` in that script to a llama.cpp
-build that has it. Install `pyinstaller` to build the desktop bundle.
+`runtime:bundle` fetches the builds pinned in `scripts/bundle-runtime.mjs` into
+`runtime/llama` (Vulkan on Windows and Linux, Metal on macOS) and `runtime/bmoe`
+(BigMoeOnEdge's command-line archive: CPU and Vulkan on Windows and Linux, Metal
+on Apple silicon; its CUDA pack is not bundled). Pass a target for another build,
+for example `node scripts/bundle-runtime.mjs windows-cuda`. To use a server you
+built yourself, set `SIMPLD_LLAMA_SERVER` or `SIMPLD_BMOE_SERVER` to its path.
+To support a new model architecture, raise `release` (llama.cpp) or `bmoeRelease`
+(BigMoeOnEdge) in that script to a build that has it. Install `pyinstaller` to build the desktop bundle.
 
 Run `npm ci` and `npm --prefix frontend ci` to install the Node dependencies,
 then run `npm run dev` to open Electron. Electron starts its Python sidecar.
-Each model runs in its own `llama-server` process with flash attention, Q4 KV
-caching, and `--fit` placing as many layers on the GPU as fit. Each reply renders
-the model's chat template with `/apply-template` and streams raw text from
-`/completion`, so tool calls and reasoning reach the backend as the model wrote them.
-The server's log is `llama-server.log` in the model folder.
+Each model runs in its own server process: `llama-server` with flash attention, Q4
+KV caching, and `--fit` placing as many layers on the GPU as fit, or `bmoe-server`
+for a model whose spec in `backend/config.py` says `"engine": "bmoe"`. On llama-server,
+each reply renders the model's chat template with `/apply-template` and streams raw
+text from `/completion`, so tool calls and reasoning reach the backend as the model
+wrote them. On bmoe-server, replies stream from `/v1/chat/completions`, which keeps
+the conversation's KV cache between turns (its `/completion` starts from an empty
+context each time), and the backend rebuilds the same raw text from its reasoning,
+answer and tool-call deltas. Either way only a new message is prefilled, not the
+whole conversation.
+The server's log is `llama-server.log` (or `bmoe-server.log`) in the model folder.
 
 For browser-only development, run `npm run backend` and
 `npm run frontend:dev` in separate terminals.

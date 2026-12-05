@@ -1,13 +1,17 @@
-// Download the pinned llama.cpp build (llama-server and its libraries) into
-// runtime/llama. The backend runs it from there in development, and
-// electron-builder ships it as resources/backend/llama beside the backend.
+// Download the pinned inference servers into runtime/:
+//   runtime/llama  llama.cpp's llama-server and its libraries
+//   runtime/bmoe   BigMoeOnEdge's bmoe-server (streams MoE experts from the SSD)
+// The backend runs them from there in development, and electron-builder ships
+// them as resources/backend/llama and resources/backend/bmoe beside the backend.
 //
 //   node scripts/bundle-runtime.mjs [windows-cuda|windows-vulkan|macos-metal|linux-cuda|linux-vulkan]
 //
 // To support a new model architecture, raise `release` to a llama.cpp build
-// that has it (https://github.com/ggml-org/llama.cpp/releases).
+// that has it (https://github.com/ggml-org/llama.cpp/releases), and
+// `bmoeRelease` to a BigMoeOnEdge build that has it
+// (https://github.com/Helldez/BigMoeOnEdge/releases).
 import { spawnSync } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -36,27 +40,52 @@ const assets = {
 
 if (!assets) throw new Error(`Unknown llama.cpp build: ${target}`);
 
+const bmoeRepo = 'Helldez/BigMoeOnEdge';
+// v0.52.0 is the first build with Qwen4 support.
+const bmoeRelease = 'v0.52.0';
+// The command-line archive: bmoe-cli, bmoe-server with its web UI, and its CPU
+// and GPU backend libraries (a GPU one loads only where its driver is). CUDA
+// comes as a separate ~1 GB pack that bmoe-server installs into its data
+// folder; it is not bundled. BigMoeOnEdge has no Intel macOS build.
+const bmoePlatform = {
+  'windows-cuda': 'windows-x86_64',
+  'windows-vulkan': 'windows-x86_64',
+  'macos-metal': process.arch === 'arm64' ? 'macos-arm64' : null,
+  'linux-cuda': 'linux-x86_64',
+  'linux-vulkan': 'linux-x86_64',
+}[target];
+
+// Windows' own bsdtar extracts zips; a GNU tar earlier on PATH cannot.
+const tar = process.platform === 'win32'
+  ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+  : 'tar';
+
+async function fetchTo(url, file) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Download failed for ${url}: HTTP ${response.status}`);
+  await pipeline(response.body, createWriteStream(file));
+}
+
+function extract(archive, into) {
+  const result = spawnSync(tar, ['-xf', archive, '-C', into], { stdio: 'inherit' });
+  if (result.error || result.status !== 0) {
+    throw result.error ?? new Error(`Could not extract ${archive}`);
+  }
+}
+
 const destination = resolve('runtime/llama');
 await rm(destination, { recursive: true, force: true });
 await mkdir(destination, { recursive: true });
+const bmoeDestination = resolve('runtime/bmoe');
+await rm(bmoeDestination, { recursive: true, force: true });
 const scratch = await mkdtemp(join(tmpdir(), 'simpld-runtime-'));
 try {
   for (const asset of assets) {
     const archive = join(scratch, asset);
-    const response = await fetch(`https://github.com/${repo}/releases/download/${release}/${asset}`);
-    if (!response.ok) throw new Error(`Download failed for ${asset}: HTTP ${response.status}`);
-    await pipeline(response.body, createWriteStream(archive));
-
+    await fetchTo(`https://github.com/${repo}/releases/download/${release}/${asset}`, archive);
     const extracted = join(scratch, `${asset}-files`);
     await mkdir(extracted);
-    // Windows' own bsdtar extracts zips; a GNU tar earlier on PATH cannot.
-    const tar = process.platform === 'win32'
-      ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
-      : 'tar';
-    const result = spawnSync(tar, ['-xf', archive, '-C', extracted], { stdio: 'inherit' });
-    if (result.error || result.status !== 0) {
-      throw result.error ?? new Error(`Could not extract ${asset}`);
-    }
+    extract(archive, extracted);
 
     const files = await readdir(extracted, { recursive: true });
     const runtimeFiles = files.filter((file) => {
@@ -79,6 +108,31 @@ try {
   await writeFile(join(destination, 'LICENSE-llama.cpp'), await license.text());
   await writeFile(join(destination, 'BUILD'), `${release} ${target}\n`);
   console.log(`llama.cpp ${release} (${target}) -> ${destination}`);
+
+  if (!bmoePlatform) {
+    // electron-builder still expects the folder.
+    await mkdir(bmoeDestination, { recursive: true });
+    console.warn(`BigMoeOnEdge has no build for ${target} on ${process.arch}: streamed models will not run.`);
+  } else {
+    const name = `bmoe-cli-${bmoeRelease}-${bmoePlatform}`;
+    const asset = `${name}.${bmoePlatform.startsWith('windows') ? 'zip' : 'tar.gz'}`;
+    const archive = join(scratch, asset);
+    await fetchTo(`https://github.com/${bmoeRepo}/releases/download/${bmoeRelease}/${asset}`, archive);
+    const extracted = join(scratch, `${asset}-files`);
+    await mkdir(extracted);
+    extract(archive, extracted);
+    // The archive holds one folder named like itself. Keep it whole: the
+    // server needs its ui/, catalog/ and backend libraries beside it.
+    await cp(join(extracted, name), bmoeDestination, {
+      recursive: true, dereference: false, verbatimSymlinks: true,
+    });
+    const server = process.platform === 'win32' ? 'bmoe-server.exe' : 'bmoe-server';
+    if (!existsSync(join(bmoeDestination, server))) {
+      throw new Error(`bmoe-server is missing from ${asset}`);
+    }
+    await writeFile(join(bmoeDestination, 'BUILD'), `${bmoeRelease} ${bmoePlatform}\n`);
+    console.log(`BigMoeOnEdge ${bmoeRelease} (${bmoePlatform}) -> ${bmoeDestination}`);
+  }
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

@@ -1,15 +1,17 @@
-"""Local inference through a managed llama.cpp server (llama-server).
+"""Local inference through a managed server: llama.cpp's llama-server, or
+BigMoeOnEdge's bmoe-server for MoE models whose experts stream from the SSD.
 
-Simpld starts one llama-server per loaded model on a private 127.0.0.1 port
-with a random API key. Each reply renders the model's own chat template with
-/apply-template and streams raw text from /completion, so tool calls and
-<think> blocks reach tool_chat.py exactly as the model wrote them.
+Simpld starts one server per loaded model on a private 127.0.0.1 port with a
+random API key. Both speak llama-server's API: each reply renders the model's
+own chat template with /apply-template and streams raw text from /completion,
+so tool calls and <think> blocks reach tool_chat.py exactly as the model wrote them.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import secrets
 import socket
@@ -25,6 +27,10 @@ from backend import config, download, hardware, runtime
 # Loading a large model from a slow disk can take minutes.
 LOAD_TIMEOUT = 600
 LOG_NAME = "llama-server.log"
+BMOE_LOG_NAME = "bmoe-server.log"
+# bmoe-server's own state (settings, routing records, measured plans, backend
+# packs such as CUDA) lives here.
+BMOE_DATA = "bmoe"
 
 
 class Phase(StrEnum):
@@ -41,15 +47,16 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _log_tail(lines: int = 6) -> str:
+def _log_tail(name: str = LOG_NAME, lines: int = 6) -> str:
     try:
-        text = (config.MODEL_DIR / LOG_NAME).read_text(encoding="utf-8", errors="replace")
+        text = (config.MODEL_DIR / name).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
 def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | None = None) -> list[str]:
+    """llama-server's command line."""
     spec = spec or {}
     # An engram table kept on disk never needs GPU memory: size only the first shard.
     first_shard_only = bool(spec.get("engram_on_disk"))
@@ -66,6 +73,30 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | Non
         "--special", "--no-webui", "--offline",
         *spec.get("server_args", []),
     ]
+
+
+def bmoe_arguments(path: Path, ctx: int, port: int, key_file: Path, data_dir: Path,
+                   spec: dict | None = None) -> list[str]:
+    """bmoe-server's command line. It plans memory, threads and devices itself."""
+    spec = spec or {}
+    return [
+        "-m", str(path), "--host", "127.0.0.1", "--port", str(port),
+        # A key on the command line shows in the process list; a file does not.
+        "--api-key-file", str(key_file), "--data-dir", str(data_dir),
+        # Stop with the backend, however it exits.
+        "--parent-pid", str(os.getpid()),
+        # n-predict 0: no output limit beyond the context, as with llama-server.
+        "-c", str(ctx), "-n", "0",
+        *spec.get("server_args", []),
+    ]
+
+
+def _write_key(path: Path, key: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        file.write(key)
 
 
 class ModelManager:
@@ -122,10 +153,19 @@ class ModelManager:
 
     async def _open_runtime(self, path: Path) -> None:
         port, key = _free_port(), secrets.token_urlsafe(32)
-        arguments = await asyncio.to_thread(
-            server_arguments, path.resolve(), config.MODELS[self.name]["ctx"], port, key,
-            config.MODELS[self.name])
-        self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
+        spec = config.MODELS[self.name]
+        engine = spec.get("engine", "llama")
+        if engine == "bmoe":
+            log_name = BMOE_LOG_NAME
+            data_dir = config.MODEL_DIR / BMOE_DATA
+            key_file = data_dir / "simpld-api-key"
+            await asyncio.to_thread(_write_key, key_file, key)
+            arguments = bmoe_arguments(path.resolve(), spec["ctx"], port, key_file, data_dir, spec)
+        else:
+            log_name = LOG_NAME
+            arguments = await asyncio.to_thread(
+                server_arguments, path.resolve(), spec["ctx"], port, key, spec)
+        self._process = runtime.start(arguments, config.MODEL_DIR / log_name, engine)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",
             headers={"Authorization": f"Bearer {key}"},
@@ -134,11 +174,15 @@ class ModelManager:
         )
         async with asyncio.timeout(LOAD_TIMEOUT):
             while self._process.poll() is None:
-                with suppress(httpx.RequestError):
-                    if (await self._client.get("/health", timeout=2)).status_code == 200:
+                with suppress(httpx.RequestError, ValueError):
+                    health = await self._client.get("/health", timeout=2)
+                    if health.status_code == 200:
                         return
+                    # bmoe-server keeps running with no model when its load is refused.
+                    if health.json().get("code") == "no_model":
+                        break
                 await asyncio.sleep(0.25)
-        detail = _log_tail()
+        detail = _log_tail(log_name)
         raise RuntimeError("The AI model could not start. Try restarting Simpld, or pick a smaller model in Settings."
                            + (f"\n\n{detail}" if detail else ""))
 
@@ -219,6 +263,17 @@ class ModelManager:
             # reasoning_effort="off" in chat_template_kwargs.
             if levels and thinking:
                 template_options["reasoning_effort"] = reasoning_level
+            sampling = spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))
+            if spec.get("engine") == "bmoe":
+                # bmoe-server's /completion starts from an empty context every
+                # time; its chat route keeps the conversation's KV cache and
+                # prefills only what is new.
+                async for text in _bmoe_chat(self._client, {
+                    "messages": history, "chat_template_kwargs": template_options, "stream": True,
+                    **({"tools": tools} if tools else {}), **sampling,
+                }):
+                    yield text
+                return
             response = await self._client.post("/apply-template", json={
                 "messages": history, "chat_template_kwargs": template_options,
                 **({"tools": tools} if tools else {}),
@@ -230,8 +285,7 @@ class ModelManager:
                 # No output limit: a reply runs until the model ends it or the context is full.
                 "n_predict": -1,
                 # Reuse the KV cache for the shared start of the conversation.
-                "cache_prompt": True, "return_tokens": True,
-                **(spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))),
+                "cache_prompt": True, "return_tokens": True, **sampling,
             }
             # The template opens <think> before generation starts. Put that
             # marker back so the UI can stream reasoning in its toggle.
@@ -293,6 +347,93 @@ class ModelManager:
         async with self._runtime_lock:
             await self._close_runtime()
         self.phase, self.error = Phase.UNLOADED, None
+
+
+def _new_part(full: str, sent: str) -> str:
+    """What `full` adds to the text already sent. A bmoe "reset" chunk resends a
+    field whole; text already sent cannot be taken back, so keep only what follows
+    the part both agree on."""
+    if full.startswith(sent):
+        return full[len(sent):]
+    common = 0
+    for a, b in zip(full, sent):
+        if a != b:
+            break
+        common += 1
+    return full[max(common, len(sent)):]
+
+
+def _qwen_call(name: str, arguments: str) -> str:
+    """A finished tool call, written as Qwen's XML so tool_chat parses it as it
+    parses llama-server's raw text."""
+    try:
+        values = json.loads(arguments or "{}")
+    except ValueError:
+        values = None
+    if not isinstance(values, dict):
+        raise RuntimeError("The AI model wrote a tool call Simpld could not read. Please try again.")
+    parameters = "".join(
+        f"<parameter={key}>{value if isinstance(value, str) else json.dumps(value)}</parameter>\n"
+        for key, value in values.items())
+    return f"<tool_call>\n<function={name}>\n{parameters}</function>\n</tool_call>"
+
+
+async def _bmoe_chat(client: httpx.AsyncClient, body: dict):
+    """Stream bmoe-server's /v1/chat/completions as the raw text llama-server's
+    /completion gives: <think>reasoning</think>, the answer, then tool calls."""
+    sent = {"reasoning_content": "", "content": ""}
+    calls: dict[int, dict] = {}
+    thinking = closed = False
+    async with client.stream("POST", "/v1/chat/completions", json=body,
+                             timeout=httpx.Timeout(None, connect=2)) as stream:
+        if stream.is_error:
+            await stream.aread()
+            raise RuntimeError(_error_text(stream.text))
+        async for line in stream.aiter_lines():
+            if not line.startswith("data:"):
+                continue  # keep-alives (": ping") and blank lines
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            chunk = json.loads(data)
+            if chunk.get("error"):
+                raise RuntimeError(_error_text(chunk["error"]))
+            for choice in chunk.get("choices") or []:
+                delta = choice.get("delta") or {}
+                reset = (chunk.get("bmoe") or {}).get("reset")
+                for field in ("reasoning_content", "content"):
+                    piece = delta.get(field)
+                    if not piece:
+                        continue
+                    if reset:
+                        piece = _new_part(piece, sent[field])
+                        sent[field] = delta[field]
+                    else:
+                        sent[field] += piece
+                    if not piece:
+                        continue
+                    if field == "reasoning_content" and not closed:
+                        if not thinking:
+                            thinking = True
+                            piece = "<think>\n" + piece
+                    elif thinking and not closed:
+                        closed = True
+                        piece = "</think>" + piece
+                    yield piece
+                for call in delta.get("tool_calls") or []:
+                    entry = calls.setdefault(call.get("index", len(calls)), {"name": "", "arguments": ""})
+                    function = call.get("function") or {}
+                    entry["name"] = function.get("name") or entry["name"]
+                    entry["arguments"] += function.get("arguments") or ""
+                if choice.get("finish_reason"):
+                    if calls:
+                        text = "".join(_qwen_call(entry["name"], entry["arguments"])
+                                       for _index, entry in sorted(calls.items()))
+                        if thinking and not closed:
+                            text = "</think>" + text
+                        yield text
+                    return
+    raise RuntimeError("The AI model stopped partway through its answer. Please try again.")
 
 
 _END_TOKEN = re.compile(r"(?:<\|[^<>|]{1,32}\|>|</s>|<eos>|<end_of_turn>)$")

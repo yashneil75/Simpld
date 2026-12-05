@@ -1,0 +1,91 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Simpld Desktop: a local-LLM chat app. Electron shell → Python FastAPI backend (sidecar) → one inference
+server per loaded model (llama.cpp's `llama-server`, or BigMoeOnEdge's `bmoe-server` for streamed MoEs).
+The React (Vite) frontend talks only to the FastAPI backend.
+
+## Commands
+
+```powershell
+python -m pip install -r backend/requirements.txt   # Python 3.11
+npm ci; npm --prefix frontend ci
+npm run runtime:bundle            # fetch pinned llama-server + bmoe-server into runtime/ (not in git)
+npm run dev                       # Vite + Electron; Electron starts the Python sidecar
+npm run backend                   # backend alone on :8000 (pair with npm run frontend:dev)
+npm run dist                      # frontend build + PyInstaller backend + runtimes + electron-builder → release/
+```
+
+Tests are `unittest` classes, run with pytest from the repo root:
+
+```powershell
+python -m pytest backend -q
+python -m pytest backend/test_model.py -q
+python -m pytest "backend/test_model.py::ModelTest::test_qwen4_streams_experts_on_bmoe_server"
+node --test electron/github-release.test.cjs
+```
+
+There is no linter or formatter configured.
+
+## Architecture
+
+**Process chain.** `electron/main.cjs` spawns the backend (frozen `simpld-backend` exe in a release,
+`python -m backend.app` in dev) on `SIMPLD_PORT` (default 8000) and polls its health. The backend
+(`backend/model.py` `ModelManager`) in turn starts the inference server for the selected model on a
+random 127.0.0.1 port with a random API key, and kills it on shutdown (Windows job object / Linux
+`PR_SET_PDEATHSIG` in `backend/runtime.py`; bmoe-server also gets `--parent-pid`).
+
+**Model catalogue drives everything.** `backend/config.py` `MODELS` is the single source of truth: HF repo
+and file(s) (a `files` list = split GGUF; the first shard is what's loaded), context, sampling (and
+`sampling_off` for thinking-off), native `reasoning_levels` the GGUF chat template accepts, memory
+minimums shown in the UI, extra `server_args`, and `engine` (`"llama"` default, or `"bmoe"`). Adding or
+removing a model means updating `config.py`, `backend/test_library.py` (asserts the exact catalogue order),
+`docs/index.html`'s model table, and the README. `backend/app.py` restores `last_model` at startup and maps
+removed model ids to their replacement.
+
+**Two engines, one protocol.** `runtime.py` locates each engine's binary (`SIMPLD_LLAMA_SERVER` /
+`SIMPLD_BMOE_SERVER`, then `resources/backend/<engine>` when frozen, then `runtime/<engine>`, then PATH).
+`model.py` builds the command line per engine (`server_arguments` for llama-server, sized by
+`hardware.settings`; `bmoe_arguments` for bmoe-server, which plans memory/devices itself via `--auto`
+and takes its key via `--api-key-file`). `tokens()` yields the same raw text from either engine, which is the
+contract `tool_chat.py` relies on: `<think>…</think>`, the answer, then Qwen-XML tool calls.
+- llama-server: render the prompt with the model's own chat template via `POST /apply-template` (passing
+  `chat_template_kwargs`: `enable_thinking`, `reasoning_effort`), then stream raw text from
+  `POST /completion` (`cache_prompt` reuses the KV prefix). `tokens()` re-adds the `<think>` opener the
+  template emitted and strips the trailing end-of-turn token (llama-server runs with `--special`).
+- bmoe-server: its `/completion` starts from an empty context every call, so chat goes through
+  `POST /v1/chat/completions` instead, which keeps the conversation's KV cache and prefills only new tokens.
+  `_bmoe_chat` turns its streamed `reasoning_content` / `content` / `tool_calls` deltas back into the raw
+  text above, and handles bmoe's `"bmoe": {"reset": true}` chunks, which resend a field whole.
+Never put `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
+
+**Expert streaming (Qwen 4).** The Qwen 4 35B-A3B entry uses `engine: "bmoe"` with `--auto` only: bmoe's
+planner decides whether to stream experts (`--moe-stream`) and row-stream the engram table (`--row-stream`)
+based on whether the model fits in memory. Don't pass those two by hand: they clash with the planner's
+in-memory placements and bmoe-server then starts without a model (`/health` 503 `code: "no_model"`, which
+`_open_runtime` treats as a failed load). Preview a plan with
+`runtime/bmoe/bmoe-cli -m <first shard> -c 16384 --auto --plan`. `test_library.py` guards against lossy
+flags (`--drop-cold-experts`, `--expert-substitute`, `--n-expert-used`, `--route-ahead`). bmoe state lives in `~/.simpld/bmoe`
+(`--data-dir`), its log in `~/.simpld/bmoe-server.log`. The pinned versions are `release` (llama.cpp) and
+`bmoeRelease` (BigMoeOnEdge) in `scripts/bundle-runtime.mjs`; raise them for new architectures.
+
+**Tool use.** `backend/tool_chat.py` runs the agent loop: parses Qwen-Coder-XML tool calls
+(`<tool_call><function=…><parameter=…>`) from the streamed text, executes them (`web_tools.py`:
+`search_web`/`web_fetch`; `local_tools.py` + `processes.py`: project file/shell tools gated by the
+permission mode and approvals), and feeds results back with no round limit. Tool definitions go through
+the model's native chat template; no extra call-format prompt is injected.
+
+**Persistence.** Everything lives under `SIMPLD_MODEL_DIR` (default `~/.simpld`): model weights (one folder
+per model id), `conversations.db` (SQLite via `backend/store.py`: projects, conversations, messages,
+settings), `workspace/`, and the server logs. Downloads (`backend/download.py`) resume per shard and keep
+finished shards when a later one fails.
+
+**Frontend.** `frontend/src/api.js` wraps the backend's `/api/*` routes; `App.jsx` owns state;
+`SettingsPage.jsx` renders the model library (fit labels from `min_vram_gb`/`min_ram_gb`), `EffortMenu.jsx`
+the per-model reasoning levels from `/api/models` `tiers`. `docs/` is the static marketing site
+(GitHub Pages), not documentation of the code.
+
+**Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
+`macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; electron-builder copies
+`dist-backend/simpld-backend/`, `runtime/llama/` and `runtime/bmoe/` into `resources/backend/`.
