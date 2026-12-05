@@ -81,8 +81,13 @@ _conversation: int | None = store.newest(_project)
 
 # Start on whichever model the person used last, if it still exists.
 _last_model = store.setting("last_model")
-if _last_model is not None and json.loads(_last_model) in config.MODELS:
-    manager.name = json.loads(_last_model)
+if _last_model is not None:
+    _last_model = json.loads(_last_model)
+    # The Q2 and Q4 Qwen 4 builds were dropped: their users move to the streamed Q6.
+    if _last_model in {"Qwen4-35B-A3B-Q2", "Qwen4-35B-A3B-Q4"}:
+        _last_model = "Qwen4-35B-A3B-Q6"
+    if _last_model in config.MODELS:
+        manager.name = _last_model
 
 
 @dataclass

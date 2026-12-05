@@ -69,97 +69,43 @@ MODELS = {
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
-    "Qwen4-35B-A3B-Q2": {
-        "label": "Qwen 4 35B (Q2)",
-        "repo": "unsloth/Qwen4-35B-A3B-GGUF",
-        # Split GGUF: llama-server loads the first shard and finds the rest.
-        "files": [
-            "UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00001-of-00002.gguf",
-            "UD-Q2_K_XL/Qwen4-35B-A3B-UD-Q2_K_XL-00002-of-00002.gguf",
-        ],
-        "ctx": 262144,
-        "reasoning": True,
-        # Qwen4's native reasoning_effort levels; high is its default.
-        "reasoning_levels": ["off", "low", "high", "xhigh"],
-        "size_gb": 27.68,
-        # Engram stays on disk: only the 16.2 GB first shard must fit.
-        "min_vram_gb": 18,
-        "min_ram_gb": 20,
-        "arch": "Qwen4 MoE (3B active)",
-        "quant": "UD-Q2_K_XL",
-        "description": "Qwen's newest large model, packed as small as it goes. It only wakes a small part of itself for each word, so it answers faster than its size suggests. Its word table stays on your SSD, so it needs less memory than its download size.",
-        # Qwen4 card, thinking mode, and non-thinking mode for "off".
-        "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
-                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
-        "sampling_off": {"temperature": 0.7, "top_p": 0.8, "top_k": 20,
-                         "min_p": 0.0, "presence_penalty": 1.5, "repeat_penalty": 1.0},
-        # The second shard is only the n-gram (engram) table. Keep it memory-
-        # mapped from disk on the CPU side: rows are read from the SSD as needed,
-        # so it takes no VRAM and little RAM.
-        "engram_on_disk": True,
-        "server_args": ["--load-mode", "mmap", "--lazy-mode", "on",
-                        "--override-tensor", "per_layer_token_embd=CPU"],
-    },
-    "Qwen4-35B-A3B-Q4": {
-        "label": "Qwen 4 35B (Q4)",
-        "repo": "unsloth/Qwen4-35B-A3B-GGUF",
-        # Split GGUF: llama-server loads the first shard and finds the rest.
-        "files": [
-            "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
-            "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
-        ],
-        "ctx": 262144,
-        "reasoning": True,
-        # Qwen4's native reasoning_effort levels; high is its default.
-        "reasoning_levels": ["off", "low", "high", "xhigh"],
-        "size_gb": 35.18,
-        # Engram stays on disk: only the 23.7 GB first shard must fit.
-        "min_vram_gb": 26,
-        "min_ram_gb": 28,
-        "arch": "Qwen4 MoE (3B active)",
-        "quant": "UD-Q4_K_M",
-        "description": "The same Qwen 4 model with sharper, more reliable answers. The best balance of quality and size for a powerful computer.",
-        # Qwen4 card, thinking mode, and non-thinking mode for "off".
-        "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
-                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
-        "sampling_off": {"temperature": 0.7, "top_p": 0.8, "top_k": 20,
-                         "min_p": 0.0, "presence_penalty": 1.5, "repeat_penalty": 1.0},
-        # The second shard is only the n-gram (engram) table. Keep it memory-
-        # mapped from disk on the CPU side: rows are read from the SSD as needed,
-        # so it takes no VRAM and little RAM.
-        "engram_on_disk": True,
-        "server_args": ["--load-mode", "mmap", "--lazy-mode", "on",
-                        "--override-tensor", "per_layer_token_embd=CPU"],
-    },
     "Qwen4-35B-A3B-Q6": {
-        "label": "Qwen 4 35B (Q6)",
+        "label": "Qwen 4 35B",
         "repo": "unsloth/Qwen4-35B-A3B-GGUF",
-        # Split GGUF: llama-server loads the first shard and finds the rest.
+        # Split GGUF: the engine loads the first shard and finds the rest.
         "files": [
             "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf",
             "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf",
         ],
-        "ctx": 262144,
+        # Runs on BigMoeOnEdge's bmoe-server, which streams the experts from the
+        # SSD and keeps the most-used ones cached in RAM (and VRAM where it helps).
+        "engine": "bmoe",
+        # The KV cache shares RAM with the expert cache: a smaller context leaves
+        # more room for experts and a faster decode.
+        "ctx": 131072,
         "reasoning": True,
         # Qwen4's native reasoning_effort levels; high is its default.
         "reasoning_levels": ["off", "low", "high", "xhigh"],
         "size_gb": 50.95,
-        # Engram stays on disk: only the 29.2 GB first shard must fit.
-        "min_vram_gb": 32,
-        "min_ram_gb": 34,
+        # Experts stream from disk, so the model needs far less memory than its
+        # download: bmoe runs 35B-A3B MoEs on 16 GB laptops and 12 GB cards.
+        "min_vram_gb": 12,
+        "min_ram_gb": 16,
         "arch": "Qwen4 MoE (3B active)",
         "quant": "UD-Q6_K",
-        "description": "The highest-quality Qwen 4 version, nearly as good as the original. For computers with lots of memory and disk space.",
+        "description": "Qwen's newest large model at nearly full quality. It reads the parts it needs for each word from your SSD instead of holding everything in memory, so it runs on computers with far less memory than its download size.",
         # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
         "sampling_off": {"temperature": 0.7, "top_p": 0.8, "top_k": 20,
                          "min_p": 0.0, "presence_penalty": 1.5, "repeat_penalty": 1.0},
-        # The second shard is only the n-gram (engram) table. Keep it memory-
-        # mapped from disk on the CPU side: rows are read from the SSD as needed,
-        # so it takes no VRAM and little RAM.
-        "engram_on_disk": True,
-        "server_args": ["--load-mode", "mmap", "--lazy-mode", "on",
-                        "--override-tensor", "per_layer_token_embd=CPU"],
+        # --auto measures the machine and plans the load: where the model does
+        # not fit in memory it streams the routed experts from the SSD
+        # (--moe-stream) and serves the n-gram (engram) table's rows from it
+        # (--row-stream), and sizes the expert caches, threads and devices.
+        # Those two are left to the plan: forced by hand they clash with its
+        # in-memory placements and the model is not loaded. Lossless settings
+        # only (no dropped or substituted experts).
+        "server_args": ["--auto"],
     }
 }

@@ -10,7 +10,7 @@ from backend import config
 from backend import download
 
 MODEL = "Kintsugi-27b"
-QWEN4 = ["Qwen4-35B-A3B-Q2", "Qwen4-35B-A3B-Q4", "Qwen4-35B-A3B-Q6"]
+QWEN4 = "Qwen4-35B-A3B-Q6"
 
 
 class LibraryTest(unittest.TestCase):
@@ -23,11 +23,11 @@ class LibraryTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_catalogue_displays_exact_requested_artifact(self):
-        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", "Ornith-1.5-9B", MODEL, *QWEN4])
+        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", "Ornith-1.5-9B", MODEL, QWEN4])
         spec = config.MODELS[MODEL]
         self.assertEqual(spec["repo"], "prism-ml/Ternary-Bonsai-2.5-27B-GGUF")
         self.assertEqual(spec["file"], "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf")
-        qwen, ornith, entry, *_qwen4 = download.library()
+        qwen, ornith, entry, _qwen4 = download.library()
         self.assertEqual(entry["label"], "Bonsai 2.5 27B")
         self.assertFalse(entry["downloaded"])
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
@@ -37,21 +37,22 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(config.MODELS[qwen["id"]]["file"], "Qwen3.5-4B-Q6_K.gguf")
         self.assertEqual(qwen["quant"], "Q6_K")
 
-    def test_qwen4_quants_follow_bonsai(self):
-        for name, quant in zip(QWEN4, ["UD-Q2_K_XL", "UD-Q4_K_M", "UD-Q6_K"]):
-            spec = config.MODELS[name]
-            self.assertEqual(spec["repo"], "unsloth/Qwen4-35B-A3B-GGUF")
-            self.assertEqual(spec["quant"], quant)
-            self.assertEqual(download.remote_files(name), [
-                f"{quant}/Qwen4-35B-A3B-{quant}-00001-of-00002.gguf",
-                f"{quant}/Qwen4-35B-A3B-{quant}-00002-of-00002.gguf",
-            ])
-            self.assertEqual(download.local_path(name).name, f"Qwen4-35B-A3B-{quant}-00001-of-00002.gguf")
-        sizes = [config.MODELS[name]["size_gb"] for name in QWEN4]
-        self.assertEqual(sizes, sorted(sizes))
+    def test_qwen4_is_the_streamed_q6(self):
+        spec = config.MODELS[QWEN4]
+        self.assertEqual(spec["repo"], "unsloth/Qwen4-35B-A3B-GGUF")
+        self.assertEqual(spec["quant"], "UD-Q6_K")
+        self.assertEqual(spec["engine"], "bmoe")
+        self.assertEqual(download.remote_files(QWEN4), [
+            "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf",
+            "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf",
+        ])
+        self.assertEqual(download.local_path(QWEN4).name, "Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf")
+        # Lossless streaming only: no flag that changes what the model computes.
+        lossy = {"--drop-cold-experts", "--expert-substitute", "--n-expert-used", "--route-ahead"}
+        self.assertFalse(lossy & set(spec["server_args"]))
 
     def test_split_model_needs_every_shard(self):
-        name = QWEN4[0]
+        name = QWEN4
         first, second = download.shard_paths(name, download.local_path(name))
         first.parent.mkdir()
         first.write_bytes(b"GGUF1")
@@ -65,7 +66,7 @@ class LibraryTest(unittest.TestCase):
 
     @patch("backend.download.requests.get")
     def test_split_download_fetches_each_shard(self, get):
-        name = QWEN4[1]
+        name = QWEN4
         result = get.return_value.__enter__.return_value
         result.headers = {"Content-Length": "7"}
         result.iter_content.side_effect = lambda **_kwargs: iter([b"GGUFok!"])
@@ -74,13 +75,13 @@ class LibraryTest(unittest.TestCase):
         urls = [call.args[0] for call in get.call_args_list]
         self.assertEqual([url.rsplit("/", 1)[1] for url in urls],
                          [file.rsplit("/", 1)[1] for file in download.remote_files(name)])
-        self.assertTrue(all("/resolve/main/UD-Q4_K_M/" in url for url in urls))
+        self.assertTrue(all("/resolve/main/UD-Q6_K/" in url for url in urls))
         self.assertTrue(all(shard.read_bytes() == b"GGUFok!" for shard in download.shard_paths(name, path)))
         self.assertEqual(download.download_progress()[name]["downloaded"], 14)
 
     @patch("backend.download.requests.get")
     def test_retry_after_second_shard_fails_keeps_first_shard(self, get):
-        name = QWEN4[0]
+        name = QWEN4
         first, second = download.shard_paths(name, download.local_path(name))
         result = get.return_value.__enter__.return_value
         result.headers = {"Content-Length": "7"}
@@ -105,7 +106,7 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(download.download_progress()[name]["downloaded"], 14)
 
     def test_delete_clears_unfinished_split_download(self):
-        name = QWEN4[2]
+        name = QWEN4
         first = download.local_path(name)
         first.parent.mkdir()
         first.write_bytes(b"GGUF1")
