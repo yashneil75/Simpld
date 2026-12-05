@@ -1006,13 +1006,15 @@ button.foot-status:hover { background: var(--surface-2); color: var(--ink); }
 
 /* ===== Tool activity ===== */
 
-.tool-activity { margin: 2px 0 14px; color: var(--muted); font-size: 13px; }
-.tool-activity summary {
+/* Summary pill: what the AI did, opening into the steps. */
+.work { margin: 2px 0 14px; color: var(--muted); font-size: 13px; }
+.work-summary {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 26px;
-  padding: 0 9px;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 9px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: var(--surface);
@@ -1020,44 +1022,106 @@ button.foot-status:hover { background: var(--surface-2); color: var(--ink); }
   font-family: var(--sans);
   font-size: 13px;
   font-weight: 500;
-  list-style: none;
+  text-align: left;
   cursor: pointer;
   transition: border-color .15s;
 }
-.tool-activity summary:hover { border-color: var(--ink); }
-.tool-activity summary::-webkit-details-marker { display: none; }
-.tool-activity svg { width: 13px; height: 13px; flex: none; color: var(--accent); }
-.tool-activity summary .spinner { width: 11px; height: 11px; }
-.tool-chevron { font-size: 14px; line-height: 1; color: var(--muted); transition: transform .15s; }
-.tool-activity[open] .tool-chevron { transform: rotate(90deg); }
-.tool-activity-list {
-  max-height: 24rem;
+.work-summary:hover { border-color: var(--ink); }
+.work-summary > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-summary .spinner { width: 11px; height: 11px; }
+.work svg { width: 13px; height: 13px; flex: none; color: var(--accent); }
+.work-chevron { color: var(--muted) !important; transition: transform .15s; }
+.work-chevron.is-open { transform: rotate(90deg); }
+.work-counts { flex: none; font-family: var(--mono); font-size: 11.5px; font-weight: 500; }
+
+/* Steps: a timeline under the pill; each step opens on its own. */
+.work-steps {
+  max-height: 28rem;
   margin: 10px 0 0 6px;
   padding: 0 0 0 16px;
   overflow-y: auto;
   overflow-anchor: none;
+  list-style: none;
   border-left: 1px solid var(--line);
 }
-.tool-activity-row { display: flex; align-items: flex-start; gap: 9px; padding: 6px 0; }
-.tool-activity-row > svg { margin-top: 4px; color: var(--faint); }
-.tool-activity-row > div { min-width: 0; }
-.tool-activity-label { color: var(--ink-2); overflow-wrap: anywhere; }
-.tool-run-status {
-  margin-left: 8px;
+.work-step { padding: 2px 0; }
+.work-step-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  text-align: left;
+}
+button.work-step-head { cursor: pointer; transition: background-color .15s; }
+button.work-step-head:hover { background: var(--surface-2); }
+.work-step-head > svg:first-child { color: var(--faint); }
+.work-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-verb { color: var(--muted); }
+.work-target { color: var(--ink); font-weight: 500; }
+.work-target.is-code { font-family: var(--mono); font-size: 12px; font-weight: 400; }
+.work-spinner { width: 11px; height: 11px; flex: none; }
+.work-status {
+  flex: none;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
-  font-family: var(--sans);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
 }
-.tool-run-status:empty { display: none; }
-.msg .tool-source { display: block; margin-top: 3px; color: var(--accent-ink); font-size: 12px; text-decoration: none; overflow-wrap: anywhere; }
-.msg .tool-source:hover { text-decoration: underline; }
-.tool-run-error { margin-top: 3px; color: var(--danger); font-size: 12px; }
-.activity-model-message { padding: 6px 8px 10px 0; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
-.activity-model-message p { margin: 4px 0 10px; }
+.work-status.is-awaiting_permission { background: var(--accent-wash); color: var(--accent-ink); }
+.work-status.is-error, .work-status.is-denied { background: var(--danger-wash); color: var(--danger-text); }
+.work-error { margin: 0 0 4px 22px; color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
+.work-step-body { margin: 2px 0 8px 22px; }
+.work-message { padding: 6px 8px 6px 0; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+.work-message p, .work-thinking p { margin: 4px 0 8px; }
+.work-thinking { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+
+/* Opened step detail: the command, its output, an edit, sources. */
+.work-command,
+.work-output {
+  max-height: 18rem;
+  margin: 6px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.work-command { background: var(--surface); color: var(--ink); }
+.work-prompt { color: var(--accent); user-select: none; }
+.work-output { border-color: transparent; color: var(--body); }
+.work-diff { max-height: 18rem; margin: 6px 0; overflow: auto; }
+.work-note { color: var(--muted); font-size: 12px; }
+.work-sources { margin: 4px 0; padding: 0; list-style: none; }
+.work-sources a,
+.work-link {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  margin-left: -8px;
+  border-radius: 10px;
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.work-sources a:hover, .work-link:hover { background: var(--surface-2); }
+.work-source-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-source-host { flex: none; color: var(--muted); font-size: 12px; }
 
 /* ===== Buttons ===== */
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import ToolActivity from './ToolActivity.jsx';
+import ToolActivity, { liveStatus } from './ToolActivity.jsx';
 
 // A model may use either marker spelling, including across streamed chunks.
 const OPEN_MARKERS = ['<think>', '<thinking>'];
@@ -31,11 +31,7 @@ function splitThinking(content, isStreaming = false) {
 }
 
 function Spinner() {
-  return <span className="spinner" aria-label="Thinking" />;
-}
-
-function TokPerSec({ tokPerSec }) {
-  return <span className="tokps" title={`${(tokPerSec || 0).toFixed(1)} words per second (roughly)`}>Writing…</span>;
+  return <span className="spinner" aria-hidden="true" />;
 }
 
 function activityFor(message) {
@@ -61,7 +57,7 @@ function formatDuration(total) {
   return units.filter(([value]) => value > 0).map(([value, unit]) => `${value} ${unit}${value === 1 ? '' : 's'}`).join(' ') || '0 seconds';
 }
 
-function Message({ role, content, streaming, tokPerSec, streamStatus, toolRuns = [], workSeconds }) {
+function Message({ role, content, streaming, tokPerSec, streamStatus, composing, toolRuns = [], workSeconds }) {
   const copyBtn = useRef(null);
 
   const copy = async () => {
@@ -84,11 +80,12 @@ function Message({ role, content, streaming, tokPerSec, streamStatus, toolRuns =
     );
   }
 
-  const { thinking, answer } = splitThinking(content, streaming);
+  const { thinking, answer, done } = splitThinking(content, streaming);
+  const thinkingOpen = streaming && !done;
 
   return (
     <div className={`msg ${role}${streaming ? ' streaming' : ''}`}>
-      <ToolActivity runs={toolRuns} thinking={thinking} streaming={streaming} />
+      <ToolActivity runs={toolRuns} thinking={thinking} streaming={streaming} thinkingOpen={thinkingOpen} />
       {answer && (
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
@@ -97,7 +94,9 @@ function Message({ role, content, streaming, tokPerSec, streamStatus, toolRuns =
       {streaming && (
         <div className="stream-spinner">
           <Spinner />
-          {streamStatus ? <span className="tokps" role="status">{streamStatus}</span> : <TokPerSec tokPerSec={tokPerSec} />}
+          <span className="tokps" role="status" title={answer && !thinkingOpen ? `${(tokPerSec || 0).toFixed(1)} tokens per second` : undefined}>
+            {streamStatus || liveStatus({ runs: toolRuns, composing, thinkingOpen, answer })}
+          </span>
         </div>
       )}
       {!streaming && workSeconds != null && <div className="worked-for">Worked for {formatDuration(workSeconds)}</div>}
@@ -118,7 +117,7 @@ function Message({ role, content, streaming, tokPerSec, streamStatus, toolRuns =
   );
 }
 
-export default function ChatThread({ messages, streamingText, streamingTools = [], workSeconds, tokPerSec, streamStatus }) {
+export default function ChatThread({ messages, streamingText, streamingTools = [], workSeconds, tokPerSec, streamStatus, composing }) {
   const ref = useRef(null);
   const stickToBottom = useRef(true);
 
@@ -147,7 +146,7 @@ export default function ChatThread({ messages, streamingText, streamingTools = [
   return (
     <main ref={ref} className="thread" aria-live="polite" onScroll={onScroll}>
       {displayed.map((m, i) => (
-        <Message key={i} role={m.role} content={m.content || ''} toolRuns={activityFor(m)} streaming={m.streaming} workSeconds={m.work_seconds} tokPerSec={tokPerSec} streamStatus={m.streaming ? streamStatus : null} />
+        <Message key={i} role={m.role} content={m.content || ''} toolRuns={activityFor(m)} streaming={m.streaming} workSeconds={m.work_seconds} tokPerSec={tokPerSec} streamStatus={m.streaming ? streamStatus : null} composing={m.streaming ? composing : null} />
       ))}
     </main>
   );

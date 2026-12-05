@@ -11,6 +11,9 @@ from backend import config, local_tools
 CALL = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
 FUNCTION = re.compile(r"<function=([A-Za-z_][A-Za-z0-9_]*)>\s*(.*?)\s*</function>", re.S)
 PARAMETER = re.compile(r"<parameter=([A-Za-z_][A-Za-z0-9_]*)>(.*?)</parameter>", re.S)
+FUNCTION_OPEN = re.compile(r"<function=([A-Za-z_][A-Za-z0-9_]*)>")
+TARGET = re.compile(r"<parameter=(path|command|query|url)>(.*?)</parameter>", re.S)
+_COMPOSE_WINDOW = 4000  # characters after <function=...> searched for the call's target
 
 # Text that starts a tool call, per chat template.
 OPENERS = {"qwen": "<tool_call>"}
@@ -103,6 +106,39 @@ def repetition(text):
     return None
 
 
+class _Composing:
+    """Spot the tool a hidden tool call is for while the model is still writing it.
+
+    The call's text is hidden from the person, so this reports its function
+    name, and its path, command, query or URL once written, letting the UI say
+    "Writing app.py" instead of going quiet. Only new text and the first few
+    thousand characters of each call are scanned.
+    """
+
+    def __init__(self, start):
+        self.scanned = start
+        self.function = None
+        self.sent = None
+
+    def update(self, text):
+        found = text.find("<function=", max(self.scanned - 12, 0))
+        if found != -1 and found != self.function:
+            self.function, self.sent = found, None
+        self.scanned = len(text)
+        if self.function is None or (self.sent and self.sent[1] is not None):
+            return None
+        head = text[self.function:self.function + _COMPOSE_WINDOW]
+        name = FUNCTION_OPEN.match(head)
+        if not name:
+            return None
+        target = TARGET.search(head)
+        info = (name.group(1), target.group(2).strip()[:300] if target else None)
+        if info == self.sent:
+            return None
+        self.sent = info
+        return {"name": info[0], "target": info[1]}
+
+
 async def events(manager, messages, reasoning_level, activity, tool_history, current_date=None, project=None, permission_mode="read_only", approvals=None, before_write=None):
     history = []
     for message in messages:
@@ -124,6 +160,7 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
         text = ""
         pending = ""
         hiding = False
+        composing = None
         looped_at = None
         checked = 0
         async with aclosing(manager.tokens(history, reasoning_level=reasoning_level, tools=local_tools.TOOLS)) as tokens:
@@ -132,6 +169,8 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
                 pending += token
                 if hiding:
                     pending = ""
+                    if (update := composing.update(text)) is not None:
+                        yield {"composing": update}
                     continue
                 if len(text) - checked >= _CHECK_EVERY:
                     checked = len(text)
@@ -147,6 +186,10 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
                             yield {"token": visible}
                         pending = ""
                         hiding = True
+                        composing = _Composing(offset)
+                        yield {"composing": {"name": None, "target": None}}
+                        if (update := composing.update(text)) is not None:
+                            yield {"composing": update}
                         continue
                 # Hold back a possible partial opening tag across token boundaries.
                 held = next((size for size in range(min(len(pending), len(opener) - 1), 0, -1)
