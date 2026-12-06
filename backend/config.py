@@ -41,6 +41,29 @@ MODELS = {
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
+    "LFM3-Omni-2B-Heretic": {
+        "label": "LFM3 Omni 2B Heretic",
+        "repo": "mradermacher/lfm3-omni-2b-abliterated-heretic-v2-i1-GGUF",
+        "file": "lfm3-omni-2b-abliterated-heretic-v2.i1-Q6_K.gguf",
+        # The imatrix repo has no projector: it is in the plain quant repo.
+        "mmproj_repo": "mradermacher/lfm3-omni-2b-abliterated-heretic-v2-GGUF",
+        "mmproj": "lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf",
+        "ctx": 262144,
+        "reasoning": True,
+        # The template has no reasoning_effort, and turning thinking off is
+        # inconsistent on this model: it always thinks, so no selector.
+        "reasoning_levels": [],
+        "size_gb": 1.93,  # 1.43 GB model + 0.51 GB projector
+        "min_vram_gb": 2,
+        "min_ram_gb": 4,
+        "arch": "LFM3 Omni (tri-hybrid)",
+        "quant": "i1-Q6_K",
+        "description": "Tiny and very fast, and it can see pictures. It has no built-in refusals (an abliterated build of Liquid AI's LFM3 Omni). Good for quick chats, looking at images and simple tool use on any computer, but not for hard coding or long multi-step jobs.",
+        # Liquid AI's card, "General" (chat, tool use, agents): temperature 0.1,
+        # top_k 50, repetition_penalty 1.1.
+        "sampling": {"temperature": 0.1, "top_k": 50, "min_p": 0.0,
+                     "presence_penalty": 0.0, "repeat_penalty": 1.1},
+    },
     "Ornith-1.5-9B": {
         "label": "Ornith 1.5 9B",
         "repo": "ornith-ai/Ornith-1.5-9B-GGUF",

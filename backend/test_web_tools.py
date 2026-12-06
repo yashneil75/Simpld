@@ -15,6 +15,20 @@ class WebToolsTest(unittest.TestCase):
             self.assertEqual(call["function"]["name"], "search_web")
             self.assertEqual(call["arguments"], {"query": "hello"})
 
+    def test_parses_lfm3_calls_as_its_template_writes_them(self):
+        # LFM3's chat template renders every tag on its own line, values included,
+        # after a thinking block, and may emit several calls in a row.
+        text = ("<think>The user wants two things.</think>Let me look.\n"
+                "<tool_call>\n<function=search_web>\n<parameter=query>\nweather in Paris\n</parameter>\n"
+                "</function>\n</tool_call>\n"
+                "<tool_call>\n<function=write_file>\n<parameter=path>\nnotes.txt\n</parameter>\n"
+                "<parameter=content>\n  hi\n</parameter>\n</function>\n</tool_call>")
+        calls = tool_chat.parse_calls(text)
+        self.assertEqual([(call["function"]["name"], call["arguments"]) for call in calls],
+                         [("search_web", {"query": "weather in Paris"}),
+                          ("write_file", {"path": "notes.txt", "content": "\n  hi\n"})])
+        self.assertEqual(tool_chat.strip_calls(text).strip(), "<think>The user wants two things.</think>Let me look.")
+
     def test_multiple_calls_and_literal_url_query(self):
         text = '<tool_call><function=web_fetch><parameter=url>https://example.com/?a=1&b=2</parameter></function></tool_call>'
         calls = tool_chat.parse_calls(text + text)

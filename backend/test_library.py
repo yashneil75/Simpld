@@ -11,6 +11,7 @@ from backend import download
 
 MODEL = "Kintsugi-27b"
 QWEN4 = "Qwen4-35B-A3B-IQ3_XXS"
+LFM3 = "LFM3-Omni-2B-Heretic"
 
 
 class LibraryTest(unittest.TestCase):
@@ -23,11 +24,11 @@ class LibraryTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_catalogue_displays_exact_requested_artifact(self):
-        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", "Ornith-1.5-9B", MODEL, QWEN4])
+        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", LFM3, "Ornith-1.5-9B", MODEL, QWEN4])
         spec = config.MODELS[MODEL]
         self.assertEqual(spec["repo"], "prism-ml/Ternary-Bonsai-2.5-27B-GGUF")
         self.assertEqual(spec["file"], "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf")
-        qwen, ornith, entry, _qwen4 = download.library()
+        qwen, _lfm3, ornith, entry, _qwen4 = download.library()
         self.assertEqual(entry["label"], "Bonsai 2.5 27B")
         self.assertFalse(entry["downloaded"])
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
@@ -36,6 +37,24 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(qwen["repo"], "unsloth/Qwen3.5-4B-GGUF")
         self.assertEqual(config.MODELS[qwen["id"]]["file"], "Qwen3.5-4B-Q6_K.gguf")
         self.assertEqual(qwen["quant"], "Q6_K")
+
+    @patch("backend.download.requests.get")
+    def test_lfm3_omni_takes_its_projector_from_the_plain_quant_repo(self, get):
+        spec = config.MODELS[LFM3]
+        self.assertEqual(spec["repo"], "mradermacher/lfm3-omni-2b-abliterated-heretic-v2-i1-GGUF")
+        self.assertEqual(download.remote_files(LFM3), [
+            "lfm3-omni-2b-abliterated-heretic-v2.i1-Q6_K.gguf",
+            "lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf",
+        ])
+        result = get.return_value.__enter__.return_value
+        result.headers = {"Content-Length": "4"}
+        result.iter_content.side_effect = lambda **_kwargs: iter([b"GGUF"])
+        download.download(LFM3)
+        urls = [call.args[0] for call in get.call_args_list]
+        self.assertEqual(urls, [
+            "https://huggingface.co/mradermacher/lfm3-omni-2b-abliterated-heretic-v2-i1-GGUF/resolve/main/lfm3-omni-2b-abliterated-heretic-v2.i1-Q6_K.gguf",
+            "https://huggingface.co/mradermacher/lfm3-omni-2b-abliterated-heretic-v2-GGUF/resolve/main/lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf",
+        ])
 
     def test_qwen4_is_the_gsq_rco_iq3_xxs(self):
         spec = config.MODELS[QWEN4]
@@ -64,7 +83,7 @@ class LibraryTest(unittest.TestCase):
         for name, spec in config.MODELS.items():
             with self.subTest(name=name):
                 projector = download.projector_path(name, download.local_path(name))
-                self.assertTrue(projector.name.startswith("mmproj") or "-mmproj-" in projector.name)
+                self.assertTrue("mmproj" in projector.name)
                 self.assertEqual(projector.parent, download.local_path(name).parent)
 
     @patch("backend.download.requests.get")

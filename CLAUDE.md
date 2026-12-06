@@ -39,7 +39,7 @@ random 127.0.0.1 port with a random API key, and kills it on shutdown (Windows j
 **Model catalogue drives everything.** `backend/config.py` `MODELS` is the single source of truth: HF repo
 and file(s) (a `files` list = split GGUF; the first shard is what's loaded; a `{"path", "save_as"}` entry
 saves a repo file under another name, as Qwen 4's shared `ngram/` table becomes its second shard),
-`mtp` (the GGUF has an MTP head: llama-server gets `model.MTP_ARGS`, `--spec-type draft-mtp`), context, sampling (and
+`mmproj_repo` (when the projector is in another HF repo than the weights), `mtp` (the GGUF has an MTP head: llama-server gets `model.MTP_ARGS`, `--spec-type draft-mtp`), context, sampling (and
 `sampling_off` for thinking-off), native `reasoning_levels` the GGUF chat template accepts, memory
 minimums shown in the UI, extra `server_args`, and `engine` (`"llama"` default, or `"bmoe"`). Adding or
 removing a model means updating `config.py`, `backend/test_library.py` (asserts the exact catalogue order),
