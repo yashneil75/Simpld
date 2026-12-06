@@ -5,6 +5,9 @@
   "author": "Yashneil Gajjala",
   "description": "Simpld desktop app: React frontend + Python FastAPI backend + Electron shell",
   "main": "electron/main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "stickers:site": "node scripts/build-site-stickers.mjs",
     "backend": "python -m backend.app",
@@ -21,8 +24,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.0",
-    "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "wait-on": "^8.0.0"
   },
   "build": {
@@ -41,6 +44,17 @@
       "frontend/dist/",
       "package.json",
       "Logo.png"
+    ],
+    "asarUnpack": [
+      "node_modules/skills/**",
+      "node_modules/nostics/**",
+      "node_modules/yaml/**",
+      "node_modules/tar/**",
+      "node_modules/@isaacs/fs-minipass/**",
+      "node_modules/minipass/**",
+      "node_modules/minizlib/**",
+      "node_modules/chownr/**",
+      "node_modules/yallist/**"
     ],
     "extraResources": [
       {
@@ -85,6 +99,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "semver": "^7.8.6"
+    "semver": "^7.8.6",
+    "skills": "1.10.1"
   }
 }

@@ -1,18 +1,30 @@
 """Stream model text and web activity; feed tool results back for an answer."""
 import asyncio
 import json
+import logging
 import re
 from contextlib import aclosing
 from uuid import uuid4
 from datetime import date
 
 from backend import config, local_tools
+from backend.toolbox import Toolbox
+
+log = logging.getLogger("simpld.tool_chat")
 
 CALL = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
 FUNCTION = re.compile(r"<function=([A-Za-z_][A-Za-z0-9_]*)>\s*(.*?)\s*</function>", re.S)
-PARAMETER = re.compile(r"<parameter=([A-Za-z_][A-Za-z0-9_]*)>(.*?)</parameter>", re.S)
+# MCP tools may name parameters with hyphens, dots and the like.
+_PARAMETER_NAME = r"([^\s<>=/\"']+)"
+PARAMETER = re.compile(rf"<parameter={_PARAMETER_NAME}>(.*?)</parameter>", re.S)
+# Fallback for a value that itself contains "</parameter>" (e.g. text an MCP tool is
+# given): the value runs to a closing tag followed by the next parameter or the end,
+# but never swallows another parameter's opening tag.
+PARAMETER_LENIENT = re.compile(
+    rf"<parameter={_PARAMETER_NAME}>((?:(?!<parameter=).)*?)</parameter>(?=\s*(?:<parameter=|$))", re.S)
 FUNCTION_OPEN = re.compile(r"<function=([A-Za-z_][A-Za-z0-9_]*)>")
 TARGET = re.compile(r"<parameter=(path|command|query|url)>(.*?)</parameter>", re.S)
+SKILL_TARGET = re.compile(r"<parameter=name>(.*?)</parameter>", re.S)
 _COMPOSE_WINDOW = 4000  # characters after <function=...> searched for the call's target
 
 # Text that starts a tool call, per chat template.
@@ -44,22 +56,41 @@ def parse_calls(text, fmt="qwen"):
         if not function:
             raise ValueError("Malformed Qwen tool call.")
         name, parameters = function.groups()
-        arguments = {}
-        position = 0
-        for parameter in PARAMETER.finditer(parameters):
-            if parameters[position:parameter.start()].strip():
-                raise ValueError("Malformed Qwen tool parameter.")
-            key, value = parameter.groups()
-            if key in arguments:
-                raise ValueError(f"Duplicate tool parameter: {key}")
-            # These web tools take strings; preserve XML entities and URL query
-            # strings verbatim. Qwen's format is not conventional XML.
-            arguments[key] = value if key in {"content", "old_text", "new_text"} else value.strip()
-            position = parameter.end()
-        if parameters[position:].strip():
-            raise ValueError("Malformed Qwen tool parameter.")
+        try:
+            arguments = _parameters(name, parameters, PARAMETER)
+        except ValueError as strict:
+            # Only text the strict reading rejects gets the lenient one, so every
+            # call that parsed before parses the same way now.
+            try:
+                arguments = _parameters(name, parameters, PARAMETER_LENIENT)
+            except ValueError:
+                raise strict from None
         calls.append(_call(name, arguments))
     return calls
+
+
+def _parameters(name, parameters, pattern):
+    arguments = {}
+    position = 0
+    for parameter in pattern.finditer(parameters):
+        if parameters[position:parameter.start()].strip():
+            raise ValueError("Malformed Qwen tool parameter.")
+        key, value = parameter.groups()
+        if key in arguments:
+            raise ValueError(f"Duplicate tool parameter: {key}")
+        if name not in local_tools.NAMES:
+            # Another provider's tool converts its own arguments: keep the value
+            # as written, minus the line breaks Qwen's format puts around it.
+            value = value.removeprefix("\n").removesuffix("\n")
+        elif key not in {"content", "old_text", "new_text"}:
+            # These web tools take strings; preserve XML entities and URL query
+            # strings verbatim. Qwen's format is not conventional XML.
+            value = value.strip()
+        arguments[key] = value
+        position = parameter.end()
+    if parameters[position:].strip():
+        raise ValueError("Malformed Qwen tool parameter.")
+    return arguments
 
 
 # Loop checks. Simpld sets no limit on reply length or tool rounds, so these
@@ -110,7 +141,7 @@ class _Composing:
     """Spot the tool a hidden tool call is for while the model is still writing it.
 
     The call's text is hidden from the person, so this reports its function
-    name, and its path, command, query or URL once written, letting the UI say
+    name, and its path, command, query or URL (or skill name) once written, letting the UI say
     "Writing app.py" instead of going quiet. Only new text and the first few
     thousand characters of each call are scanned.
     """
@@ -131,15 +162,86 @@ class _Composing:
         name = FUNCTION_OPEN.match(head)
         if not name:
             return None
-        target = TARGET.search(head)
-        info = (name.group(1), target.group(2).strip()[:300] if target else None)
+        # The skill tool's target is the skill it loads; elsewhere "name" is no target.
+        target = (SKILL_TARGET if name.group(1) == "skill" else TARGET).search(head)
+        info = (name.group(1), target.groups()[-1].strip()[:300] if target else None)
         if info == self.sent:
             return None
         self.sent = info
         return {"name": info[0], "target": info[1]}
 
 
-async def events(manager, messages, reasoning_level, activity, tool_history, current_date=None, project=None, permission_mode="read_only", approvals=None, before_write=None):
+def _with_display(update, toolbox):
+    # While a skill call is being written, its target is the skill's name.
+    arguments = {"name": update["target"]} if update.get("name") == "skill" and update.get("target") else None
+    display = toolbox.display(update["name"], arguments) if update.get("name") else None
+    return {**update, "display": display} if display else update
+
+
+def _decision(value):
+    """(allowed, remember) from an approval: a bare bool, or {"allow", "remember"}."""
+    if isinstance(value, dict):
+        allowed = bool(value.get("allow"))
+        return allowed, allowed and bool(value.get("remember"))
+    return bool(value), False
+
+
+async def _run_call(toolbox, call, activity, outcome, project, permission_mode, approvals, before_write):
+    """Run one tool call, yielding its activity and approval events.
+
+    The result for the model goes in outcome["result"]. Entries, approvals and the
+    history keep the arguments the model wrote; execution uses prepare()'s output.
+    """
+    name = call["function"]["name"]
+    display = toolbox.display(name, call["arguments"])
+    extra = {"display": display} if display else {}
+    entry = {"id": call["id"], "name": name, "arguments": call["arguments"], "status": "running", **extra}
+    activity.append(entry)
+    yield {"tool": dict(entry)}
+    try:
+        arguments = toolbox.prepare(name, call["arguments"])
+        if not toolbox.auto(name, permission_mode):
+            if approvals is None:
+                raise PermissionError("User approval is required for this tool.")
+            decision = asyncio.get_running_loop().create_future()
+            approvals[call["id"]] = decision
+            entry["status"] = "awaiting_permission"
+            yield {"tool": dict(entry)}
+            yield {"approval": {"id": call["id"], "name": name, "arguments": call["arguments"], "project": project,
+                                **extra, "can_remember": toolbox.can_remember(name)}}
+            try:
+                allowed, remember = _decision(await decision)
+            finally:
+                approvals.pop(call["id"], None)
+            if not allowed:
+                raise PermissionError("User denied this action. Do not retry it through another tool.")
+            if remember:
+                try:
+                    toolbox.remember(name)
+                except Exception:  # remembering is a convenience; the call still runs
+                    log.exception("Could not remember the choice to always allow %s.", name)
+            entry["status"] = "running"
+            yield {"tool": dict(entry)}
+        if before_write is not None and name in {"write_file", "edit_file"}:
+            # Save the file's starting point so the session's changes can be diffed.
+            await asyncio.to_thread(before_write, local_tools.file_path(arguments, project))
+        result = await toolbox.execute(name, arguments, project)
+        entry.update(status="done", result=result)
+    except PermissionError as exc:
+        result = {"error": str(exc)}
+        entry.update(status="denied", result=result)
+    except asyncio.CancelledError:
+        entry.update(status="cancelled")
+        raise
+    except Exception as exc:
+        result = {"error": str(exc)}
+        entry.update(status="error", result=result)
+    yield {"tool": dict(entry)}
+    outcome["result"] = result
+
+
+async def events(manager, messages, reasoning_level, activity, tool_history, current_date=None, project=None, permission_mode="read_only", approvals=None, before_write=None, toolbox=None):
+    toolbox = toolbox if toolbox is not None else Toolbox()
     history = []
     for message in messages:
         history.extend(message.get("tool_history", []))
@@ -147,6 +249,8 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
     date_context = f"Current date: {current_date or date.today().isoformat()}."
     if project:
         date_context += f"\nCurrent project directory: {project}. Tool permissions: {permission_mode}. If a tool is denied, respect the decision and do not retry the action through another tool."
+    if toolbox.instructions:
+        date_context += "\n\n" + toolbox.instructions
     if history and history[0]['role'] == 'system':
         history[0] = {**history[0], 'content': history[0]['content'] + '\n' + date_context}
     else:
@@ -155,6 +259,24 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
     opener = OPENERS[fmt]
     call_counts = {}
     text_nudges = 0
+    run = dict(project=project, permission_mode=permission_mode, approvals=approvals, before_write=before_write)
+    latest = messages[-1].get("content") if messages and messages[-1].get("role") == "user" else None
+    # A message like "/skill-name ..." runs that tool first, written into the
+    # history as if the model had called it, so later turns replay it the same way.
+    for invocation in toolbox.invocations(latest) if isinstance(latest, str) else []:
+        call = _call(invocation["name"], invocation["arguments"])
+        assistant = {"role": "assistant", "content": "", "tool_calls": [
+            {key: value for key, value in call.items() if key != "arguments"}]}
+        history.append(assistant)
+        tool_history.append(assistant)
+        outcome = {}
+        async with aclosing(_run_call(toolbox, call, activity, outcome, **run)) as steps:
+            async for event in steps:
+                yield event
+        response = {"role": "tool", "tool_call_id": call["id"], "name": call["function"]["name"],
+                    "content": json.dumps(outcome["result"])}
+        history.append(response)
+        tool_history.append(response)
     # No limit on tool rounds: the model works until it answers or the user stops it.
     while True:
         text = ""
@@ -163,14 +285,14 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
         composing = None
         looped_at = None
         checked = 0
-        async with aclosing(manager.tokens(history, reasoning_level=reasoning_level, tools=local_tools.TOOLS)) as tokens:
+        async with aclosing(manager.tokens(history, reasoning_level=reasoning_level, tools=toolbox.tools)) as tokens:
             async for token in tokens:
                 text += token
                 pending += token
                 if hiding:
                     pending = ""
                     if (update := composing.update(text)) is not None:
-                        yield {"composing": update}
+                        yield {"composing": _with_display(update, toolbox)}
                     continue
                 if len(text) - checked >= _CHECK_EVERY:
                     checked = len(text)
@@ -189,7 +311,7 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
                         composing = _Composing(offset)
                         yield {"composing": {"name": None, "target": None}}
                         if (update := composing.update(text)) is not None:
-                            yield {"composing": update}
+                            yield {"composing": _with_display(update, toolbox)}
                         continue
                 # Hold back a possible partial opening tag across token boundaries.
                 held = next((size for size in range(min(len(pending), len(opener) - 1), 0, -1)
@@ -233,42 +355,11 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
             yield {'reset': True}
         for call in calls[:4]:
             name = call["function"]["name"]
-            entry = {"id": call["id"], "name": name, "arguments": call["arguments"], "status": "running"}
-            activity.append(entry)
-            yield {"tool": dict(entry)}
-            try:
-                local_tools.validate(name, call["arguments"])
-                if name not in local_tools.AUTO.get(permission_mode, set()):
-                    if approvals is None:
-                        raise PermissionError("User approval is required for this tool.")
-                    decision = asyncio.get_running_loop().create_future()
-                    approvals[call["id"]] = decision
-                    entry["status"] = "awaiting_permission"
-                    yield {"tool": dict(entry)}
-                    yield {"approval": {"id": call["id"], "name": name, "arguments": call["arguments"], "project": project}}
-                    try:
-                        allowed = await decision
-                    finally:
-                        approvals.pop(call["id"], None)
-                    if not allowed:
-                        raise PermissionError("User denied this action. Do not retry it through another tool.")
-                    entry["status"] = "running"
-                    yield {"tool": dict(entry)}
-                if before_write is not None and name in {"write_file", "edit_file"}:
-                    # Save the file's starting point so the session's changes can be diffed.
-                    await asyncio.to_thread(before_write, local_tools.file_path(call["arguments"], project))
-                result = await local_tools.execute(name, call["arguments"], project)
-                entry.update(status="done", result=result)
-            except PermissionError as exc:
-                result = {"error": str(exc)}
-                entry.update(status="denied", result=result)
-            except asyncio.CancelledError:
-                entry.update(status="cancelled")
-                raise
-            except Exception as exc:
-                result = {"error": str(exc)}
-                entry.update(status="error", result=result)
-            yield {"tool": dict(entry)}
+            outcome = {}
+            async with aclosing(_run_call(toolbox, call, activity, outcome, **run)) as steps:
+                async for event in steps:
+                    yield event
+            result = outcome["result"]
             signature = (name, json.dumps(call["arguments"], sort_keys=True))
             call_counts[signature] = count = call_counts.get(signature, 0) + 1
             if count >= REPEAT_CALLS_BEFORE_NOTE:

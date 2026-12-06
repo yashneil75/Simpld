@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EDIT, FILE, GLOBE, IDEA, SEARCH, TERMINAL } from './icons.jsx';
+import { EDIT, FILE, GLOBE, IDEA, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -13,6 +13,43 @@ const ICONS = {
   shell: TERMINAL, background_output: TERMINAL, stop_background: TERMINAL,
 };
 
+// What a skill or connector call is, from the backend's `display` when it sent
+// one. Older saved messages and "composing" events may not have it, so fall
+// back to the mcp__server__tool shape of the name.
+function extension(name, display, args) {
+  if (display?.kind === 'skill') return { kind: 'skill', skill: display.skill ?? args?.name ?? 'a' };
+  if (display?.kind === 'mcp') return { kind: 'mcp', server: display.server, tool: display.tool, title: display.title };
+  if (name === 'skill') return { kind: 'skill', skill: args?.name ?? 'a' };
+  const match = /^mcp__(.+?)__(.+)$/.exec(name ?? '');
+  return match ? { kind: 'mcp', server: match[1], tool: match[2], title: null } : null;
+}
+const extensionOf = (run) => extension(run.name, run.display, run.arguments);
+const toolLabel = (info) => info.title || info.tool;
+
+const pretty = (value) => JSON.stringify(value ?? {}, null, 2);
+
+// A connector's arguments as the model wrote them: every value is text, so a list
+// or object arrives as JSON inside a string. Show those as the JSON they are.
+export function prettyArguments(args) {
+  const shown = {};
+  for (const [key, value] of Object.entries(args ?? {})) {
+    let parsed = value;
+    if (typeof value === 'string' && /^\s*[[{]/.test(value)) {
+      try { parsed = JSON.parse(value); } catch { /* not JSON after all: show the text */ }
+    }
+    shown[key] = parsed;
+  }
+  return pretty(shown);
+}
+// A connector's reply: its text if it sent text, else the whole thing as JSON.
+function resultText(result) {
+  const { content } = result ?? {};
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content) && content.length && content.every((item) => typeof item?.text === 'string')) return content.map((item) => item.text).join('\n');
+  return pretty(result);
+}
+const cut = (text, size = 6000) => (text.length > size ? `${text.slice(0, size)}\n[There was more, but it was cut short]` : text);
+
 function summaryIcon(steps) {
   const has = (...names) => steps.some((run) => names.includes(run.name));
   if (has('write_file', 'edit_file')) return EDIT;
@@ -20,6 +57,8 @@ function summaryIcon(steps) {
   if (has('read_file')) return FILE;
   if (has('search_web')) return SEARCH;
   if (has('web_fetch')) return GLOBE;
+  if (steps.some((run) => extensionOf(run)?.kind === 'mcp')) return PLUG;
+  if (steps.some((run) => extensionOf(run)?.kind === 'skill')) return SKILL;
   return IDEA;
 }
 
@@ -32,6 +71,9 @@ const clip = (text = '', size = 80) => (text.length > size ? `${text.slice(0, si
 // What a finished (or running) step says, and its +/− line counts.
 function describe(run) {
   const args = run.arguments ?? {};
+  const info = extensionOf(run);
+  if (info?.kind === 'skill') return { verb: 'Used the', target: `${info.skill} skill` };
+  if (info?.kind === 'mcp') return { verb: 'Used', target: toolLabel(info), title: info.tool, extra: ` from ${info.server}` };
   switch (run.name) {
     case 'read_file': {
       const range = args.offset || args.limit ? ` (from line ${args.offset || 1})` : '';
@@ -61,11 +103,24 @@ const LIVE = {
 };
 const TARGET_ARG = { read_file: 'path', write_file: 'path', edit_file: 'path', shell: 'command', search_web: 'query', web_fetch: 'url' };
 
+function extensionStatus(info) {
+  return info.kind === 'skill' ? `Loading the ${info.skill} skill` : `Using ${toolLabel(info)} from ${info.server}`;
+}
+
 export function liveStatus({ runs = [], composing, thinkingOpen, answer }) {
   if (runs.some((run) => run.status === 'awaiting_permission')) return 'Waiting for your OK';
   const running = runs.findLast((run) => run.status === 'running');
-  if (running) return `${(LIVE[running.name] ?? (() => 'Working'))(running.arguments?.[TARGET_ARG[running.name]])}…`;
-  if (composing) return composing.name ? `${(LIVE[composing.name] ?? (() => 'Getting a tool ready'))(composing.target)}…` : 'Getting a tool ready…';
+  if (running) {
+    const info = extensionOf(running);
+    if (info) return `${extensionStatus(info)}…`;
+    return `${(LIVE[running.name] ?? (() => 'Working'))(running.arguments?.[TARGET_ARG[running.name]])}…`;
+  }
+  if (composing) {
+    // For a skill the target is the skill's name.
+    const info = composing.name ? extension(composing.name, composing.display, { name: composing.target }) : null;
+    if (info) return `${extensionStatus(info)}…`;
+    return composing.name ? `${(LIVE[composing.name] ?? (() => 'Getting a tool ready'))(composing.target)}…` : 'Getting a tool ready…';
+  }
   if (thinkingOpen || !answer) return 'Thinking…';
   return 'Writing…';
 }
@@ -87,6 +142,19 @@ function summarize(steps, hasThinking) {
   if (count('search_web')) parts.push(count('search_web') === 1 ? 'searched the web' : `searched the web ${count('search_web')} times`);
   if (count('web_fetch')) parts.push(`read ${plural(count('web_fetch'), 'page')}`);
   if (count('background_output', 'stop_background')) parts.push('checked on programs');
+  const infos = tools.map(extensionOf).filter(Boolean);
+  const skillNames = [...new Set(infos.filter((info) => info.kind === 'skill').map((info) => info.skill))];
+  if (skillNames.length === 1) parts.push(`used the ${skillNames[0]} skill`);
+  else if (skillNames.length) parts.push(`used ${skillNames.length} skills`);
+  const calls = infos.filter((info) => info.kind === 'mcp');
+  const servers = [...new Set(calls.map((info) => info.server))];
+  if (servers.length > 2) parts.push(`used ${calls.length} tools from ${servers.length} connectors`);
+  else {
+    servers.forEach((server) => {
+      const own = calls.filter((info) => info.server === server);
+      parts.push(own.length === 1 ? `used ${toolLabel(own[0])} from ${server}` : `used ${own.length} tools from ${server}`);
+    });
+  }
   if (!parts.length) return hasThinking || steps.length ? 'Thought it through' : '';
   const text = parts.join(', ');
   return text[0].toUpperCase() + text.slice(1);
@@ -94,8 +162,19 @@ function summarize(steps, hasThinking) {
 
 const STATUS = { awaiting_permission: 'Waiting for your OK', denied: 'You said no', error: 'Didn’t work', cancelled: 'Stopped' };
 
-function Markdown({ children }) {
-  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{children}</ReactMarkdown>;
+const link = ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />;
+// For text written by other people (a skill's SKILL.md): an image would be
+// fetched as soon as it shows, which can tell its author you opened it, so it
+// becomes a plain link named after its alt text instead.
+const imageAsLink = ({ src, alt }) => {
+  const label = `Image: ${alt || 'untitled'}`;
+  return typeof src === 'string' && /^https?:/i.test(src)
+    ? <a href={src} target="_blank" rel="noopener noreferrer" className="md-image-link">{label}</a>
+    : <span className="md-image-link">{label}</span>;
+};
+
+export function Markdown({ children, noImages = false }) {
+  return <ReactMarkdown remarkPlugins={[remarkGfm]} components={noImages ? { a: link, img: imageAsLink } : { a: link }}>{children}</ReactMarkdown>;
 }
 
 function Counts({ add, del }) {
@@ -111,6 +190,18 @@ function Chevron({ open }) {
 function Detail({ run }) {
   const args = run.arguments ?? {};
   const result = run.result ?? {};
+  const info = extensionOf(run);
+  if (info?.kind === 'skill') {
+    return <div className="work-note">{result.directory ? <>Skill folder: <span className="work-path">{result.directory}</span></> : 'Loaded its instructions.'}</div>;
+  }
+  if (info?.kind === 'mcp') {
+    return <>
+      <div className="work-note">Tool <span className="work-path">{info.tool}</span> from {info.server}{info.title && info.title !== info.tool ? ` (the connector calls it “${info.title}”)` : ''}</div>
+      <div className="work-note">What it was asked</div>
+      <pre className="work-output">{prettyArguments(args)}</pre>
+      {run.result && !run.result.error && <><div className="work-note">What it answered</div><pre className="work-output">{cut(resultText(result))}</pre></>}
+    </>;
+  }
   if (run.name === 'shell') {
     return <>
       <pre className="work-command"><span className="work-prompt">$ </span>{args.command}</pre>
@@ -148,6 +239,9 @@ function Detail({ run }) {
 }
 
 function hasDetail(run) {
+  const info = extensionOf(run);
+  if (info?.kind === 'skill') return !!run.result?.directory;
+  if (info?.kind === 'mcp') return true;
   if (['shell', 'edit_file', 'write_file', 'background_output', 'stop_background'].includes(run.name)) return true;
   if (run.name === 'search_web') return !!run.result?.results?.length;
   if (run.name === 'web_fetch') return true;
@@ -158,9 +252,10 @@ function hasDetail(run) {
 function Step({ run }) {
   const [open, setOpen] = useState(false);
   const { verb, target, title, extra, add, del, code } = describe(run);
+  const info = extensionOf(run);
   const expandable = hasDetail(run);
   const label = <>
-    {ICONS[run.name] ?? IDEA}
+    {ICONS[run.name] ?? (info?.kind === 'mcp' ? PLUG : info?.kind === 'skill' ? SKILL : IDEA)}
     <span className="work-text"><span className="work-verb">{verb}</span>{' '}
     <span className={`work-target${code ? ' is-code' : ''}`} title={title}>{target}</span>
     {extra && <span className="work-verb">{extra}</span>}</span>

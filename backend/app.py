@@ -30,9 +30,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import changes, config, download as download_mod, processes
+from backend import changes, config, download as download_mod, processes, skills
+from backend.mcp_servers import McpManager, router as mcp_router
 from backend.model import Phase, manager
 from backend.tool_chat import events as tool_events
+from backend.toolbox import Toolbox
 from backend.store import Store
 
 log = logging.getLogger("simpld.backend")
@@ -41,9 +43,15 @@ log = logging.getLogger("simpld.backend")
 @asynccontextmanager
 async def lifespan(_app):
     try:
+        # Returns at once; connectors come up in the background.
+        await mcp_manager.start()
         yield
     finally:
         await asyncio.to_thread(processes.stop_all)
+        try:
+            await mcp_manager.close()
+        except Exception:
+            log.exception("Could not shut the connectors down cleanly.")
         await manager.close()
 
 
@@ -74,6 +82,10 @@ app.add_middleware(
 )
 
 store = Store()
+mcp_manager = McpManager()
+# Most characters of connector (MCP) tool definitions sent with each message, so
+# a pile of connectors cannot crowd the conversation out of the model's context.
+MCP_TOOL_BUDGET = 32_000
 _state_lock = threading.Lock()
 _project = str(config.WORKSPACE)
 store.ensure_project(_project)
@@ -103,6 +115,7 @@ class ChatRun:
     project: str = ""
     permission_mode: str = "read_only"
     approvals: dict = field(default_factory=dict)
+    toolbox: Toolbox = field(default_factory=Toolbox)
 
 
 _active_chat: ChatRun | None = None
@@ -136,6 +149,7 @@ class SettingBody(BaseModel):
 
 class ApprovalBody(BaseModel):
     allow: bool
+    remember: bool = False  # "always allow" this tool from now on
 
 
 # --- helpers ---------------------------------------------------------------
@@ -178,6 +192,25 @@ def _begin_chat(body: ChatBody) -> ChatRun:
         return _active_chat
 
 
+# --- tool providers (skills, MCP) -------------------------------------------
+
+async def _tool_providers(project: str) -> list:
+    """Per-turn tool providers (see toolbox.py) for a chat in `project`."""
+    # Finding skills reads folders, which can be slow (a network drive): keep it off
+    # the event loop. The connectors' snapshot is taken on the loop that owns them.
+    found = await asyncio.to_thread(skills.provider, store, project)
+    return [found, mcp_manager.provider(MCP_TOOL_BUDGET)]
+
+
+async def _toolbox(project: str) -> Toolbox:
+    # A broken provider must never stop a message from being sent.
+    try:
+        return Toolbox(await _tool_providers(project))
+    except Exception:
+        log.exception("Could not set up extra tools; using the built-in ones.")
+        return Toolbox()
+
+
 def _finish_chat(run: ChatRun, reply: str) -> None:
     global _active_chat
     with _state_lock:
@@ -218,6 +251,10 @@ def _projects() -> list[dict]:
 
 
 # --- routes ----------------------------------------------------------------
+
+app.include_router(skills.router(store, _get_project))
+app.include_router(mcp_router(mcp_manager))
+
 
 @app.get("/api/health")
 def health() -> dict:
@@ -434,8 +471,10 @@ async def decide_permission(approval_id: str, body: ApprovalBody) -> dict:
     decision = run.approvals.get(approval_id) if run else None
     if decision is None or decision.done():
         raise HTTPException(status_code=409, detail="This question has already expired.")
-    decision.set_result(body.allow)
-    return {"id": approval_id, "allowed": body.allow}
+    remember = body.allow and body.remember
+    # tool_chat accepts a bare bool or {"allow", "remember"}.
+    decision.set_result({"allow": True, "remember": True} if remember else body.allow)
+    return {"id": approval_id, "allowed": body.allow, "remember": remember}
 
 
 @app.get("/api/processes")
@@ -502,7 +541,8 @@ async def chat(body: ChatBody) -> dict:
     conversation = run.conversation
     parts = []
     try:
-        async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, before_write=_change_recorder(run))) as events:
+        run.toolbox = await _toolbox(run.project)
+        async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, before_write=_change_recorder(run), toolbox=run.toolbox)) as events:
             async for event in events:
                 if event.get("reset"):
                     parts.clear()
@@ -536,6 +576,7 @@ async def chat_stream(body: ChatBody):
         parts = []
         error = None
         try:
+            run.toolbox = await _toolbox(run.project)
             chats = await asyncio.to_thread(store.summaries)
             yield f"data: {json.dumps({'conversation': run.conversation, 'project': run.project, 'chats': chats})}\n\n"
             if manager.phase != Phase.READY:
@@ -543,7 +584,7 @@ async def chat_stream(body: ChatBody):
                 # loading a model that is already on this computer.
                 on_disk = await asyncio.to_thread(download_mod.is_downloaded, manager.name)
                 yield f"data: {json.dumps({'model_status': 'loading' if on_disk else 'downloading'})}\n\n"
-            async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, run.approvals, _change_recorder(run))) as events:
+            async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, run.approvals, _change_recorder(run), toolbox=run.toolbox)) as events:
                 async for event in events:
                     if event.get("reset"):
                         parts.clear()

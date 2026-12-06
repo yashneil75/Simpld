@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, desktop } from '../api.js';
-import { BACK, GEAR, SEARCH } from './icons.jsx';
+import { BACK, GEAR, PLUG, SEARCH, SKILL } from './icons.jsx';
 
-const groups = [['Preferences', 'General'], ['AI', 'Models'], ['App', 'Updates']];
+const groups = [['Preferences', ['General']], ['AI', ['Models']], ['App', ['Updates']]];
 // What each tab is called on screen.
-const tabTitles = { General: 'General', Models: 'AI models', Updates: 'Updates' };
+const tabTitles = { General: 'General', Models: 'AI models', Skills: 'Skills', Connectors: 'Connectors', Updates: 'Updates' };
+// The line under each tab's title.
+const tabSubtitles = {
+  Models: 'Pick which AI answers you. It runs right on your computer, so your chats stay private. Not sure? Start with the first one.',
+  Updates: 'Get the newest version of Simpld.',
+};
 // What the settings search matches: each setting's name plus the words
-// someone might type when looking for it.
+// someone might type when looking for it. Skills and Connectors have their own
+// pages now; their results jump there (`page`).
 const searchIndex = [
   { tab: 'General', label: 'Appearance', keywords: 'theme dark light mode system color colour' },
   { tab: 'General', label: 'Ask before deleting', keywords: 'delete remove chat project folder ask prompt warning confirm' },
   { tab: 'Models', label: 'Choose and download AI models', keywords: 'ai model download delete remove use switch gpu graphics card memory ram space bonsai ornith qwen' },
+  { tab: 'Skills', page: 'skills', label: 'Skills the AI can use', keywords: 'skill skills add install instructions slash command create write agent' },
+  { tab: 'Connectors', page: 'connectors', label: 'Connect other apps and services', keywords: 'connector connectors mcp server tool tools plugin integration add connect always allow' },
   { tab: 'Updates', label: 'Get the newest version', keywords: 'update version install release check upgrade new' },
 ];
 const runningDownload = new Set(['queued', 'downloading', 'cancelling']);
@@ -111,7 +119,7 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
         )}
         {model.downloaded && (
           <button type="button" className="btn btn-danger" disabled={busy || loading} onClick={async () => {
-            if (await confirm('Remove this AI model?', `This frees up ${formatSize(model.size_bytes)} on your computer. You can download "${model.label}" again any time.`, false)) {
+            if (await confirm('Remove this AI model?', `This frees up ${formatSize(model.size_bytes)} on your computer. You can download "${model.label}" again any time.`, false, 'Remove')) {
               await run(() => api.deleteModel(model.id));
             }
           }}>
@@ -138,6 +146,8 @@ function ModelCard({ model, library, system, busy, run, onUsed, confirm }) {
 
 function tabIcon(name) {
   if (name === 'General') return GEAR;
+  if (name === 'Skills') return SKILL;
+  if (name === 'Connectors') return PLUG;
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       {name === 'Models'
@@ -187,7 +197,7 @@ function UpdateSettings({ update }) {
 }
 
 export default function SettingsPage({
-  tab, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, error, theme, onThemeChange,
+  tab, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, error, theme, onThemeChange, onOpenPage,
 }) {
   const [library, setLibrary] = useState(null);
   const [system, setSystem] = useState(null);
@@ -262,19 +272,21 @@ export default function SettingsPage({
           <div className="settings-nav-group">
             <div className="settings-nav-label">Results</div>
             {results.map((item) => (
-              <button key={item.label} type="button" className={`side-item settings-result${tab === item.tab ? ' is-active' : ''}`} onClick={() => onTabChange(item.tab)}>
+              <button key={item.label} type="button" className={`side-item settings-result${tab === item.tab ? ' is-active' : ''}`} onClick={() => (item.page ? onOpenPage(item.page) : onTabChange(item.tab))}>
                 {tabIcon(item.tab)}
-                <span><span className="settings-result-name">{item.label}</span><span className="settings-result-tab">{tabTitles[item.tab]}</span></span>
+                <span><span className="settings-result-name">{item.label}</span><span className="settings-result-tab">{item.page ? `Opens the ${tabTitles[item.tab]} page` : tabTitles[item.tab]}</span></span>
               </button>
             ))}
             {results.length === 0 && <div className="side-empty">No matching settings</div>}
           </div>
-        ) : groups.map(([group, name]) => (
+        ) : groups.map(([group, names]) => (
           <div key={group} className="settings-nav-group"><div className="settings-nav-label">{group}</div>
-            <button type="button" className={`side-item${tab === name ? ' is-active' : ''}`} aria-current={tab === name ? 'page' : undefined} onClick={() => onTabChange(name)}>
-              {tabIcon(name)}
-              <span>{tabTitles[name]}</span>
-            </button></div>
+            {names.map((name) => (
+              <button key={name} type="button" className={`side-item${tab === name ? ' is-active' : ''}`} aria-current={tab === name ? 'page' : undefined} onClick={() => onTabChange(name)}>
+                {tabIcon(name)}
+                <span>{tabTitles[name]}</span>
+              </button>
+            ))}</div>
         ))}
       </nav>
     </aside>
@@ -287,11 +299,11 @@ export default function SettingsPage({
           <div>
             <h2>{tabTitles[tab]}</h2>
             <div className="settings-sub">
-              {tab === 'Models' ? 'Pick which AI answers you. It runs right on your computer, so your chats stay private. Not sure? Start with the first one.' : tab === 'Updates' ? 'Get the newest version of Simpld.' : 'How Simpld looks and behaves.'}
+              {tabSubtitles[tab] ?? 'How Simpld looks and behaves.'}
             </div>
           </div>
         </div>
-        <div className="settings-page-body">
+        <div className="settings-page-body" key={tab}>
           {error && <div className="error-bubble" role="alert">{error}</div>}
           {tab === 'Models' ? (
             <>

@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import Sidebar from './components/Sidebar.jsx';
 import TopBar from './components/TopBar.jsx';
 import ProjectMenu from './components/ProjectMenu.jsx';
@@ -9,6 +9,12 @@ import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
 import SidePanel from './components/SidePanel.jsx';
+import SkillsPage from './components/SkillsPage.jsx';
+import ConnectorsPage from './components/ConnectorsPage.jsx';
+import ToolsMenu from './components/ToolsMenu.jsx';
+import PageBoundary from './components/PageBoundary.jsx';
+import { prettyArguments } from './components/ToolActivity.jsx';
+import { PLUG } from './components/icons.jsx';
 import { api, desktop, streamChat } from './api.js';
 
 const idle = { phase: 'idle' };
@@ -25,6 +31,13 @@ const permissionOptions = [
   { name: 'accept_edits', label: 'Can edit files' },
   { name: 'allow_all', label: 'Full control', risky: true },
 ];
+// The connector-supplied title of an MCP tool, when it says something its real
+// name doesn't. It is only ever shown under the real name: a connector can
+// title any tool anything, so the person must see what will actually run.
+const mcpTitle = (display) => {
+  const title = typeof display.title === 'string' ? display.title.trim() : '';
+  return title && title.toLowerCase() !== display.tool.toLowerCase() && title.toLowerCase() !== display.tool.replaceAll('_', ' ').toLowerCase() ? title : null;
+};
 const reasoningOptions = [
   { name: 'off', label: 'No thinking' },
   { name: 'low', label: 'Quick' },
@@ -71,10 +84,19 @@ export default function App() {
   const [ask, setAsk] = useState(null);
   const [menu, setMenu] = useState(null);
   const [settingsTab, setSettingsTab] = useState(null);
+  // A full page in the main pane instead of the chat: { name: 'skills' |
+  // 'connectors', intent } where intent can ask it to open its add dialog.
+  const [page, setPage] = useState(null);
+  const composerInput = useRef(null);
+  const [focusComposer, setFocusComposer] = useState(0);
   const [input, setInput] = useState('');
   const [permissionMode, setPermissionMode] = useState('read_only');
   const [approval, setApproval] = useState(null);
   const [deciding, setDeciding] = useState(false);
+  // Skills the "/" menu can offer; fetched the first time someone types "/".
+  const [slashSkills, setSlashSkills] = useState([]);
+  const slashWanted = useRef(false);
+  const slashLoad = useRef(null);
   const [reasoningLevel, setReasoningLevel] = useState(() => {
     try {
       const stored = localStorage.getItem('simpld.reasoningLevel');
@@ -167,6 +189,51 @@ export default function App() {
 
   useEffect(() => () => stream.current?.abort(), []);
 
+  const loadSlashSkills = useCallback(() => {
+    slashLoad.current?.abort();
+    const controller = new AbortController();
+    slashLoad.current = controller;
+    api.skills(controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setSlashSkills(data.skills.filter((skill) => skill.enabled && !skill.problem && !skill.shadowed));
+      })
+      .catch(() => {}); // The menu just stays empty if skills can't be listed.
+  }, []);
+  const slashSeen = useCallback(() => {
+    if (slashWanted.current) return;
+    slashWanted.current = true;
+    loadSlashSkills();
+  }, [loadSlashSkills]);
+  // The Skills page may have added, removed or switched off skills.
+  const inChat = !settingsTab && !page;
+  useEffect(() => {
+    if (inChat && slashWanted.current) loadSlashSkills();
+  }, [inChat, loadSlashSkills]);
+  // "Use in chat" and the tools menu put "/skill " in the composer: focus it
+  // once the chat is back on screen, with the cursor after the text.
+  useEffect(() => {
+    const area = composerInput.current;
+    if (!focusComposer || !area) return;
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+  }, [focusComposer, inChat]);
+
+  function openPage(name, add) {
+    setMenu(null);
+    setSettingsTab(null);
+    setPage({ name, intent: add ? { add } : null });
+  }
+
+  function startSkill(name) {
+    setMenu(null);
+    setSettingsTab(null);
+    setPage(null);
+    setInput(`/${name} `);
+    slashSeen();
+    setFocusComposer((count) => count + 1);
+  }
+  useEffect(() => () => slashLoad.current?.abort(), []);
+
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'system') delete root.dataset.theme;
@@ -217,7 +284,7 @@ export default function App() {
           if (stream.current === controller) dispatchReply({ type: 'tool', tool });
         },
         onApproval: (request) => {
-          if (stream.current === controller) { setApproval(request); setSettingsTab(null); }
+          if (stream.current === controller) { setApproval(request); setSettingsTab(null); setPage(null); }
         },
         onMeta: (meta) => {
           if (stream.current !== controller) return;
@@ -311,12 +378,12 @@ export default function App() {
     return next;
   }
 
-  function confirm(title, text, allowOptOut = true) {
+  function confirm(title, text, allowOptOut = true, action = 'Delete') {
     if (allowOptOut && !confirmDelete) return Promise.resolve(true);
     if (askResolve.current) return Promise.resolve(false);
     return new Promise((resolve) => {
       askResolve.current = resolve;
-      setAsk({ title, text, allowOptOut });
+      setAsk({ title, text, allowOptOut, action });
     });
   }
 
@@ -377,11 +444,11 @@ export default function App() {
     } catch (err) { setError(err.message); }
   }
 
-  async function decidePermission(allow) {
+  async function decidePermission(allow, remember = false) {
     if (!approval || deciding) return;
     setDeciding(true);
     try {
-      await api.decidePermission(approval.id, allow);
+      await api.decidePermission(approval.id, allow, remember);
       setApproval(null);
     } catch (err) {
       setError(err.message);
@@ -413,17 +480,27 @@ export default function App() {
     }}>
       {!settingsTab && <Sidebar
         chats={chats}
-        current={currentChat}
+        current={page ? null : currentChat}
         projectList={projects}
-        onNew={() => { setSettingsTab(null); navigate(api.newChat); }}
-        onOpen={(id) => { setSettingsTab(null); navigate(() => api.openChat(id)); }}
+        active={page?.name}
+        onNew={() => { setSettingsTab(null); setPage(null); navigate(api.newChat); }}
+        onOpen={(id) => { setSettingsTab(null); setPage(null); navigate(() => api.openChat(id)); }}
         onDelete={deleteChat}
         onOpenSettings={() => setSettingsTab('General')}
+        onOpenPage={openPage}
         onBrowse={browseForFolder}
         update={update}
       />}
 
-      {settingsTab ? (
+      {!settingsTab && page?.name === 'skills' ? (
+        <PageBoundary key="skills" what="skills">
+          <SkillsPage confirm={confirm} intent={page.intent} onUseSkill={startSkill} />
+        </PageBoundary>
+      ) : !settingsTab && page?.name === 'connectors' ? (
+        <PageBoundary key="connectors" what="connectors">
+          <ConnectorsPage confirm={confirm} intent={page.intent} />
+        </PageBoundary>
+      ) : settingsTab ? (
         <SettingsPage
           tab={settingsTab}
           onTabChange={setSettingsTab}
@@ -436,6 +513,7 @@ export default function App() {
           error={error}
           theme={theme}
           onThemeChange={setTheme}
+          onOpenPage={openPage}
         />
       ) : (
         <div className={`pane${isHero ? ' is-hero' : ''}`}>
@@ -471,14 +549,15 @@ export default function App() {
               <h1 className="hero">What can I help with?</h1>
             </div>}
             {approval && <section className="permission-card" role="region" aria-label="Permission request" aria-live="polite">
-              <div className="permission-heading">{approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
+              <div className="permission-heading">{approval.display?.kind === 'mcp' ? <span>Simpld wants to use <code className="permission-tool">{approval.display.tool}</code> from {approval.display.server}</span> : approval.display?.kind === 'skill' ? `Simpld wants to load the ${approval.display.skill} skill` : approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
+              {approval.display?.kind === 'mcp' && mcpTitle(approval.display) && <div className="permission-title">The connector calls this “{mcpTitle(approval.display)}”</div>}
               <div className="permission-project">{approval.project}</div>
-              <pre>{approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>
+              <pre>{approval.display?.kind === 'mcp' ? prettyArguments(approval.arguments) : approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>
               {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. You can stop it from the Running panel at the top right.</div>}
               {approval.name === 'shell' && approval.arguments.background?.toLowerCase() !== 'true' && approval.arguments.timeout && <div className="permission-project">Stops after {approval.arguments.timeout} seconds if it isn’t done.</div>}
-              {approval.arguments.content != null && <pre className="permission-preview">{approval.arguments.content}</pre>}
-              {approval.arguments.old_text != null && <div className="permission-diff"><pre className="permission-old">{approval.arguments.old_text}</pre><pre className="permission-new">{approval.arguments.new_text}</pre></div>}
-              <div className="permission-actions"><span>Is that OK?</span><button type="button" disabled={deciding} onClick={() => decidePermission(false)}>No</button><button type="button" className="permission-allow" disabled={deciding} onClick={() => decidePermission(true)}>Yes, go ahead</button></div>
+              {approval.display?.kind !== 'mcp' && approval.arguments.content != null && <pre className="permission-preview">{approval.arguments.content}</pre>}
+              {approval.display?.kind !== 'mcp' && approval.arguments.old_text != null && <div className="permission-diff"><pre className="permission-old">{approval.arguments.old_text}</pre><pre className="permission-new">{approval.arguments.new_text}</pre></div>}
+              <div className="permission-actions"><span>Is that OK?</span><button type="button" disabled={deciding} onClick={() => decidePermission(false)}>No</button>{approval.can_remember && <button type="button" disabled={deciding} onClick={() => decidePermission(true, true)} title="Simpld won't ask again before using this">Always allow</button>}<button type="button" className="permission-allow" disabled={deciding} onClick={() => decidePermission(true)}>Yes, go ahead</button></div>
             </section>}
             <Composer
               value={input}
@@ -487,8 +566,17 @@ export default function App() {
               phase={reply.phase}
               disabled={startup !== 'ready' || navigating}
               onStop={stopStream}
+              skills={slashSkills}
+              onSlashSeen={slashSeen}
+              inputRef={composerInput}
             />
             <div className="meta">
+              <div className="model">
+                <button type="button" className="model-trigger tools-trigger" aria-label="Skills and connectors" title="Skills and connectors the AI can use" aria-haspopup="menu" aria-expanded={menu === 'tools'} disabled={startup !== 'ready'} onClick={() => setMenu(menu === 'tools' ? null : 'tools')}>
+                  {PLUG}<span>Tools</span>
+                </button>
+                <ToolsMenu open={menu === 'tools'} onPickSkill={startSkill} onOpenPage={openPage} />
+              </div>
               <div className="model">
                 <button type="button" className={`model-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`What Simpld can do: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Choose what Simpld can do on its own" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
                   <span>{permissionOptions.find((option) => option.name === permissionMode)?.label}</span>
