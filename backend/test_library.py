@@ -34,25 +34,23 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
         self.assertEqual(ornith["repo"], "ornith-ai/Ornith-1.5-9B-GGUF")
         self.assertEqual(ornith["quant"], "Q5_K_M")
-        self.assertEqual(lfm3["id"], LFM3)
-        self.assertEqual(lfm3["quant"], "i1-Q6_K")
+        self.assertEqual(qwen["repo"], "mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF")
+        self.assertEqual(config.MODELS[qwen["id"]]["file"], "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf")
+        self.assertEqual(qwen["quant"], "i1-Q4_K_M")
 
     @patch("backend.download.requests.get")
-    def test_lfm3_omni_takes_its_projector_from_the_plain_quant_repo(self, get):
-        spec = config.MODELS[LFM3]
-        self.assertEqual(spec["repo"], "mradermacher/lfm3-omni-2b-abliterated-heretic-v2-i1-GGUF")
-        self.assertEqual(download.remote_files(LFM3), [
-            "lfm3-omni-2b-abliterated-heretic-v2.i1-Q6_K.gguf",
-            "lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf",
+    def test_qwen35_takes_its_projector_from_the_plain_quant_repo(self, get):
+        self.assertEqual(download.remote_files("Qwen3.5-4B"), [
+            "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf",
+            "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
         ])
         result = get.return_value.__enter__.return_value
         result.headers = {"Content-Length": "4"}
         result.iter_content.side_effect = lambda **_kwargs: iter([b"GGUF"])
-        download.download(LFM3)
-        urls = [call.args[0] for call in get.call_args_list]
-        self.assertEqual(urls, [
-            "https://huggingface.co/mradermacher/lfm3-omni-2b-abliterated-heretic-v2-i1-GGUF/resolve/main/lfm3-omni-2b-abliterated-heretic-v2.i1-Q6_K.gguf",
-            "https://huggingface.co/mradermacher/lfm3-omni-2b-abliterated-heretic-v2-GGUF/resolve/main/lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf",
+        download.download("Qwen3.5-4B")
+        self.assertEqual([call.args[0] for call in get.call_args_list], [
+            "https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf",
+            "https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
         ])
 
     def test_qwen4_is_the_gsq_rco_iq3_xxs(self):
@@ -105,7 +103,7 @@ class LibraryTest(unittest.TestCase):
                 self.assertNotIn(old, config.MODELS)
                 self.assertTrue(new is None or new in config.MODELS)
         self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-Q6"], QWEN4)
-        self.assertEqual(config.RETIRED_MODELS["Qwen3.5-4B"], LFM3)
+        self.assertEqual(config.RETIRED_MODELS["LFM3-Omni-2B-Heretic"], "Qwen3.5-4B")
 
     def test_reaper_deletes_only_retired_weights(self):
         qwen = config.MODEL_DIR / "Qwen3.5-4B"

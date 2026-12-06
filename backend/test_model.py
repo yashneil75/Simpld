@@ -344,13 +344,13 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         await self.runtime.close()
         folder = config.MODEL_DIR / "LFM3-Omni-2B-Heretic"
         folder.mkdir()
-        weights = folder / "lfm3-omni-2b-abliterated-heretic-v2.i1-Q6_K.gguf"
+        weights = folder / "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf"
         weights.write_bytes(b"GGUF")
-        (folder / "lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf").write_bytes(b"GGUF")
+        (folder / "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf").write_bytes(b"GGUF")
         with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=weights)):
             await self.load()
         arguments = self.started[-1]
-        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf").resolve()))
+        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf").resolve()))
         self.assertTrue(self.runtime.sees_images)
 
     async def test_bmoe_server_gets_its_projector(self):
