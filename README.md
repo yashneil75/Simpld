@@ -71,8 +71,8 @@ routing records, measured plans, backend packs such as CUDA) lives in
 python -m backend.download Qwen3.5-4B
 ```
 
-Simpld uses up to a 256K context for text chat with Q4 KV caching (128K for
-Qwen 4, whose KV cache shares RAM with the expert cache). On smaller
+Simpld uses up to a 256K context for text chat with Q4 KV caching (Qwen 4's
+KV cache is q8_0 and shares RAM with its expert cache). On smaller
 GPUs it shortens the context to fit (never below 120K) before using the CPU.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
