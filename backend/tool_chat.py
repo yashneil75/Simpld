@@ -220,7 +220,7 @@ async def _run_call(toolbox, call, activity, outcome, project, permission_mode, 
     yield {"tool": dict(entry)}
     try:
         arguments = toolbox.prepare(name, call["arguments"])
-        if not toolbox.auto(name, permission_mode):
+        if not toolbox.auto(name, permission_mode, arguments):
             if approvals is None:
                 raise PermissionError("User approval is required for this tool.")
             decision = asyncio.get_running_loop().create_future()

@@ -8,12 +8,14 @@ endpoint on 127.0.0.1 and hands its address and token to this process as
 SIMPLD_BROWSER_URL and SIMPLD_BROWSER_TOKEN. Without them (the backend run on
 its own) there are no browser tools. A toolbox provider (see toolbox.py).
 """
+import base64
 import json
 import os
+from pathlib import Path
 
 import httpx
 
-from backend.local_tools import schema
+from backend.local_tools import file_path, schema
 
 TIMEOUT = 60
 ALWAYS_ALLOW = "browser_always_allow"  # setting: browser tools that need no approval
@@ -32,7 +34,9 @@ TOOLS = [
     schema("browser_scroll", "Scroll the page in the browser panel. Returns the page text.",
            {"direction": "up, down, left or right (default down)"}, []),
     schema("browser_screenshot", "Take a picture of what the browser panel shows, to look at a page's layout, "
-           "images or anything its text leaves out.", {}, []),
+           "images or anything its text leaves out. Give save_to to also keep the picture as a file.",
+           {"save_to": "Optional file path to save the screenshot to (a .jpg; relative paths use the current "
+                       "project; parent folders are created; an existing file is replaced)"}, []),
 ]
 NAMES = {tool["function"]["name"] for tool in TOOLS}
 # Reading and moving around a page never asks first; clicking and typing can
@@ -95,11 +99,16 @@ class BrowserProvider:
             prepared["submit"] = _flag(arguments.get("submit", ""), "submit")
             if len(prepared["text"]) > 20000:
                 raise ValueError("text is too long.")
+        if name == "browser_screenshot" and prepared.get("save_to", "x")[-4:].lower() not in {"", ".jpg", "jpeg"}                 and prepared.get("save_to"):
+            raise ValueError("save_to must end in .jpg or .jpeg: screenshots are saved as JPEG.")
         if name == "browser_navigate" and not prepared["url"]:
             raise ValueError("Give an address to open.")
         return prepared
 
-    def auto(self, name, permission_mode):
+    def auto(self, name, permission_mode, arguments=None):
+        if name == "browser_screenshot" and (arguments or {}).get("save_to"):
+            # Saving writes a file: it needs the same permission as write_file.
+            return permission_mode in {"accept_edits", "allow_all"}
         return name in READING or permission_mode == "allow_all" or name in self._always()
 
     def remember(self, name):
@@ -116,6 +125,10 @@ class BrowserProvider:
             raise RuntimeError("The browser panel is only available in the Simpld desktop app.")
         url, token = self._endpoint
         action = name.removeprefix("browser_")
+        save_to = arguments.get("save_to") if name == "browser_screenshot" else None
+        if save_to:
+            arguments = {key: value for key, value in arguments.items() if key != "save_to"}
+            target = file_path({"path": save_to}, project or ".")
         async with httpx.AsyncClient(timeout=TIMEOUT, trust_env=False) as client:
             try:
                 response = await client.post(f"{url}/action", headers={"Authorization": f"Bearer {token}"},
@@ -131,6 +144,11 @@ class BrowserProvider:
         if isinstance(result, dict) and "page" in result:
             # Page text is the page's, not the person's: label it so.
             result = {"untrusted_page_content": True, **result}
+        if save_to and isinstance(result, dict) and result.get("images"):
+            data = result["images"][0].partition(",")[2]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(base64.b64decode(data))
+            result = {**result, "saved_to": str(target)}
         return result
 
 
