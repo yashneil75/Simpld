@@ -207,6 +207,21 @@ code, pre, kbd { font-family: var(--mono); }
 }
 
 .sidebar-logo { flex: none; width: 24px; height: 24px; }
+.sidebar-close { margin-left: auto; }
+.sidebar-close svg { width: 16px; height: 16px; }
+
+/* The closed sidebar: a slim rail with Open and New chat. */
+.sidebar-rail {
+  flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  width: 48px; padding: 10px 0; border-right: 1px solid var(--line); background: var(--side);
+}
+.rail-button {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer;
+}
+.rail-button svg { width: 17px; height: 17px; }
+.rail-button:hover { background: var(--surface-2); color: var(--ink); }
+.rail-button.is-active { background: var(--surface-3); color: var(--accent); }
 
 .sidebar-title {
   color: var(--ink);
@@ -1547,6 +1562,17 @@ button.work-step-head:hover { background: var(--surface-2); }
 .lib-row-side { flex: none; display: flex; align-items: center; gap: 10px; padding-right: 18px; }
 .lib-row.is-inactive .lib-row-name { color: var(--body); }
 .lib-state { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+/* A group of skills that came together: one row with a switch for them all,
+   opening onto its skills. */
+.lib-group { border-top: 1px solid var(--line); }
+.lib-group:first-child { border-top: 0; }
+.lib-group > .lib-group-head { border-top: 0; }
+.lib-group-caret { flex: none; width: 12px; color: var(--muted); font-size: 16px; line-height: 1; transition: transform .15s; }
+.lib-group.is-open .lib-group-caret { transform: rotate(90deg); }
+.lib-group-list { margin: 0; padding: 0; list-style: none; background: var(--side); }
+.lib-group-list .lib-row { border-top: 1px solid var(--line); }
+.lib-group-list .lib-row:first-child { border-top: 1px solid var(--line); }
+.lib-group-list .lib-row-main { padding-left: 42px; }
 .lib-list-empty { padding: 18px; color: var(--muted); font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 
 .lib-tag {
@@ -1907,6 +1933,10 @@ a.md-image-link { color: var(--accent-ink); }
 .tools-conn { padding: 7px 10px; }
 .tools-skills { max-height: 13rem; overflow-y: auto; }
 .tools-skill { padding: 6px 10px; }
+.tools-group { padding: 7px 10px; }
+.tools-group .tools-icon { width: 24px; height: 24px; border-radius: 8px; }
+.tools-group .tools-icon svg { width: 13px; height: 13px; }
+.tools-group-skill { padding: 6px 10px 6px 22px; }
 .tools-add { align-items: flex-start; padding: 9px 10px; }
 .tools-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink); }
 .tools-icon svg { width: 15px; height: 15px; }
@@ -1978,6 +2008,22 @@ a.md-image-link { color: var(--accent-ink); }
 }
 
 .panel-toggles { display: flex; align-items: center; gap: 2px; }
+.side-panel { position: relative; min-width: 240px; max-width: max(240px, calc(100% - 420px)); }
+
+/* The drag handle on a side panel's left edge (PanelResizer.jsx): a wide
+   invisible grip over the border, with a line that shows on hover or drag. */
+.panel-resizer {
+  position: absolute; z-index: 5; top: 0; bottom: 0; left: -4px; width: 8px;
+  cursor: col-resize; touch-action: none; outline: none;
+}
+.panel-resizer::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px;
+  background: transparent; transition: background .12s;
+}
+.panel-resizer:hover::after, .panel-resizer:focus-visible::after,
+body.is-resizing .panel-resizer::after { background: var(--accent); }
+body.is-resizing { cursor: col-resize; user-select: none; }
+body.is-resizing webview, body.is-resizing iframe { pointer-events: none; }
 .side-panel.is-changes { width: 30rem; }
 .panel-head { padding: 12px 14px 6px; color: var(--ink); font-family: var(--sans); font-size: 13px; font-weight: 600; }
 
@@ -2169,7 +2215,38 @@ a.md-image-link { color: var(--accent-ink); }
 .diff .diff-line-del { background: var(--danger-wash); color: var(--danger-text); }
 .diff .diff-hunk { color: var(--muted); background: var(--surface-2); }
 
+/* Browser panel: the AI's browser (BrowserPanel.jsx). A hidden one (another
+   panel or chat on screen) stays mounted, tucked behind the app rather than
+   moved off screen: Chromium paints only what is in the viewport, and a page it
+   doesn't paint can't be screenshotted. */
+.side-panel.is-browser { position: relative; width: 34rem; }
+.side-panel.is-browser.is-offstage {
+  position: fixed; left: 0; top: 0; z-index: -1; width: 1280px; height: 720px; max-width: none;
+  pointer-events: none; visibility: visible;
+}
+.browser-bar { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.browser-bar .side-icon:disabled { opacity: .4; cursor: default; }
+.browser-forward svg { transform: scaleX(-1); }
+.browser-address {
+  flex: 1; min-width: 0; height: 28px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+  color: var(--ink); font: 12.5px var(--sans); outline: none;
+}
+.browser-address:focus { border-color: var(--line-strong); }
+.browser-page { position: relative; flex: 1; min-height: 0; background: #fff; }
+.browser-view { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.browser-empty {
+  position: absolute; inset: 0; margin: 0; padding: 24px; display: grid; place-items: center;
+  background: var(--side); color: var(--muted); text-align: center; line-height: 1.5; pointer-events: none;
+}
+.browser-progress {
+  position: absolute; z-index: 1; top: 0; left: 0; height: 2px; width: 40%;
+  background: var(--accent, var(--ink)); animation: browser-progress 1.1s ease-in-out infinite;
+}
+@keyframes browser-progress { from { left: -40%; } to { left: 100%; } }
+
 @media (max-width: 900px) {
   .side-panel { width: 15rem; }
   .side-panel.is-changes { width: 20rem; }
+  .side-panel.is-browser { width: 24rem; }
 }

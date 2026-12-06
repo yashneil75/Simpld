@@ -4,18 +4,21 @@ import { useMounted } from '../hooks/useMounted.js';
 import { useMenuKeys } from '../hooks/useMenuKeys.js';
 import { StatusDot, statusOf } from './ConnectorBits.jsx';
 import { PLUG, PLUS, SKILL } from './icons.jsx';
+import { groupSkills, groupState, switchable } from './skillGroups.js';
 
 const clip = (text = '', size = 64) => (text.length > size ? `${text.slice(0, size - 1)}…` : text);
 
-/* The composer's "Tools" popover: connectors with a quick on/off, the skills
- * that are on (picking one starts a /skill message), and the ways to the two
- * pages. It loads when opened and keeps connector states fresh while open. */
-export default function ToolsMenu({ open, onPickSkill, onOpenPage }) {
+/* The composer's "Tools" popover: connectors with a quick on/off, skill groups
+ * with a quick on/off, the skills that are on (picking one starts a /skill
+ * message), and the ways to the two pages. It loads when opened and keeps
+ * connector states fresh while open. */
+export default function ToolsMenu({ open, onPickSkill, onOpenPage, onSkillsChanged }) {
   const mounted = useMounted();
   const [skills, setSkills] = useState(null);
   const [servers, setServers] = useState(null);
   const [pending, setPending] = useState({});
   const [error, setError] = useState('');
+  const [skillError, setSkillError] = useState('');
   const ref = useMenuKeys(open && skills != null && servers != null);
 
   useEffect(() => {
@@ -23,8 +26,9 @@ export default function ToolsMenu({ open, onPickSkill, onOpenPage }) {
     const controller = new AbortController();
     let timer;
     setError('');
+    setSkillError('');
     api.skills(controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setSkills(data.skills.filter((skill) => skill.enabled && !skill.problem && !skill.shadowed)); })
+      .then((data) => { if (!controller.signal.aborted) setSkills(data.skills.filter((skill) => !skill.problem && !skill.shadowed)); })
       .catch(() => { if (!controller.signal.aborted) setSkills((current) => current ?? []); });
     async function poll() {
       try {
@@ -54,9 +58,37 @@ export default function ToolsMenu({ open, onPickSkill, onOpenPage }) {
     }
   }
 
+  // A whole skill group on or off. Shown at once; put back if it fails.
+  async function toggleGroup(group) {
+    const value = groupState(group) === 'off';
+    const ids = new Set(switchable(group).map((skill) => skill.id));
+    const before = skills;
+    setSkillError('');
+    setSkills((current) => current.map((skill) => (ids.has(skill.id) ? { ...skill, enabled: value } : skill)));
+    try {
+      await api.setSkillsEnabled([...ids], value);
+      onSkillsChanged?.();
+    } catch (err) {
+      if (!mounted.current) return;
+      setSkills(before);
+      setSkillError(err.message);
+    }
+  }
+
   if (!open) return null;
   const loading = skills == null || servers == null;
-  const empty = !loading && skills.length === 0 && servers.length === 0;
+  const { groups, loose } = groupSkills(skills ?? []);
+  const looseOn = loose.filter((skill) => skill.enabled);
+  const anySkills = groups.length > 0 || looseOn.length > 0;
+  const empty = !loading && !anySkills && servers.length === 0;
+  const skillButton = (skill, className) => (
+    <button key={skill.id} type="button" role="menuitem" className={`menu-option ${className}`} onClick={() => onPickSkill(skill.name)} title={skill.description}>
+      <span className="opt-text">
+        <span className="opt-name">/{skill.name}</span>
+        {skill.description && <span className="opt-sub">{clip(skill.description)}</span>}
+      </span>
+    </button>
+  );
 
   return (
     <div className="menu selector-popover tools-menu">
@@ -73,7 +105,7 @@ export default function ToolsMenu({ open, onPickSkill, onOpenPage }) {
               </button>
               <button type="button" role="menuitem" className="menu-option tools-add" onClick={() => onOpenPage('connectors', 'choose')}>
                 <span className="tools-icon">{PLUG}</span>
-                <span className="opt-text"><span className="opt-name">Add a connector</span><span className="opt-sub">Your files, a web browser and more</span></span>
+                <span className="opt-text"><span className="opt-name">Add a connector</span><span className="opt-sub">Your files, apps and more</span></span>
               </button>
             </>
           )}
@@ -99,25 +131,38 @@ export default function ToolsMenu({ open, onPickSkill, onOpenPage }) {
             </div>
           )}
 
-          {!empty && skills.length > 0 && (
+          {!empty && anySkills && (
             <div role="group" aria-labelledby="tools-skills">
               <div className="tools-head" id="tools-skills">Skills <span className="tools-head-hint">pick one to use it</span></div>
               <div className="tools-skills">
-                {skills.map((skill) => (
-                  <button key={skill.id} type="button" role="menuitem" className="menu-option tools-skill" onClick={() => onPickSkill(skill.name)} title={skill.description}>
-                    <span className="opt-text">
-                      <span className="opt-name">/{skill.name}</span>
-                      {skill.description && <span className="opt-sub">{clip(skill.description)}</span>}
-                    </span>
-                  </button>
-                ))}
+                {groups.map((group) => {
+                  const state = groupState(group);
+                  const on = group.skills.filter((skill) => skill.enabled);
+                  return (
+                    <div key={group.key} role="group" aria-label={group.label}>
+                      <button type="button" role="menuitemcheckbox" aria-checked={state === 'mixed' ? 'mixed' : state === 'on'}
+                        className="menu-option tools-conn tools-group" onClick={() => toggleGroup(group)}
+                        title={state === 'off' ? 'Turn them all on' : 'Turn them all off'}>
+                        <span className="tools-icon">{SKILL}</span>
+                        <span className="opt-text">
+                          <span className="opt-name">{group.label}</span>
+                          <span className="opt-sub">{state === 'off' ? `${group.skills.length} skills, all off` : `${on.length} of ${group.skills.length} on`}</span>
+                        </span>
+                        <span className={`mini-switch${state !== 'off' ? ' is-on' : ''}`} aria-hidden="true" />
+                      </button>
+                      {on.map((skill) => skillButton(skill, 'tools-skill tools-group-skill'))}
+                    </div>
+                  );
+                })}
+                {looseOn.map((skill) => skillButton(skill, 'tools-skill'))}
               </div>
+              {skillError && <div className="tools-error" role="alert">{skillError}</div>}
             </div>
           )}
 
           {!empty && (
             <div className="tools-foot">
-              {skills.length === 0 && <button type="button" role="menuitem" className="menu-option tools-link" onClick={() => onOpenPage('skills', 'browse')}>{PLUS}<span>Add a skill</span></button>}
+              {!anySkills && <button type="button" role="menuitem" className="menu-option tools-link" onClick={() => onOpenPage('skills', 'browse')}>{PLUS}<span>Add a skill</span></button>}
               {servers.length === 0 && <button type="button" role="menuitem" className="menu-option tools-link" onClick={() => onOpenPage('connectors', 'choose')}>{PLUS}<span>Add a connector</span></button>}
               <button type="button" role="menuitem" className="menu-option tools-link" onClick={() => onOpenPage('skills')}>{SKILL}<span>Manage skills</span></button>
               <button type="button" role="menuitem" className="menu-option tools-link" onClick={() => onOpenPage('connectors')}>{PLUG}<span>Manage connectors</span></button>

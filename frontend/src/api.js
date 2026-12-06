@@ -47,6 +47,7 @@ export const api = {
   skills: (signal) => req('/api/skills', { signal }),
   skill: (id, signal) => req(`/api/skills/${seg(id)}`, { signal }),
   setSkillEnabled: (id, value) => put(`/api/skills/${seg(id)}/enabled`, { value }),
+  setSkillsEnabled: (ids, value) => put('/api/skills/enabled', { ids, value }),
   removeSkill: (id) => remove(`/api/skills/${seg(id)}`),
   searchSkills: (q, signal) => req(`/api/skills/search?q=${encodeURIComponent(q)}`, { signal }),
   inspectSkills: (source, signal) => req('/api/skills/inspect', { method: 'POST', body: JSON.stringify({ source }), signal }),

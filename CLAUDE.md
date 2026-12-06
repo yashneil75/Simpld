@@ -54,15 +54,22 @@ replacement, and `download.reap_retired()` (a thread started in `app.main()`, so
 `hardware.settings`; `bmoe_arguments` for bmoe-server, which plans memory/devices itself via `--auto`
 and takes its key via `--api-key-file`). `tokens()` yields the same raw text from either engine, which is the
 contract `tool_chat.py` relies on: `<think>…</think>`, the answer, then Qwen-XML tool calls.
-- llama-server: render the prompt with the model's own chat template via `POST /apply-template` (passing
-  `chat_template_kwargs`: `enable_thinking`, `reasoning_effort`), then stream raw text from
-  `POST /completion` (`cache_prompt` reuses the KV prefix). `tokens()` re-adds the `<think>` opener the
-  template emitted and strips the trailing end-of-turn token (llama-server runs with `--special`).
-- bmoe-server: its `/completion` starts from an empty context every call, so chat goes through
-  `POST /v1/chat/completions` instead, which keeps the conversation's KV cache and prefills only new tokens.
-  `_bmoe_chat` turns its streamed `reasoning_content` / `content` / `tool_calls` deltas back into the raw
-  text above, and handles bmoe's `"bmoe": {"reset": true}` chunks, which resend a field whole.
+Both engines are driven through `POST /v1/chat/completions` (streamed, with `tools` and
+`chat_template_kwargs`: `enable_thinking`, `reasoning_effort`), so the model's own chat template renders the
+prompt and the server keeps the conversation's KV cache. `_chat_stream` turns the streamed
+`reasoning_content` / `content` / `tool_calls` deltas back into the raw text above, and handles bmoe's
+`"bmoe": {"reset": true}` chunks, which resend a field whole. llama-server no longer runs with `--special`.
 Never put `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
+
+**Vision.** Every catalogue entry has an `mmproj` (its projector GGUF, downloaded beside the weights;
+`download.projector_path`, and weights from before projectors fetch only the projector). Both engines get
+`--mmproj` when the file is there; `hardware.settings` sizes memory with it (`extra_bytes`).
+`ModelManager.sees_images` says whether the loaded model has one. `model.with_images` turns a message's
+`images` (data URLs only) into OpenAI image parts; images a tool returned go in a user message after the tool
+turn (bmoe rejects images in tool messages), and a model that can't see gets a note instead.
+`backend/images.py` decodes, EXIF-rotates and downscales pictures to 720p (long side ≤ 1280, short side
+≤ 720) as JPEG; `read_file` returns images through it. A provider's images survive `Toolbox` size caps only
+when it sets `sends_images`.
 
 **Expert streaming (Qwen 4).** The Qwen 4 35B-A3B entry (ISTA-DASLab GSQ-RCO IQ3_XXS) uses `engine: "bmoe"`
 with `--auto` only: bmoe's planner decides whether to stream experts (`--moe-stream`), row-stream the engram
@@ -104,6 +111,24 @@ a tool before the model answers, written into `tool_history` like a model call) 
   `autoApprove`, `disabledTools`, `timeout` keys). Tools reach the model as `mcp__<server>__<tool>`
   within `MCP_TOOL_BUDGET` characters of schemas. Approval reads only the person's config, never
   anything a server sent. Tools only: no resources, prompts, sampling or OAuth.
+- `backend/browser.py`: the built-in browser tools (`browser_navigate`, `browser_snapshot`, `browser_click`,
+  `browser_type`, `browser_scroll`, `browser_screenshot`), only for a chat that exists and only in the
+  desktop app. Reading runs on its own; clicking and typing ask unless allow-all or "always allow". Each call
+  POSTs `{action, arguments, conversation}` to Electron's endpoint (`SIMPLD_BROWSER_URL`, Bearer
+  `SIMPLD_BROWSER_TOKEN`).
+- Skills carry a `group` (`skills._group`: their lock-file source, or the package a linked skill lives in);
+  `PUT /api/skills/enabled` switches many at once. `frontend/src/components/skillGroups.js` groups two or
+  more for the Skills page and the Tools menu.
+
+**Browser (Electron).** `electron/browser.cjs` gives each chat its own `<webview>` (`BrowserPanel.jsx`) in
+partition `persist:simpld-chat-<id>`; `will-attach-webview` rejects any other partition and locks
+webPreferences down. Actions run in the main process: page text in an isolated world with `data-simpld-ref`
+refs, real input events (with DOM fallbacks), and `capturePage` resized to 720p. A hidden chat's webview
+stays mounted behind the app (`.is-offstage`, in the viewport, so it still paints for screenshots).
+History is saved to `userData/browser-history/<id>.json` and restored with `navigationHistory.restore`,
+which only works on a webview that has loaded nothing, so a chat with saved history attaches without its
+`about:blank` src. Session cookies get a 30-day expiry so sign-ins survive restarts. Deleting a chat calls
+`browser:forget`; at start `browser:prune` drops the history and partitions of chats that are gone.
 
 **Persistence.** Everything lives under `SIMPLD_MODEL_DIR` (default `~/.simpld`): model weights (one folder
 per model id), `conversations.db` (SQLite via `backend/store.py`: projects, conversations, messages,
@@ -113,7 +138,8 @@ finished shards when a later one fails.
 
 **Frontend.** `frontend/src/api.js` wraps the backend's `/api/*` routes; `App.jsx` owns state;
 `SkillsPage`/`ConnectorsPage` are sidebar pages over `/api/skills` and `/api/mcp`;
-`SettingsPage.jsx` renders the model library (fit labels from `min_vram_gb`/`min_ram_gb`), `EffortMenu.jsx`
+the sidebar closes to a rail (`SidebarRail`, Ctrl+B), and side panels resize with `PanelResizer.jsx`
+(widths in localStorage `simpld.panelWidths`); `SettingsPage.jsx` renders the model library (fit labels from `min_vram_gb`/`min_ram_gb`), `EffortMenu.jsx`
 the per-model reasoning levels from `/api/models` `tiers`. `docs/` is the static marketing site
 (GitHub Pages), not documentation of the code.
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import Sidebar from './components/Sidebar.jsx';
+import Sidebar, { SidebarRail } from './components/Sidebar.jsx';
+import PanelResizer from './components/PanelResizer.jsx';
 import TopBar from './components/TopBar.jsx';
 import ProjectMenu from './components/ProjectMenu.jsx';
 import ModelMenu from './components/ModelMenu.jsx';
@@ -9,6 +10,7 @@ import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPage from './components/SettingsPage.jsx';
 import SidePanel from './components/SidePanel.jsx';
+import BrowserPanel from './components/BrowserPanel.jsx';
 import SkillsPage from './components/SkillsPage.jsx';
 import ConnectorsPage from './components/ConnectorsPage.jsx';
 import ToolsMenu from './components/ToolsMenu.jsx';
@@ -19,12 +21,25 @@ import { api, desktop, streamChat } from './api.js';
 
 const idle = { phase: 'idle' };
 // What the "Is that OK?" card says for each action Simpld asks about.
+// How many chats' browsers stay loaded at once (see browserChats in App).
+const LOADED_BROWSERS = 4;
+
 const approvalHeadings = {
   write_file: 'Simpld wants to create a file',
   edit_file: 'Simpld wants to change a file',
   shell: 'Simpld wants to run a command on your computer',
   stop_background: 'Simpld wants to stop a program it started',
+  browser_click: 'Simpld wants to click on the page in the browser',
+  browser_type: 'Simpld wants to type into the page in the browser',
 };
+// The line of the latest page text that names a browser ref, e.g. '[e12] button "Buy now"'.
+function browserElement(tools, ref) {
+  for (const tool of [...(tools ?? [])].reverse()) {
+    const line = typeof tool.result?.page === 'string' && tool.result.page.split('\n').find((text) => text.startsWith(`[${ref}] `));
+    if (line) return line.slice(ref.length + 3);
+  }
+  return null;
+}
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
 const permissionOptions = [
   { name: 'read_only', label: 'Ask before changes' },
@@ -114,13 +129,25 @@ export default function App() {
     }
   });
   const [reply, dispatchReply] = useReducer(replyReducer, idle);
-  // Which right-hand panel is showing: 'programs', 'files', 'changes' or null.
+  // Which right-hand panel is showing: 'programs', 'files', 'changes', 'browser' or null.
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try { return localStorage.getItem('simpld.sidebar') !== 'closed'; } catch { return true; }
+  });
+  // Each side panel's width, once the person has dragged it (else its CSS width).
+  const [panelWidths, setPanelWidths] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('simpld.panelWidths')) || {}; } catch { return {}; }
+  });
   const [panel, setPanel] = useState(() => {
     try {
       const saved = localStorage.getItem('simpld.panel');
-      return ['programs', 'files', 'changes'].includes(saved) ? saved : null;
+      return ['programs', 'files', 'changes', ...(desktop.isElectron ? ['browser'] : [])].includes(saved) ? saved : null;
     } catch { return null; }
   });
+  // Each chat has its own browser. The ones opened lately stay loaded behind
+  // the scenes (most recent first), so their pages keep their place and the AI
+  // can keep using them; an older one reloads its saved pages when it reopens.
+  const [browserChats, setBrowserChats] = useState([]);
+  const currentChatRef = useRef(null);
   const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState('');
   const stream = useRef(null);
@@ -175,6 +202,29 @@ export default function App() {
       live = false;
       unsubscribe();
     };
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem('simpld.sidebar', sidebarOpen ? 'open' : 'closed'); } catch { /* Storage may be unavailable. */ }
+  }, [sidebarOpen]);
+  useEffect(() => {
+    try { localStorage.setItem('simpld.panelWidths', JSON.stringify(panelWidths)); } catch { /* Storage may be unavailable. */ }
+  }, [panelWidths]);
+  const panelSize = (view) => ({
+    width: panelWidths[view],
+    onResize: (width) => setPanelWidths((current) => ({ ...current, [view]: width })),
+    onResetWidth: () => setPanelWidths(({ [view]: _, ...rest }) => rest),
+  });
+
+  // Ctrl+B (Cmd+B) opens and closes the sidebar.
+  useEffect(() => {
+    const onKey = (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'b') return;
+      event.preventDefault();
+      setSidebarOpen((open) => !open);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   useEffect(() => {
@@ -242,6 +292,23 @@ export default function App() {
     // Electron: match the native caption buttons and window background.
     window.electron?.setTheme?.(theme).catch(console.error);
   }, [theme]);
+
+  const openBrowser = useCallback((conversation) => {
+    setBrowserChats((list) => [conversation, ...list.filter((id) => id !== conversation)].slice(0, LOADED_BROWSERS));
+  }, []);
+
+  useEffect(() => {
+    if (!desktop.isElectron) return undefined;
+    // The AI's browser tools ask for a chat's browser when it isn't loaded. It
+    // shows if that chat is on screen; otherwise it works out of sight.
+    return window.electron.onBrowserOpen?.((conversation) => {
+      openBrowser(conversation);
+      if (conversation === currentChatRef.current) {
+        setPanel('browser');
+        try { localStorage.setItem('simpld.panel', 'browser'); } catch { /* Storage may be unavailable. */ }
+      }
+    });
+  }, [openBrowser]);
 
   const togglePanel = (view) => {
     setPanel((open) => {
@@ -414,6 +481,24 @@ export default function App() {
     }
   }
 
+  // The chat on screen gets its browser when the Browser panel is open.
+  useEffect(() => {
+    if (desktop.isElectron && panel === 'browser' && session.currentChat != null) openBrowser(session.currentChat);
+  }, [panel, session.currentChat, openBrowser]);
+
+  // A deleted chat's browser goes with it: its pages, history and sign-ins.
+  useEffect(() => {
+    if (!desktop.isElectron || startup !== 'ready') return;
+    const live = new Set(session.chats.map((chat) => chat.id));
+    if (session.currentChat != null) live.add(session.currentChat);
+    setBrowserChats((list) => {
+      const gone = list.filter((id) => !live.has(id));
+      gone.forEach((id) => window.electron.forgetBrowser?.(id).catch(console.error));
+      return gone.length ? list.filter((id) => live.has(id)) : list;
+    });
+    window.electron.pruneBrowsers?.([...live]).catch(console.error);
+  }, [session.chats, session.currentChat, startup]);
+
   async function deleteChat(id, title) {
     if (await confirm('Delete this chat?', `"${title}" will be gone for good. You can't undo this.`)) {
       navigate(() => api.deleteChat(id), { clearDraft: id === session.currentChat });
@@ -458,6 +543,7 @@ export default function App() {
   }
 
   const { messages, chats, currentChat, projects, currentProject, workspace } = session;
+  currentChatRef.current = currentChat;
   const model = catalog?.tiers.find((item) => item.name === catalog.current);
   // Offer only the levels this model's chat template accepts; a saved level
   // it does not support falls back to Medium, then High (or its first level).
@@ -478,7 +564,15 @@ export default function App() {
     <div className="app" onClick={(event) => {
       if (!event.target.closest('.model, .project')) setMenu(null);
     }}>
-      {!settingsTab && <Sidebar
+      {!settingsTab && !sidebarOpen && <SidebarRail
+        onOpen={() => setSidebarOpen(true)}
+        onNew={() => { setSettingsTab(null); setPage(null); navigate(api.newChat); }}
+        onOpenPage={openPage}
+        onOpenSettings={() => setSettingsTab('General')}
+        active={page?.name}
+      />}
+      {!settingsTab && sidebarOpen && <Sidebar
+        onClose={() => setSidebarOpen(false)}
         chats={chats}
         current={page ? null : currentChat}
         projectList={projects}
@@ -552,7 +646,9 @@ export default function App() {
               <div className="permission-heading">{approval.display?.kind === 'mcp' ? <span>Simpld wants to use <code className="permission-tool">{approval.display.tool}</code> from {approval.display.server}</span> : approval.display?.kind === 'skill' ? `Simpld wants to load the ${approval.display.skill} skill` : approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
               {approval.display?.kind === 'mcp' && mcpTitle(approval.display) && <div className="permission-title">The connector calls this “{mcpTitle(approval.display)}”</div>}
               <div className="permission-project">{approval.project}</div>
-              <pre>{approval.display?.kind === 'mcp' ? prettyArguments(approval.arguments) : approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>
+              {approval.display?.kind === 'browser'
+                ? <pre>{approval.name === 'browser_type' ? `Type “${approval.arguments.text}”${approval.arguments.submit?.toLowerCase() === 'true' ? ' and press Enter' : ''}\ninto ` : 'Click '}{browserElement(reply.tools, approval.arguments.ref) ?? approval.arguments.ref}</pre>
+                : <pre>{approval.display?.kind === 'mcp' ? prettyArguments(approval.arguments) : approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>}
               {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. You can stop it from the Running panel at the top right.</div>}
               {approval.name === 'shell' && approval.arguments.background?.toLowerCase() !== 'true' && approval.arguments.timeout && <div className="permission-project">Stops after {approval.arguments.timeout} seconds if it isn’t done.</div>}
               {approval.display?.kind !== 'mcp' && approval.arguments.content != null && <pre className="permission-preview">{approval.arguments.content}</pre>}
@@ -575,7 +671,7 @@ export default function App() {
                 <button type="button" className="model-trigger tools-trigger" aria-label="Skills and connectors" title="Skills and connectors the AI can use" aria-haspopup="menu" aria-expanded={menu === 'tools'} disabled={startup !== 'ready'} onClick={() => setMenu(menu === 'tools' ? null : 'tools')}>
                   {PLUG}<span>Tools</span>
                 </button>
-                <ToolsMenu open={menu === 'tools'} onPickSkill={startSkill} onOpenPage={openPage} />
+                <ToolsMenu open={menu === 'tools'} onPickSkill={startSkill} onOpenPage={openPage} onSkillsChanged={loadSlashSkills} />
               </div>
               <div className="model">
                 <button type="button" className={`model-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`What Simpld can do: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Choose what Simpld can do on its own" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
@@ -621,7 +717,16 @@ export default function App() {
             </div>
           </div>
           </div>
-          {panel && <SidePanel view={panel} project={currentProject} conversation={currentChat} refreshKey={reply.phase === 'idle' ? messages.length : `busy-${reply.tools?.filter((tool) => tool.status === 'done').length ?? 0}`} onError={setError} />}
+          {browserChats.map((id) => (
+            <BrowserPanel key={id} hidden={panel !== 'browser' || id !== currentChat} partition={`persist:simpld-chat-${id}`} {...panelSize('browser')} />
+          ))}
+          {panel === 'browser' && currentChat == null && (
+            <aside className="side-panel is-browser" aria-label="Browser" style={panelWidths.browser ? { width: panelWidths.browser } : undefined}>
+              <PanelResizer label="Resize the Browser panel" onResize={panelSize('browser').onResize} onReset={panelSize('browser').onResetWidth} />
+              <p className="browser-empty">Each chat has its own browser. Send a message, and this chat’s browser opens here.</p>
+            </aside>
+          )}
+          {panel && panel !== 'browser' && <SidePanel view={panel} project={currentProject} conversation={currentChat} refreshKey={reply.phase === 'idle' ? messages.length : `busy-${reply.tools?.filter((tool) => tool.status === 'done').length ?? 0}`} onError={setError} {...panelSize(panel)} />}
           </div>
         </div>
       )}

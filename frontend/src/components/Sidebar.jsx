@@ -1,6 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { BIN, PEN, GEAR, FOLDER, PLUG, SEARCH, SKILL } from './icons.jsx';
+import { BIN, PEN, GEAR, FOLDER, PLUG, SEARCH, SIDEBAR, SKILL } from './icons.jsx';
 import logo from '../assets/mark.svg';
+
+// The closed sidebar: a slim rail to open it again, with the sidebar's own items as icons.
+export function SidebarRail({ onOpen, onNew, onOpenPage, onOpenSettings, active }) {
+  return (
+    <aside className="sidebar-rail" aria-label="Sidebar (closed)">
+      <button type="button" className="rail-button" aria-label="Open the sidebar" title="Open the sidebar (Ctrl+B)" onClick={onOpen}>{SIDEBAR}</button>
+      <button type="button" className="rail-button" aria-label="New chat" title="New chat" onClick={onNew}>{PEN}</button>
+      {[['skills', SKILL, 'Skills'], ['connectors', PLUG, 'Connectors']].map(([name, icon, label]) => (
+        <button key={name} type="button" className={`rail-button${active === name ? ' is-active' : ''}`} aria-label={label} title={label}
+          aria-current={active === name ? 'page' : undefined} onClick={() => onOpenPage(name)}>{icon}</button>
+      ))}
+      <button type="button" className="rail-button" aria-label="Settings" title="Settings" onClick={onOpenSettings}>{GEAR}</button>
+    </aside>
+  );
+}
 
 /* Sidebar layout: brand, New chat, Skills, Connectors, Settings, a "Your chats" header with an
  * inline search, an Open a folder row, chat groups, and a status footer
@@ -17,6 +32,7 @@ export default function Sidebar({
   active,
   onBrowse,
   update,
+  onClose,
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -46,6 +62,9 @@ export default function Sidebar({
       <div className="sidebar-brand">
         <img src={logo} alt="Simpld" className="sidebar-logo" />
         <span className="sidebar-title">Simpld</span>
+        <button type="button" className="side-icon sidebar-close" aria-label="Close the sidebar" title="Close the sidebar (Ctrl+B)" onClick={onClose}>
+          {SIDEBAR}
+        </button>
       </div>
 
       <div className="side-items">

@@ -3,7 +3,7 @@ import asyncio
 import os
 from pathlib import Path
 
-from backend import processes, web_tools
+from backend import images, processes, web_tools
 
 DEFAULT_TIMEOUT = 60
 MAX_TIMEOUT = 3600
@@ -18,9 +18,10 @@ def schema(name, description, properties, required):
 
 
 TOOLS = web_tools.TOOLS + [
-    schema("read_file", f"Read a UTF-8 file. Relative paths use the current project. Returns up to {READ_LINES} lines "
-           f"(at most {READ_CHARS} characters) starting at offset. If more remains, the result has next_offset: "
-           "call again with that offset to keep reading.",
+    schema("read_file", f"Read a UTF-8 text file, or look at an image (PNG, JPEG, GIF, WebP or BMP; images larger than "
+           "720p are scaled down). Relative paths use the current project. For text, returns up to "
+           f"{READ_LINES} lines (at most {READ_CHARS} characters) starting at offset. If more remains, the result has "
+           "next_offset: call again with that offset to keep reading.",
            {"path": "File path", "offset": "Line number to start at, counting from 1 (default 1)",
             "limit": f"Most lines to return (default {READ_LINES})"}, ["path"]),
     schema("write_file", "Create or replace a UTF-8 file. Creates parent directories.", {"path": "File path", "content": "Complete file content"}, ["path", "content"]),
@@ -109,7 +110,7 @@ def read_file(path, arguments):
 def execute_file(name, arguments, project):
     path = file_path(arguments, project)
     if name == "read_file":
-        return read_file(path, arguments)
+        return images.read(path) if images.is_image(path) else read_file(path, arguments)
     if name == "edit_file":
         with path.open("r", encoding="utf-8", newline="") as handle:
             content = handle.read(1_000_001)

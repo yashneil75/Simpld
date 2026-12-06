@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import PanelResizer from './PanelResizer.jsx';
 import { api } from '../api.js';
 import { BACK, FILE, FOLDER } from './icons.jsx';
 
@@ -219,9 +220,10 @@ function Changes({ conversation, refreshKey, onError }) {
 
 const titles = { programs: 'Running', files: 'Files', changes: 'Changes' };
 
-export default function SidePanel({ view, project, conversation, refreshKey, onError }) {
+export default function SidePanel({ view, project, conversation, refreshKey, onError, width, onResize, onResetWidth }) {
   return (
-    <aside className={`side-panel is-${view}`} aria-label={titles[view]}>
+    <aside className={`side-panel is-${view}`} aria-label={titles[view]} style={width ? { width } : undefined}>
+      <PanelResizer label={`Resize the ${titles[view]} panel`} onResize={onResize} onReset={onResetWidth} />
       <div className="panel-head">{titles[view]}</div>
       <div className="panel-body">
         {view === 'programs' && <Programs onError={onError} />}

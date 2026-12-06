@@ -156,11 +156,11 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(runtime.close)
 
         def server(request):
-            if request.url.path == "/apply-template":
-                return httpx.Response(200, json={"prompt": "<prompt>"})
-            chunks = [{"content": "Working through it"}, {"content": "</think>"},
-                      {"content": "The answer"}, {"content": "", "stop": True}]
-            return httpx.Response(200, content="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks))
+            deltas = [{"reasoning_content": "Working through it"}, {"content": "The answer"}]
+            chunks = [{"choices": [{"index": 0, "delta": delta}]} for delta in deltas]
+            chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
+            return httpx.Response(200, content="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+                                  + "data: [DONE]\n\n")
 
         # A llama-server that is already running.
         runtime._process = SimpleNamespace(poll=lambda: None, terminate=lambda: None, wait=lambda *_: 0)
@@ -174,7 +174,7 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
             if line.startswith("data:") and line != "data: [DONE]"
             and '"token"' in line
         ]
-        self.assertEqual(tokens, ["<think>\nWorking through it", "</think>", "The answer"])
+        self.assertEqual(tokens, ["<think>\nWorking through it", "</think>The answer"])
         snapshot = (await self.client.get("/api/session")).json()
         self.assertEqual(snapshot["messages"][-1]["content"], "".join(tokens))
 

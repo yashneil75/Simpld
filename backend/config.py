@@ -25,10 +25,13 @@ MODELS = {
         "label": "Qwen 3.5 4B",
         "repo": "unsloth/Qwen3.5-4B-GGUF",
         "file": "Qwen3.5-4B-Q6_K.gguf",
+        # The vision projector: lets the model see images (pictures it reads,
+        # browser screenshots). Downloaded with the weights, saved beside them.
+        "mmproj": "mmproj-F16.gguf",
         "ctx": 131072,
         "reasoning": True,
         "reasoning_levels": [],
-        "size_gb": 3.53,
+        "size_gb": 4.20,  # 3.53 GB model + 0.67 GB projector
         "min_vram_gb": 6,
         "min_ram_gb": 8,
         "arch": "Qwen3.5",
@@ -42,12 +45,13 @@ MODELS = {
         "label": "Ornith 1.5 9B",
         "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
         "file": "Ornith-1.5-9B-Q5_K_M.gguf",
+        "mmproj": "mmproj-Ornith-1.5-9B-BF16.gguf",
         "ctx": 262144,
         # The GGUF carries its MTP head: llama-server drafts with it (model.MTP_ARGS).
         "mtp": True,
         "reasoning": True,
         "reasoning_levels": [],
-        "size_gb": 6.64,
+        "size_gb": 7.56,  # 6.64 GB model + 0.92 GB projector
         "min_vram_gb": 8,
         "min_ram_gb": 10,
         "arch": "Qwen3.5",
@@ -60,11 +64,12 @@ MODELS = {
         "label": "Bonsai 2.5 27B",
         "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
         "file": "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf",
+        "mmproj": "Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf",
         "ctx": 262144,
         # The GGUF carries its MTP head: llama-server drafts with it (model.MTP_ARGS).
         "mtp": True,
         "reasoning": True,
-        "size_gb": 7.67,
+        "size_gb": 8.30,  # 7.67 GB model + 0.63 GB projector
         "min_vram_gb": 8,
         "min_ram_gb": 10,
         "arch": "Hybrid attention (Qwen3.8)",
@@ -84,6 +89,7 @@ MODELS = {
             {"path": "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
              "save_as": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"},
         ],
+        "mmproj": "mmproj-Qwen4-35B-A3B-BF16.gguf",
         # Runs on BigMoeOnEdge's bmoe-server, which streams the experts from the
         # SSD and keeps the most-used ones cached in RAM (and VRAM where it helps).
         "engine": "bmoe",
@@ -94,8 +100,8 @@ MODELS = {
         "reasoning": True,
         # Qwen4's native reasoning_effort levels; high is its default.
         "reasoning_levels": ["off", "low", "high", "xhigh"],
-        # 15.54 GB model + 40.96 GB n-gram table.
-        "size_gb": 56.5,
+        # 15.54 GB model + 40.96 GB n-gram table + 0.90 GB projector.
+        "size_gb": 57.4,
         # Experts stream from disk, so the model needs far less memory than its
         # download: bmoe runs 35B-A3B MoEs on 16 GB laptops and 12 GB cards.
         "min_vram_gb": 12,

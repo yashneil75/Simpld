@@ -4,6 +4,7 @@ import { useMounted } from '../hooks/useMounted.js';
 import { Markdown } from './ToolActivity.jsx';
 import Modal from './Modal.jsx';
 import AddSkillDialog from './AddSkillDialog.jsx';
+import { groupSkills, groupState, switchable } from './skillGroups.js';
 import { BIN, FILE, PLUS, SEARCH, SKILL } from './icons.jsx';
 
 export const scopeLabel = { project: 'This project', global: 'All projects' };
@@ -41,6 +42,47 @@ function SkillRow({ skill, error, onOpen, onToggle }) {
           : <input className="settings-switch" type="checkbox" role="switch" aria-label={`Use the ${skill.name} skill`} title={skill.enabled ? 'On' : 'Off'}
               checked={skill.enabled} onChange={(event) => onToggle(skill, event.target.checked)} />}
       </span>
+    </li>
+  );
+}
+
+// Skills that came together, under one switch. Closed until opened (or while filtering).
+function SkillGroup({ group, open, onOpenChange, error, rowErrors, onOpenSkill, onToggle, onToggleGroup }) {
+  const state = groupState(group);
+  const on = group.skills.filter((skill) => skill.enabled && !skill.problem).length;
+  const switchRef = useRef(null);
+  useEffect(() => { if (switchRef.current) switchRef.current.indeterminate = state === 'mixed'; }, [state]);
+  return (
+    <li className={`lib-group${open ? ' is-open' : ''}`}>
+      <div className="lib-row lib-group-head">
+        <button type="button" className="lib-row-main" aria-expanded={open} onClick={() => onOpenChange(!open)}>
+          <span className="lib-group-caret" aria-hidden="true">›</span>
+          <span className="lib-row-text">
+            <span className="lib-row-title">
+              <span className="lib-row-name">{group.label}</span>
+              <span className="lib-tag">{group.skills.length} skills</span>
+            </span>
+            <span className="lib-row-desc is-one-line">
+              {state === 'mixed' ? `${on} of ${group.skills.length} on` : state === 'on' ? 'All on' : 'All off'}
+              {group.from ? ` · from ${group.from}` : ''}
+            </span>
+            {error && <span className="lib-row-error" role="alert">{error}</span>}
+          </span>
+        </button>
+        <span className="lib-row-side">
+          <input ref={switchRef} className="settings-switch" type="checkbox" role="switch"
+            aria-label={`Use the ${group.label} skills`} title={state === 'off' ? 'Turn them all on' : 'Turn them all off'}
+            checked={state !== 'off'} disabled={!switchable(group).length}
+            onChange={() => onToggleGroup(group, state === 'off')} />
+        </span>
+      </div>
+      {open && (
+        <ul className="lib-group-list">
+          {group.skills.map((skill) => (
+            <SkillRow key={skill.id} skill={skill} error={rowErrors[skill.id]} onOpen={onOpenSkill} onToggle={onToggle} />
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -149,6 +191,8 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
   const [rowErrors, setRowErrors] = useState({});
   const [notice, setNotice] = useState(null);
   const [updating, setUpdating] = useState(false);
+  const [openGroups, setOpenGroups] = useState(() => new Set());
+  const [groupErrors, setGroupErrors] = useState({});
   const noticeTimer = useRef(null);
 
   async function load(signal) {
@@ -195,6 +239,22 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
     }
   }
 
+  // A whole group at once: on if any were off, else off. Put back if it fails.
+  async function toggleGroup(group, value) {
+    const members = switchable(group);
+    const before = new Map(members.map((skill) => [skill.id, skill.enabled]));
+    setGroupErrors(({ [group.key]: _, ...rest }) => rest);
+    members.forEach((skill) => patchSkill(skill.id, { enabled: value }));
+    try {
+      const next = await api.setSkillsEnabled(members.map((skill) => skill.id), value);
+      if (mounted.current) next.skills.forEach((skill) => patchSkill(skill.id, skill));
+    } catch (err) {
+      if (!mounted.current) return;
+      before.forEach((enabled, id) => patchSkill(id, { enabled }));
+      setGroupErrors((current) => ({ ...current, [group.key]: err.message }));
+    }
+  }
+
   // Throws on failure so the details dialog can show why.
   async function remove(skill) {
     if (!await confirm('Remove this skill?', `“${skill.name}” will be taken off your computer. You can add it again later.`, false, 'Remove')) return;
@@ -228,6 +288,12 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
     ? skills.filter((skill) => terms.every((term) => `${skill.name} ${skill.description ?? ''}`.toLowerCase().includes(term)))
     : skills;
   const open = skills.find((skill) => skill.id === openId);
+  const { groups, loose } = groupSkills(shown);
+  const setGroupOpen = (key, value) => setOpenGroups((current) => {
+    const next = new Set(current);
+    if (value) next.add(key); else next.delete(key);
+    return next;
+  });
   const cliOk = data?.cli?.available;
 
   return (
@@ -273,7 +339,12 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
               <label className="lib-filter">{SEARCH}<input type="search" aria-label="Filter your skills" placeholder="Filter your skills…" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
             )}
             <ul className="lib-list" aria-label="Your skills">
-              {shown.map((skill) => (
+              {groups.map((group) => (
+                <SkillGroup key={group.key} group={group} open={terms.length > 0 || openGroups.has(group.key)}
+                  onOpenChange={(value) => setGroupOpen(group.key, value)} error={groupErrors[group.key]} rowErrors={rowErrors}
+                  onOpenSkill={(item) => setOpenId(item.id)} onToggle={toggle} onToggleGroup={toggleGroup} />
+              ))}
+              {loose.map((skill) => (
                 <SkillRow key={skill.id} skill={skill} error={rowErrors[skill.id]} onOpen={(item) => setOpenId(item.id)} onToggle={toggle} />
               ))}
               {shown.length === 0 && <li className="lib-list-empty">No skills match “{filter.trim()}”.</li>}

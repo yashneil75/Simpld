@@ -23,6 +23,16 @@ contextBridge.exposeInMainWorld('electron', {
   installUpdate: () => ipcRenderer.invoke('update:install'),
   getUpdateStatus: () => ipcRenderer.invoke('update:status'),
   setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
+  // Each chat has its own browser: forget a deleted chat's, and at start every
+  // browser whose chat is gone.
+  forgetBrowser: (conversation) => ipcRenderer.invoke('browser:forget', conversation),
+  pruneBrowsers: (conversations) => ipcRenderer.invoke('browser:prune', conversations),
+  // The AI's browser tools ask for a chat's browser when it isn't open yet.
+  onBrowserOpen: (callback) => {
+    const listener = (_event, conversation) => callback(conversation);
+    ipcRenderer.on('browser:open', listener);
+    return () => ipcRenderer.removeListener('browser:open', listener);
+  },
   onUpdateStatus: (callback) => {
     const listener = (_event, status) => callback(status);
     ipcRenderer.on('update:status', listener);

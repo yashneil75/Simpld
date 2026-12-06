@@ -26,16 +26,6 @@ export const popularConnectors = [
     config: () => ({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] }),
   },
   {
-    id: 'browser',
-    name: 'browser',
-    title: 'A web browser it can drive',
-    blurb: 'Opens web pages, clicks, and fills in forms in a browser window.',
-    icon: 'globe',
-    needsNode: true,
-    fields: [],
-    config: () => ({ command: 'npx', args: ['-y', '@playwright/mcp@latest'] }),
-  },
-  {
     id: 'context7',
     name: 'context7',
     title: 'Up-to-date docs for code libraries',
