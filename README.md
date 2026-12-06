@@ -43,8 +43,14 @@ backend crashes). Launching again focuses the existing window.
 The installer includes llama.cpp and BigMoeOnEdge. New installs start on **Qwen 3.5 4B**
 (Q6_K, ~3.5 GB), which downloads on the first message. After that, Simpld starts
 on whichever model was chosen last. Open **Settings → AI models** to download
-**Ornith 1.5 9B**, **Bonsai 2.5 27B**, or **Qwen 4 35B** (UD-Q6_K, ~51 GB), or run
-this command. Qwen 4 comes as two GGUF shards, which download into the same folder.
+**Ornith 1.5 9B**, **Bonsai 2.5 27B**, or **Qwen 4 35B**
+([ISTA-DASLab's GSQ-RCO IQ3_XXS](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), ~56.5 GB),
+or run this command. Qwen 4 comes as two GGUF shards, which download into the same
+folder: the 15.5 GB model and the 41 GB BF16 n-gram table, which the repo keeps once
+in `ngram/` for every build and Simpld saves as the build's second shard.
+Ornith and Bonsai carry a multi-token-prediction (MTP) head, so llama-server drafts
+a few tokens with it and checks them in one pass (`--spec-type draft-mtp`): decoding
+is faster and the answer does not change.
 
 Qwen 4 runs on [BigMoeOnEdge](https://github.com/Helldez/BigMoeOnEdge)'s
 `bmoe-server` instead of llama-server, started with `--auto`: it measures the machine
@@ -54,8 +60,10 @@ measures that this helps). Qwen 4's n-gram (engram) table, the second shard, is 
 served row by row from the SSD. On a machine with room for the whole model the plan
 declines streaming and holds it in memory. The first one to five loads time these
 options, so they can be slower. Only lossless settings are
-used: the answers are the ones the whole model in memory would give. About 16 GB
-of RAM (or a 12 GB graphics card) is enough. bmoe-server's own state (settings,
+used: the answers are the ones the whole model in memory would give. The plan also
+decides whether drafting with Qwen 4's own MTP head is faster on your machine. Its
+expert cache is capped at 7 GiB (`--cache-ceil-mb`), on top of which come the
+dense weights and the context. About 16 GB of RAM (or a 12 GB graphics card) is enough. bmoe-server's own state (settings,
 routing records, measured plans, backend packs such as CUDA) lives in
 `.simpld/bmoe`, and its log is `bmoe-server.log`. Other models stay on llama-server.
 
@@ -74,8 +82,9 @@ Bonsai ([model documentation](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5
 and `low`, `high` (default) and `xhigh` for Qwen 4, which can also turn thinking
 off (`enable_thinking: false`, with Qwen 4's non-thinking sampling).
 Weights and chats live in
-`%USERPROFILE%\.simpld` on Windows and `~/.simpld` on macOS and Linux. Existing
-model files remain on disk when you upgrade.
+`%USERPROFILE%\.simpld` on Windows and `~/.simpld` on macOS and Linux. When a model
+leaves the catalogue, Simpld deletes its downloaded weights at the next start (only
+the `.gguf` files in that model's own folder) and moves you to its replacement.
 
 ## Dev
 

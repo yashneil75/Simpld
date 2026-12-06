@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import os
 import threading
 from enum import StrEnum
 from pathlib import Path
@@ -13,6 +15,7 @@ import requests
 
 from backend import config
 
+log = logging.getLogger("simpld.download")
 
 class Phase(StrEnum):
     QUEUED = "queued"
@@ -34,20 +37,36 @@ def spec_for(name: str) -> dict:
     return config.MODELS[name]
 
 
+def _files(name: str) -> list[tuple[str, str]]:
+    """(repo path, saved file name) of each of the model's GGUF files.
+
+    A file is a repo path, saved under its own name, or a {"path", "save_as"}
+    entry for one stored in the repo under another name (Qwen 4's n-gram table,
+    shared by every build, is saved as the build's second shard).
+    """
+    spec = spec_for(name)
+    files = []
+    for file in spec.get("files") or [spec["file"]]:
+        if isinstance(file, dict):
+            files.append((file["path"], file["save_as"]))
+        else:
+            files.append((file, Path(file).name))
+    return files
+
+
 def remote_files(name: str) -> list[str]:
     """Repo paths of the model's GGUF files; a split model lists every shard."""
-    spec = spec_for(name)
-    return list(spec.get("files") or [spec["file"]])
+    return [path for path, _saved in _files(name)]
 
 
 def local_path(name: str) -> Path:
     """Where the model is saved: the file llama-server opens (the first shard)."""
-    return config.MODEL_DIR / name / Path(remote_files(name)[0]).name
+    return config.MODEL_DIR / name / _files(name)[0][1]
 
 
 def shard_paths(name: str, first: Path) -> list[Path]:
     """Every file of the model, saved next to its first file."""
-    return [first.with_name(Path(file).name) for file in remote_files(name)]
+    return [first.with_name(saved) for _path, saved in _files(name)]
 
 
 def _complete(name: str, first: Path) -> bool:
@@ -111,6 +130,48 @@ def delete(name: str) -> bool:
             shard.unlink(missing_ok=True)
         _progress.pop(name, None)
         return True
+
+
+def reap_retired() -> list[str]:
+    """Delete the downloaded weights of models Simpld no longer offers.
+
+    Only each retired model's own folder (config.MODEL_DIR / <id>) is touched,
+    and in it only GGUF files and unfinished downloads: anything else someone
+    put there stays, and so does the folder then. Returns the ids reaped.
+    """
+    reaped = []
+    for name in config.RETIRED_MODELS:
+        if name in config.MODELS or Path(name).name != name or name in {".", ".."}:
+            continue
+        folder = config.MODEL_DIR / name
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        freed = 0
+        # os.walk does not follow links into other folders.
+        for root, dirs, files in os.walk(folder, topdown=False):
+            for file in files:
+                path = Path(root, file)
+                if not file.endswith((".gguf", ".gguf.part")):
+                    continue
+                try:
+                    size = path.lstat().st_size
+                    path.unlink()
+                    freed += size
+                except OSError as exc:  # in use, or read-only: try again next start
+                    log.warning("Could not delete %s: %s", path, exc)
+            for directory in dirs:
+                try:
+                    Path(root, directory).rmdir()  # only when empty
+                except OSError:
+                    pass
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+        if freed:
+            log.info("Deleted retired model %s (%.1f GB).", name, freed / 1e9)
+            reaped.append(name)
+    return reaped
 
 
 def download_progress() -> dict[str, dict]:

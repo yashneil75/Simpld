@@ -43,6 +43,8 @@ MODELS = {
         "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
         "file": "Ornith-1.5-9B-Q5_K_M.gguf",
         "ctx": 262144,
+        # The GGUF carries its MTP head: llama-server drafts with it (model.MTP_ARGS).
+        "mtp": True,
         "reasoning": True,
         "reasoning_levels": [],
         "size_gb": 6.64,
@@ -59,6 +61,8 @@ MODELS = {
         "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
         "file": "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf",
         "ctx": 262144,
+        # The GGUF carries its MTP head: llama-server drafts with it (model.MTP_ARGS).
+        "mtp": True,
         "reasoning": True,
         "size_gb": 7.67,
         "min_vram_gb": 8,
@@ -69,13 +73,16 @@ MODELS = {
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
-    "Qwen4-35B-A3B-Q6": {
+    "Qwen4-35B-A3B-IQ3_XXS": {
         "label": "Qwen 4 35B",
-        "repo": "unsloth/Qwen4-35B-A3B-GGUF",
-        # Split GGUF: the engine loads the first shard and finds the rest.
+        "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+        # Split GGUF: the engine loads the first shard and finds the rest. The
+        # second shard is the n-gram (engram) table, which the repo keeps once in
+        # ngram/ for every build: it is saved under the build's shard name.
         "files": [
-            "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf",
-            "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf",
+            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+            {"path": "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
+             "save_as": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"},
         ],
         # Runs on BigMoeOnEdge's bmoe-server, which streams the experts from the
         # SSD and keeps the most-used ones cached in RAM (and VRAM where it helps).
@@ -86,13 +93,14 @@ MODELS = {
         "reasoning": True,
         # Qwen4's native reasoning_effort levels; high is its default.
         "reasoning_levels": ["off", "low", "high", "xhigh"],
-        "size_gb": 50.95,
+        # 15.54 GB model + 40.96 GB n-gram table.
+        "size_gb": 56.5,
         # Experts stream from disk, so the model needs far less memory than its
         # download: bmoe runs 35B-A3B MoEs on 16 GB laptops and 12 GB cards.
         "min_vram_gb": 12,
         "min_ram_gb": 16,
         "arch": "Qwen4 MoE (3B active)",
-        "quant": "UD-Q6_K",
+        "quant": "GSQ-RCO IQ3_XXS",
         "description": "Qwen's newest large model at nearly full quality. It reads the parts it needs for each word from your SSD instead of holding everything in memory, so it runs on computers with far less memory than its download size.",
         # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
@@ -106,6 +114,25 @@ MODELS = {
         # Those two are left to the plan: forced by hand they clash with its
         # in-memory placements and the model is not loaded. Lossless settings
         # only (no dropped or substituted experts).
+        # The build carries Qwen4's MTP head; the plan turns drafting on itself
+        # (spec mtp) where it times faster, so it is not forced here.
         "server_args": ["--auto"],
     }
+}
+
+# Models Simpld no longer offers, each with the model that replaces it (None:
+# no replacement). A person on one moves to its replacement, and its downloaded
+# weights are deleted at startup (download.reap_retired).
+RETIRED_MODELS = {
+    "lite": None,
+    "medium": None,
+    "pro": None,
+    "inkling-2-mini": None,
+    "Ornith 1.5 9B": "Ornith-1.5-9B",
+    "Qwen 3.8 27B": None,
+    "Nanbeige4.2-3B": None,
+    "MiniCPM5-15B-A2.5B": None,
+    "Qwen4-35B-A3B-Q2": "Qwen4-35B-A3B-IQ3_XXS",
+    "Qwen4-35B-A3B-Q4": "Qwen4-35B-A3B-IQ3_XXS",
+    "Qwen4-35B-A3B-Q6": "Qwen4-35B-A3B-IQ3_XXS",
 }

@@ -83,9 +83,8 @@ _conversation: int | None = store.newest(_project)
 _last_model = store.setting("last_model")
 if _last_model is not None:
     _last_model = json.loads(_last_model)
-    # The Q2 and Q4 Qwen 4 builds were dropped: their users move to the streamed Q6.
-    if _last_model in {"Qwen4-35B-A3B-Q2", "Qwen4-35B-A3B-Q4"}:
-        _last_model = "Qwen4-35B-A3B-Q6"
+    # Someone on a retired model moves to its replacement, if it has one.
+    _last_model = config.RETIRED_MODELS.get(_last_model, _last_model)
     if _last_model in config.MODELS:
         manager.name = _last_model
 
@@ -571,6 +570,8 @@ def main() -> None:
 
     multiprocessing.freeze_support()  # no-op unless frozen (PyInstaller on Windows)
     print(f"Simpld backend on http://127.0.0.1:{config.PORT}", flush=True)
+    # Free the disk space retired models' weights take, without delaying startup.
+    threading.Thread(target=download_mod.reap_retired, name="reap-retired", daemon=True).start()
     # Pass the app object (not an import string) so frozen executables,
     # which have no normal import system, can still serve.
     server = uvicorn.Server(uvicorn.Config(

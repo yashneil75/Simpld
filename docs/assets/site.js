@@ -189,7 +189,7 @@
     qwen: { lang: "text", code: "Qwen 3.5 4B  (where everyone starts)\n\nSmall and quick. Runs on almost any\ncomputer, including laptops.\n\nDownload:  3.5 GB\nMemory:    8 GB or more" },
     ornith: { lang: "text", code: "Ornith 1.5 9B\n\nA step up from the small one: better\nat writing and coding, and still quick\non a computer with a graphics card.\n\nDownload:  6.6 GB\nMemory:    10 GB or more" },
     bonsai: { lang: "text", code: "Bonsai 2.5 27B\n\nA big model squeezed into a small\ndownload. Good for tricky questions\nand longer jobs.\n\nDownload:  7.7 GB\nMemory:    10 GB or more, plus a\n           graphics card with 8 GB" },
-    qwen4: { lang: "text", code: "Qwen 4 35B  (the smartest)\n\nQwen's newest large model. It only\nwakes a small part of itself for each\nword, so it is faster than its size.\nIts word table stays on your SSD.\n\n    Download  Memory\nQ2  28 GB     20 GB or more\nQ4  35 GB     28 GB or more\nQ6  51 GB     34 GB or more" }
+    qwen4: { lang: "text", code: "Qwen 4 35B  (the smartest)\n\nQwen's newest large model. It only\nwakes a small part of itself for each\nword, so it is faster than its size.\nIts word table stays on your SSD.\n\nDownload:  56.5 GB\nMemory:    16 GB or more, or a\n           graphics card with 12 GB" }
   };
 
   var snippet = document.getElementById("snippet");

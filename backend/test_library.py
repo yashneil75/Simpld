@@ -10,7 +10,7 @@ from backend import config
 from backend import download
 
 MODEL = "Kintsugi-27b"
-QWEN4 = "Qwen4-35B-A3B-Q6"
+QWEN4 = "Qwen4-35B-A3B-IQ3_XXS"
 
 
 class LibraryTest(unittest.TestCase):
@@ -37,19 +37,60 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(config.MODELS[qwen["id"]]["file"], "Qwen3.5-4B-Q6_K.gguf")
         self.assertEqual(qwen["quant"], "Q6_K")
 
-    def test_qwen4_is_the_streamed_q6(self):
+    def test_qwen4_is_the_gsq_rco_iq3_xxs(self):
         spec = config.MODELS[QWEN4]
-        self.assertEqual(spec["repo"], "unsloth/Qwen4-35B-A3B-GGUF")
-        self.assertEqual(spec["quant"], "UD-Q6_K")
+        self.assertEqual(spec["repo"], "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
+        self.assertEqual(spec["quant"], "GSQ-RCO IQ3_XXS")
         self.assertEqual(spec["engine"], "bmoe")
+        # The second shard is the repo's shared n-gram table, saved under the
+        # build's shard name so the engine finds it next to the first.
         self.assertEqual(download.remote_files(QWEN4), [
-            "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf",
-            "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf",
+            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+            "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
         ])
-        self.assertEqual(download.local_path(QWEN4).name, "Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf")
+        self.assertEqual([path.name for path in download.shard_paths(QWEN4, download.local_path(QWEN4))], [
+            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
+        ])
+        self.assertEqual(download.local_path(QWEN4).parent, config.MODEL_DIR / QWEN4)
         # Lossless streaming only: no flag that changes what the model computes.
         lossy = {"--drop-cold-experts", "--expert-substitute", "--n-expert-used", "--route-ahead"}
         self.assertFalse(lossy & set(spec["server_args"]))
+
+    def test_retired_models_move_to_a_current_one(self):
+        for old, new in config.RETIRED_MODELS.items():
+            with self.subTest(old=old):
+                self.assertNotIn(old, config.MODELS)
+                self.assertTrue(new is None or new in config.MODELS)
+        self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-Q6"], QWEN4)
+
+    def test_reaper_deletes_only_retired_weights(self):
+        old = config.MODEL_DIR / "Qwen4-35B-A3B-Q6"
+        old.mkdir()
+        (old / "Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf").write_bytes(b"GGUF1")
+        (old / "Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.abc.gguf.part").write_bytes(b"GG")
+        gone = config.MODEL_DIR / "lite" / "nested"
+        gone.mkdir(parents=True)
+        (gone / "Ling-3.0-tiny-Q4_K_M.gguf").write_bytes(b"GGUF")
+        # Something else someone keeps in a retired folder stays, with the folder.
+        kept = config.MODEL_DIR / "medium"
+        kept.mkdir()
+        (kept / "model.gguf").write_bytes(b"GGUF")
+        (kept / "notes.txt").write_text("mine")
+        # Current models, other folders and settings are never touched.
+        current = download.local_path(MODEL)
+        current.parent.mkdir()
+        current.write_bytes(b"GGUF")
+        (config.MODEL_DIR / "workspace").mkdir()
+        (config.MODEL_DIR / "workspace" / "a.gguf").write_bytes(b"GGUF")
+
+        self.assertEqual(sorted(download.reap_retired()), ["Qwen4-35B-A3B-Q6", "lite", "medium"])
+        self.assertFalse(old.exists())
+        self.assertFalse((config.MODEL_DIR / "lite").exists())
+        self.assertEqual([path.name for path in kept.iterdir()], ["notes.txt"])
+        self.assertTrue(current.is_file())
+        self.assertTrue((config.MODEL_DIR / "workspace" / "a.gguf").is_file())
+        self.assertEqual(download.reap_retired(), [])  # nothing left to do
 
     def test_split_model_needs_every_shard(self):
         name = QWEN4
@@ -73,9 +114,9 @@ class LibraryTest(unittest.TestCase):
         path = download.download(name)
         self.assertEqual(path, download.local_path(name))
         urls = [call.args[0] for call in get.call_args_list]
-        self.assertEqual([url.rsplit("/", 1)[1] for url in urls],
-                         [file.rsplit("/", 1)[1] for file in download.remote_files(name)])
-        self.assertTrue(all("/resolve/main/UD-Q6_K/" in url for url in urls))
+        repo = "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/"
+        self.assertEqual(urls, [repo + "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+                                repo + "ngram/Qwen4-35B-A3B-ngram-BF16.gguf"])
         self.assertTrue(all(shard.read_bytes() == b"GGUFok!" for shard in download.shard_paths(name, path)))
         self.assertEqual(download.download_progress()[name]["downloaded"], 14)
 
@@ -101,7 +142,7 @@ class LibraryTest(unittest.TestCase):
         result.iter_content.side_effect = [iter([b"GGUFtwo"])]
         self.assertEqual(download.download(name), first)
         self.assertEqual(get.call_count, 1)
-        self.assertTrue(get.call_args.args[0].endswith("-00002-of-00002.gguf"))
+        self.assertTrue(get.call_args.args[0].endswith("/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"))
         self.assertEqual(second.read_bytes(), b"GGUFtwo")
         self.assertEqual(download.download_progress()[name]["downloaded"], 14)
 

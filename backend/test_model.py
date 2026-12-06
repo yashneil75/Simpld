@@ -133,6 +133,19 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(request.headers["Authorization"] == f"Bearer {key}" for request in self.requests))
         self.assertIn("--offline", arguments)
 
+    def test_models_with_an_mtp_head_draft_with_it(self):
+        args = lambda name: model.server_arguments(Path("m.gguf"), 4096, 1, "k", config.MODELS[name])
+        with patch("backend.model.hardware.settings", return_value={
+                "n_ctx": 4096, "n_batch": 2048, "n_ubatch": 512, "n_threads": 4, "n_threads_batch": 4}):
+            for name in ("Ornith-1.5-9B", "Kintsugi-27b"):
+                with self.subTest(name=name):
+                    arguments = args(name)
+                    after = lambda flag: arguments[arguments.index(flag) + 1]
+                    self.assertEqual(after("--spec-type"), "draft-mtp")
+                    self.assertEqual(after("--spec-draft-n-max"), "3")
+            # Qwen 3.5 4B's GGUF has no MTP head.
+            self.assertNotIn("--spec-type", args("Qwen3.5-4B"))
+
     async def test_failed_start_reports_log_and_can_retry(self):
         def exits(arguments, log_path, engine="llama"):
             log_path.write_text("loading model\nerror: unknown model architecture: 'newarch'\n")
@@ -220,7 +233,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent("/completion")[0]["temperature"], 0.6)
 
     async def test_qwen4_native_effort_levels(self):
-        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
         self.assertEqual(self.runtime.status()["tiers"][-1]["reasoning_levels"], ["off", "low", "high", "xhigh"])
         for level in ("low", "high", "xhigh"):
             self.requests.clear()
@@ -234,7 +247,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent("/v1/chat/completions")[0]["chat_template_kwargs"]["reasoning_effort"], "high")
 
     async def test_off_disables_thinking_and_uses_non_thinking_sampling(self):
-        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
         self.chat = chat_sse({"content": "reply"})  # no reasoning with thinking off
         reply = await self.reply([{"role": "user", "content": "hi"}], reasoning_level="off")
         self.assertFalse(reply[0].startswith("<think>"))
@@ -252,15 +265,18 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             await self.reply([], reasoning_level="max")
 
     async def test_qwen4_streams_experts_on_bmoe_server(self):
-        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
         await self.load()
         self.assertEqual(self.engines, ["bmoe"])
         arguments = self.started[0]
         flags = dict(zip(arguments, arguments[1:]))
         self.assertEqual(flags["-m"], str(Path("model.gguf").resolve()))
         self.assertEqual(flags["--host"], "127.0.0.1")
-        self.assertEqual(flags["-c"], str(config.MODELS["Qwen4-35B-A3B-Q6"]["ctx"]))
+        self.assertEqual(flags["-c"], str(config.MODELS["Qwen4-35B-A3B-IQ3_XXS"]["ctx"]))
         self.assertEqual(flags["-n"], "0")  # no output limit
+        # The plan sizes the expert cache, up to 7 GiB; it decides MTP drafting itself.
+        self.assertEqual(flags["--cache-ceil-mb"], "7168")
+        self.assertNotIn("--mtp", arguments)
         # The plan decides streaming: --moe-stream by hand clashes with it.
         self.assertIn("--auto", arguments)
         self.assertNotIn("--moe-stream", arguments)
@@ -289,7 +305,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["messages"][1], {"role": "assistant", "content": "ok", "reasoning_content": "r"})
 
     async def test_bmoe_chat_rebuilds_raw_text(self):
-        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
         await self.load()
         # Tool calls stream as OpenAI deltas and come back as Qwen XML that tool_chat parses.
         self.chat = chat_sse(
@@ -318,7 +334,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             await self.reply([])
 
     async def test_bmoe_without_a_model_fails_at_once(self):
-        self.runtime.name = "Qwen4-35B-A3B-Q6"
+        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
         (config.MODEL_DIR / model.BMOE_LOG_NAME).write_text("warning: not loading the model at start: clash\n")
         self.healthy_after = 10**6
         self.no_model = True
