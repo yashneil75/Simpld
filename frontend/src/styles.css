@@ -1937,6 +1937,13 @@ a.md-image-link { color: var(--accent-ink); }
 .tools-group .tools-icon { width: 24px; height: 24px; border-radius: 8px; }
 .tools-group .tools-icon svg { width: 13px; height: 13px; }
 .tools-group-skill { padding: 6px 10px 6px 22px; }
+.tools-group-row { display: flex; align-items: center; }
+.tools-group-row .tools-group { flex: 1; min-width: 0; }
+.tools-group-switch { flex: none; width: auto; padding: 12px 10px; }
+.tools-chevron { flex: none; display: grid; place-items: center; width: 12px; color: var(--faint); }
+.tools-chevron .chevron { width: 13px; height: 13px; transition: transform .15s; }
+.tools-chevron.is-open .chevron { transform: rotate(90deg); }
+.tools-group-empty { padding: 4px 10px 6px 44px; color: var(--muted); font-size: 12px; }
 .tools-add { align-items: flex-start; padding: 9px 10px; }
 .tools-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink); }
 .tools-icon svg { width: 15px; height: 15px; }

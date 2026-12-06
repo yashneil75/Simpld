@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
 import { useMenuKeys } from '../hooks/useMenuKeys.js';
 import { StatusDot, statusOf } from './ConnectorBits.jsx';
-import { PLUG, PLUS, SKILL } from './icons.jsx';
+import { CHEVRON, PLUG, PLUS, SKILL } from './icons.jsx';
 import { groupSkills, groupState, switchable } from './skillGroups.js';
 
 const clip = (text = '', size = 64) => (text.length > size ? `${text.slice(0, size - 1)}…` : text);
@@ -19,6 +19,7 @@ export default function ToolsMenu({ open, onPickSkill, onOpenPage, onSkillsChang
   const [pending, setPending] = useState({});
   const [error, setError] = useState('');
   const [skillError, setSkillError] = useState('');
+  const [expanded, setExpanded] = useState(() => new Set());
   const ref = useMenuKeys(open && skills != null && servers != null);
 
   useEffect(() => {
@@ -57,6 +58,12 @@ export default function ToolsMenu({ open, onPickSkill, onOpenPage, onSkillsChang
       if (mounted.current) setPending(({ [server.name]: _, ...rest }) => rest);
     }
   }
+
+  const toggleOpen = (key) => setExpanded((current) => {
+    const next = new Set(current);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
 
   // A whole skill group on or off. Shown at once; put back if it fails.
   async function toggleGroup(group) {
@@ -138,19 +145,28 @@ export default function ToolsMenu({ open, onPickSkill, onOpenPage, onSkillsChang
                 {groups.map((group) => {
                   const state = groupState(group);
                   const on = group.skills.filter((skill) => skill.enabled);
+                  const isOpen = expanded.has(group.key);
                   return (
                     <div key={group.key} role="group" aria-label={group.label}>
-                      <button type="button" role="menuitemcheckbox" aria-checked={state === 'mixed' ? 'mixed' : state === 'on'}
-                        className="menu-option tools-conn tools-group" onClick={() => toggleGroup(group)}
-                        title={state === 'off' ? 'Turn them all on' : 'Turn them all off'}>
-                        <span className="tools-icon">{SKILL}</span>
-                        <span className="opt-text">
-                          <span className="opt-name">{group.label}</span>
-                          <span className="opt-sub">{state === 'off' ? `${group.skills.length} skills, all off` : `${on.length} of ${group.skills.length} on`}</span>
-                        </span>
-                        <span className={`mini-switch${state !== 'off' ? ' is-on' : ''}`} aria-hidden="true" />
-                      </button>
-                      {on.map((skill) => skillButton(skill, 'tools-skill tools-group-skill'))}
+                      <div className="tools-group-row">
+                        <button type="button" role="menuitem" aria-expanded={isOpen}
+                          className="menu-option tools-group" onClick={() => toggleOpen(group.key)}
+                          title={isOpen ? 'Hide its skills' : 'Show its skills'}>
+                          <span className={`tools-chevron${isOpen ? ' is-open' : ''}`}>{CHEVRON}</span>
+                          <span className="tools-icon">{SKILL}</span>
+                          <span className="opt-text">
+                            <span className="opt-name">{group.label}</span>
+                            <span className="opt-sub">{state === 'off' ? `${group.skills.length} skills, all off` : `${on.length} of ${group.skills.length} on`}</span>
+                          </span>
+                        </button>
+                        <button type="button" role="menuitemcheckbox" aria-checked={state === 'mixed' ? 'mixed' : state === 'on'}
+                          aria-label={`${group.label}: all skills`} className="menu-option tools-group-switch" onClick={() => toggleGroup(group)}
+                          title={state === 'off' ? 'Turn them all on' : 'Turn them all off'}>
+                          <span className={`mini-switch${state !== 'off' ? ' is-on' : ''}`} aria-hidden="true" />
+                        </button>
+                      </div>
+                      {isOpen && on.map((skill) => skillButton(skill, 'tools-skill tools-group-skill'))}
+                      {isOpen && on.length === 0 && <div className="tools-group-empty">All off. Use the switch to turn them on.</div>}
                     </div>
                   );
                 })}
