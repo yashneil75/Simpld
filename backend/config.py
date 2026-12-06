@@ -22,21 +22,23 @@ ALL_REASONING_LEVELS = ("off", "low", "medium", "high", "xhigh")
 
 MODELS = {
     "Qwen3.5-4B": {
-        "label": "Qwen 3.5 4B",
-        "repo": "unsloth/Qwen3.5-4B-GGUF",
-        "file": "Qwen3.5-4B-Q6_K.gguf",
+        "label": "Qwen 3.5 4B Abliterated",
+        "repo": "mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF",
+        "file": "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf",
         # The vision projector: lets the model see images (pictures it reads,
         # browser screenshots). Downloaded with the weights, saved beside them.
-        "mmproj": "mmproj-F16.gguf",
+        # The imatrix repo has none, so it comes from the plain quant repo.
+        "mmproj_repo": "mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF",
+        "mmproj": "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
         "ctx": 131072,
         "reasoning": True,
         "reasoning_levels": [],
-        "size_gb": 4.20,  # 3.53 GB model + 0.67 GB projector
-        "min_vram_gb": 6,
-        "min_ram_gb": 8,
+        "size_gb": 3.07,  # 2.71 GB model + 0.37 GB projector
+        "min_vram_gb": 4,
+        "min_ram_gb": 6,
         "arch": "Qwen3.5",
-        "quant": "Q6_K",
-        "description": "Small and quick. Runs on almost any computer, including laptops. The best place to start.",
+        "quant": "i1-Q4_K_M",
+        "description": "Small and quick, with no built-in refusals (huihui-ai's abliterated Qwen 3.5 4B). Runs on almost any computer, including laptops. The best place to start.",
         # Qwen3.5 card, thinking mode for precise coding tasks.
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
@@ -142,4 +144,5 @@ RETIRED_MODELS = {
     "Qwen4-35B-A3B-Q2": "Qwen4-35B-A3B-IQ3_XXS",
     "Qwen4-35B-A3B-Q4": "Qwen4-35B-A3B-IQ3_XXS",
     "Qwen4-35B-A3B-Q6": "Qwen4-35B-A3B-IQ3_XXS",
+    "LFM3-Omni-2B-Heretic": "Qwen3.5-4B",
 }

@@ -33,9 +33,24 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
         self.assertEqual(ornith["repo"], "ornith-ai/Ornith-1.5-9B-GGUF")
         self.assertEqual(ornith["quant"], "Q5_K_M")
-        self.assertEqual(qwen["repo"], "unsloth/Qwen3.5-4B-GGUF")
-        self.assertEqual(config.MODELS[qwen["id"]]["file"], "Qwen3.5-4B-Q6_K.gguf")
-        self.assertEqual(qwen["quant"], "Q6_K")
+        self.assertEqual(qwen["repo"], "mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF")
+        self.assertEqual(config.MODELS[qwen["id"]]["file"], "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf")
+        self.assertEqual(qwen["quant"], "i1-Q4_K_M")
+
+    @patch("backend.download.requests.get")
+    def test_qwen35_takes_its_projector_from_the_plain_quant_repo(self, get):
+        self.assertEqual(download.remote_files("Qwen3.5-4B"), [
+            "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf",
+            "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
+        ])
+        result = get.return_value.__enter__.return_value
+        result.headers = {"Content-Length": "4"}
+        result.iter_content.side_effect = lambda **_kwargs: iter([b"GGUF"])
+        download.download("Qwen3.5-4B")
+        self.assertEqual([call.args[0] for call in get.call_args_list], [
+            "https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf",
+            "https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
+        ])
 
     def test_qwen4_is_the_gsq_rco_iq3_xxs(self):
         spec = config.MODELS[QWEN4]
@@ -64,7 +79,7 @@ class LibraryTest(unittest.TestCase):
         for name, spec in config.MODELS.items():
             with self.subTest(name=name):
                 projector = download.projector_path(name, download.local_path(name))
-                self.assertTrue(projector.name.startswith("mmproj") or "-mmproj-" in projector.name)
+                self.assertTrue("mmproj" in projector.name)
                 self.assertEqual(projector.parent, download.local_path(name).parent)
 
     @patch("backend.download.requests.get")
@@ -87,6 +102,7 @@ class LibraryTest(unittest.TestCase):
                 self.assertNotIn(old, config.MODELS)
                 self.assertTrue(new is None or new in config.MODELS)
         self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-Q6"], QWEN4)
+        self.assertEqual(config.RETIRED_MODELS["LFM3-Omni-2B-Heretic"], "Qwen3.5-4B")
 
     def test_reaper_deletes_only_retired_weights(self):
         old = config.MODEL_DIR / "Qwen4-35B-A3B-Q6"

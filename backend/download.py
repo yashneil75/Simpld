@@ -290,7 +290,9 @@ def _worker(name: str, entry: dict) -> None:
                 continue
             tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
             temporary.append(tmp)
-            url = f"https://huggingface.co/{quote(spec['repo'])}/resolve/main/{quote(file)}"
+            # The projector may live in another repo than the weights.
+            repo = spec.get("mmproj_repo", spec["repo"]) if file == spec.get("mmproj") else spec["repo"]
+            url = f"https://huggingface.co/{quote(repo)}/resolve/main/{quote(file)}"
             done += _fetch(url, tmp, entry, done)
             with _changed:
                 _check_cancelled(entry)
