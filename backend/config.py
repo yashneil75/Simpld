@@ -12,7 +12,7 @@ WORKSPACE.mkdir(parents=True, exist_ok=True)
 PORT = int(os.environ.get("SIMPLD_PORT", "8000"))
 
 # New installs start on the small model, which runs on most computers.
-DEFAULT_MODEL = "Qwen3.5-4B"
+DEFAULT_MODEL = "LFM3-Omni-2B-Heretic"
 
 # Native reasoning_effort values accepted by the GGUF's chat template, for
 # models that do not list their own.
@@ -21,25 +21,28 @@ REASONING_LEVELS = ("medium", "xhigh")
 ALL_REASONING_LEVELS = ("off", "low", "medium", "high", "xhigh")
 
 MODELS = {
-    "Qwen3.5-4B": {
-        "label": "Qwen 3.5 4B",
-        "repo": "unsloth/Qwen3.5-4B-GGUF",
-        "file": "Qwen3.5-4B-Q6_K.gguf",
-        # The vision projector: lets the model see images (pictures it reads,
-        # browser screenshots). Downloaded with the weights, saved beside them.
-        "mmproj": "mmproj-F16.gguf",
-        "ctx": 131072,
+    "LFM3-Omni-2B-Heretic": {
+        "label": "LFM3 Omni 2B Heretic",
+        "repo": "mradermacher/lfm3-omni-2b-abliterated-heretic-v2-i1-GGUF",
+        "file": "lfm3-omni-2b-abliterated-heretic-v2.i1-Q6_K.gguf",
+        # The imatrix repo has no projector: it is in the plain quant repo.
+        "mmproj_repo": "mradermacher/lfm3-omni-2b-abliterated-heretic-v2-GGUF",
+        "mmproj": "lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf",
+        "ctx": 262144,
         "reasoning": True,
+        # The template has no reasoning_effort, and turning thinking off is
+        # inconsistent on this model: it always thinks, so no selector.
         "reasoning_levels": [],
-        "size_gb": 4.20,  # 3.53 GB model + 0.67 GB projector
-        "min_vram_gb": 6,
-        "min_ram_gb": 8,
-        "arch": "Qwen3.5",
-        "quant": "Q6_K",
-        "description": "Small and quick. Runs on almost any computer, including laptops. The best place to start.",
-        # Qwen3.5 card, thinking mode for precise coding tasks.
-        "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
-                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+        "size_gb": 1.93,  # 1.43 GB model + 0.51 GB projector
+        "min_vram_gb": 2,
+        "min_ram_gb": 4,
+        "arch": "LFM3 Omni (tri-hybrid)",
+        "quant": "i1-Q6_K",
+        "description": "Tiny and very fast, and it can see pictures. It has no built-in refusals (an abliterated build of Liquid AI's LFM3 Omni). Good for quick chats, looking at images and simple tool use on any computer, but not for hard coding or long multi-step jobs.",
+        # Liquid AI's card, "General" (chat, tool use, agents): temperature 0.1,
+        # top_k 50, repetition_penalty 1.1.
+        "sampling": {"temperature": 0.1, "top_k": 50, "min_p": 0.0,
+                     "presence_penalty": 0.0, "repeat_penalty": 1.1},
     },
     "Ornith-1.5-9B": {
         "label": "Ornith 1.5 9B",
@@ -142,4 +145,5 @@ RETIRED_MODELS = {
     "Qwen4-35B-A3B-Q2": "Qwen4-35B-A3B-IQ3_XXS",
     "Qwen4-35B-A3B-Q4": "Qwen4-35B-A3B-IQ3_XXS",
     "Qwen4-35B-A3B-Q6": "Qwen4-35B-A3B-IQ3_XXS",
+    "Qwen3.5-4B": "LFM3-Omni-2B-Heretic",
 }

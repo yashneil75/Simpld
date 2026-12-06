@@ -59,6 +59,32 @@ class BrowserTest(unittest.TestCase):
         self.assertFalse(provider.auto("browser_type", "read_only"))
         self.assertFalse(provider.remember("browser_navigate"))  # already free
 
+    def test_saving_a_screenshot_writes_a_file_and_asks_like_write_file(self):
+        import tempfile
+        from pathlib import Path
+        provider = self.provider()
+        args = provider.prepare("browser_screenshot", {"save_to": "shots/a.jpg"})
+        self.assertFalse(provider.auto("browser_screenshot", "read_only", args))
+        self.assertTrue(provider.auto("browser_screenshot", "accept_edits", args))
+        self.assertTrue(provider.auto("browser_screenshot", "read_only", {}))
+        with self.assertRaises(ValueError):
+            provider.prepare("browser_screenshot", {"save_to": "a.png"})
+        sent = []
+
+        def handler(request):
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={"url": "https://a.test/", "images": ["data:image/jpeg;base64,QUJD"]})
+
+        real = httpx.AsyncClient
+        with tempfile.TemporaryDirectory() as folder, patch(
+                "backend.browser.httpx.AsyncClient",
+                side_effect=lambda **kwargs: real(transport=httpx.MockTransport(handler), **kwargs)):
+            result = asyncio.run(Toolbox([provider]).execute("browser_screenshot", args, folder))
+            saved = Path(folder, "shots", "a.jpg")
+            self.assertEqual(saved.read_bytes(), b"ABC")
+            self.assertEqual(result["saved_to"], str(saved.resolve()))
+        self.assertEqual(sent[0]["arguments"], {})  # Electron never sees the path
+
     def test_arguments_are_checked(self):
         provider = self.provider()
         self.assertEqual(provider.prepare("browser_type", {"ref": " e3 ", "text": " hi ", "submit": "TRUE"}),

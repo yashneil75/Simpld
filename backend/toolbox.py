@@ -102,12 +102,18 @@ class Toolbox:
             return arguments
         return provider.prepare(name, dict(arguments))
 
-    def auto(self, name, permission_mode):
-        """True if this call may run without asking the person."""
+    def auto(self, name, permission_mode, arguments=None):
+        """True if this call may run without asking the person.
+
+        A provider whose auto() takes a third parameter also sees the call's
+        prepared arguments (a screenshot that saves a file asks first).
+        """
         provider = self._owners.get(name)
         if provider is None:
             return name in local_tools.AUTO.get(permission_mode, set())
         try:
+            if arguments is not None and len(inspect.signature(provider.auto).parameters) > 2:
+                return bool(provider.auto(name, permission_mode, arguments))
             return bool(provider.auto(name, permission_mode))
         except Exception:
             log.exception("Could not check whether %s may run without asking.", name)
