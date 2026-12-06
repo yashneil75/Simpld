@@ -83,12 +83,36 @@ flags (`--drop-cold-experts`, `--expert-substitute`, `--n-expert-used`, `--route
 permission mode and approvals), and feeds results back with no round limit. Tool definitions go through
 the model's native chat template; no extra call-format prompt is injected.
 
+**Toolbox, skills, MCP.** `tool_chat.events` never calls `local_tools` directly: each chat turn gets a
+`backend/toolbox.py` `Toolbox` (built in `app.py` `_begin_chat` from `_tool_providers`) that merges the
+built-in tools with per-turn provider snapshots, so the tool list cannot change mid-answer. A provider is
+duck-typed: `tools()`, `instructions()` (appended to the system message), `prepare()` (the model's
+arguments are all strings; providers convert and validate them), `auto()` (may it run without asking),
+`execute()`, `display()` (UI metadata on tool events), and optionally `invoked()` (a `/name` message runs
+a tool before the model answers, written into `tool_history` like a model call) and `remember()`
+("always allow"). Built-in names win a clash. Everything a provider sends the model is size-capped.
+- `backend/skills.py`: Agent Skills. Discovery is pure Python over `<project>/.agents/skills`,
+  `<project>/.claude/skills`, `~/.agents/skills`, `~/.claude/skills`; one `skill` tool returns a skill's
+  `SKILL.md` body and folder. Install/update/remove/inspect shell out to the pinned npm `skills` CLI with
+  `-a universal --copy` (never through a shell string), run by, in order: Electron as Node
+  (`SIMPLD_NODE` + `SIMPLD_SKILLS_CLI` from `electron/main.cjs`, `ELECTRON_RUN_AS_NODE=1`), a system
+  `node` >= 22, then `npx`. Telemetry is off in `_env()`, which also disables the CLI's audit.
+  Search calls skills.sh's API directly.
+- `backend/mcp_servers.py`: MCP client on the official `mcp` SDK (2.x; HTTP goes through `httpx2`).
+  `McpManager` owns one task per server (every SDK context manager is entered and exited in that task),
+  started in `app.py`'s lifespan. Config is `~/.simpld/mcp.json` (`mcpServers`, plus Simpld's `enabled`,
+  `autoApprove`, `disabledTools`, `timeout` keys). Tools reach the model as `mcp__<server>__<tool>`
+  within `MCP_TOOL_BUDGET` characters of schemas. Approval reads only the person's config, never
+  anything a server sent. Tools only: no resources, prompts, sampling or OAuth.
+
 **Persistence.** Everything lives under `SIMPLD_MODEL_DIR` (default `~/.simpld`): model weights (one folder
 per model id), `conversations.db` (SQLite via `backend/store.py`: projects, conversations, messages,
-settings), `workspace/`, and the server logs. Downloads (`backend/download.py`) resume per shard and keep
+settings), `workspace/`, `mcp.json`, `mcp-logs/`, and the server logs. Skills live outside it, in the
+`.agents/skills` folders above. Downloads (`backend/download.py`) resume per shard and keep
 finished shards when a later one fails.
 
 **Frontend.** `frontend/src/api.js` wraps the backend's `/api/*` routes; `App.jsx` owns state;
+`SkillsPage`/`ConnectorsPage` are sidebar pages over `/api/skills` and `/api/mcp`;
 `SettingsPage.jsx` renders the model library (fit labels from `min_vram_gb`/`min_ram_gb`), `EffortMenu.jsx`
 the per-model reasoning levels from `/api/models` `tiers`. `docs/` is the static marketing site
 (GitHub Pages), not documentation of the code.
@@ -96,3 +120,6 @@ the per-model reasoning levels from `/api/models` `tiers`. `docs/` is the static
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
 `macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; electron-builder copies
 `dist-backend/simpld-backend/`, `runtime/llama/` and `runtime/bmoe/` into `resources/backend/`.
+The `skills` CLI is a root dependency unpacked from the asar (`build.asarUnpack`, which must list its
+whole dependency set) and needs Electron's RunAsNode fuse left on. Electron >= 39 is required for it
+(Node 22+); CI builds on Node 24.

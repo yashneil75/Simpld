@@ -9,7 +9,9 @@ Simpld-Desktop/
   backend/          Python API: app.py (FastAPI), config.py, store.py,
                     model.py (server lifecycle), runtime.py (finds and starts
                     llama-server or bmoe-server), hardware.py,
-                    download.py, requirements.txt
+                    download.py, requirements.txt,
+                    tool_chat.py + toolbox.py (agent loop and its tools),
+                    skills.py (Agent Skills), mcp_servers.py (MCP connectors)
     test_store.py   SQLite store tests (15 tests)
   backend_main.py   PyInstaller entry point (freezes backend/ to an exe)
   frontend/         React + Vite app (src/, public/fonts/, dist/ after build)
@@ -71,8 +73,8 @@ routing records, measured plans, backend packs such as CUDA) lives in
 python -m backend.download Qwen3.5-4B
 ```
 
-Simpld uses up to a 256K context for text chat with Q4 KV caching (128K for
-Qwen 4, whose KV cache shares RAM with the expert cache). On smaller
+Simpld uses up to a 256K context for text chat with Q4 KV caching (Qwen 4's
+KV cache is q8_0 and shares RAM with its expert cache). On smaller
 GPUs it shortens the context to fit (never below 120K) before using the CPU.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
@@ -86,9 +88,36 @@ Weights and chats live in
 leaves the catalogue, Simpld deletes its downloaded weights at the next start (only
 the `.gguf` files in that model's own folder) and moves you to its replacement.
 
+## Skills and connectors
+
+**Skills** and **Connectors** each have their own page in the sidebar, and a tools
+menu under the message box.
+
+A skill is a folder with a `SKILL.md` ([Agent Skills](https://agentskills.io) format):
+instructions the AI loads when a job calls for them, plus any files they mention.
+Simpld finds skills in `<project>/.agents/skills`, `<project>/.claude/skills`,
+`~/.agents/skills` and `~/.claude/skills`, so skills installed for other agents work
+too. The model sees a short list of the enabled ones and a single `skill` tool that
+returns a skill's instructions; typing `/skill-name` in a message loads one directly.
+Adding, updating and removing skills goes through the npm
+[`skills`](https://github.com/vercel-labs/skills) CLI, which ships inside the app and
+runs on Electron's own Node, so no Node.js install is needed. Its telemetry is turned
+off (`DISABLE_TELEMETRY`), which also turns off the CLI's skills.sh audit: only add
+skills from sources you trust. Most GitHub sources need Git installed.
+
+A connector is an [MCP](https://modelcontextprotocol.io) server: a program on this
+computer (`command` + `args`) or a web address (streamable HTTP, or SSE for older
+servers) whose tools the AI can call. They are saved in `~/.simpld/mcp.json` in the
+same `{"mcpServers": {...}}` shape other MCP apps use, so a config from a server's
+documentation can be pasted in. Simpld asks before each connector tool runs unless
+you choose **Always allow** for that tool or connector, or use the allow-everything
+mode. Remote servers authenticate with headers (an API key or token); OAuth sign-in
+is not supported yet. Connectors started with `npx` or `uvx` need Node.js or uv on
+the computer. Each server's log is in `~/.simpld/mcp-logs/`.
+
 ## Dev
 
-Use Python 3.11 and install the Python dependencies, then download llama.cpp:
+Use Python 3.11 and Node.js 22.12 or newer. Install the Python dependencies, then download llama.cpp:
 
 ```powershell
 python -m pip install -r backend/requirements.txt
@@ -137,6 +166,11 @@ Replies have no output token limit beyond the model's context size.
 - `POST /api/conversations/{id}/open`, `DELETE /api/conversations/{id}`
 - `GET /api/settings`, `PUT /api/settings/{key}`
 - `POST /api/chat` (full JSON reply), `POST /api/chat/stream` (SSE tokens + `[DONE]`)
+
+- `GET /api/skills`, `GET /api/skills/search?q=`, `POST /api/skills/install`, `…/inspect`, `…/update`, `…/create`,
+  `GET|DELETE /api/skills/{id}`, `PUT /api/skills/{id}/enabled`
+- `GET /api/mcp`, `POST /api/mcp/servers`, `PUT|DELETE /api/mcp/servers/{name}`, `…/enabled`, `…/auto_approve`,
+  `…/tools/{tool}`, `…/reconnect`, `POST /api/mcp/import`
 
 Electron provides the folder picker and update controls. The title bar uses
 native window controls and a draggable header.

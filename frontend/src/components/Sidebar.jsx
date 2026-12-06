@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { BIN, PEN, GEAR, FOLDER, SEARCH } from './icons.jsx';
+import { BIN, PEN, GEAR, FOLDER, PLUG, SEARCH, SKILL } from './icons.jsx';
 import logo from '../assets/mark.svg';
 
-/* Sidebar layout: brand, New chat, Settings, a "Your chats" header with an
+/* Sidebar layout: brand, New chat, Skills, Connectors, Settings, a "Your chats" header with an
  * inline search, an Open a folder row, chat groups, and a status footer
  * (update progress / availability). */
 export default function Sidebar({
@@ -13,6 +13,8 @@ export default function Sidebar({
   onOpen,
   onDelete,
   onOpenSettings,
+  onOpenPage,
+  active,
   onBrowse,
   update,
 }) {
@@ -51,6 +53,12 @@ export default function Sidebar({
           {PEN}
           <span>New chat</span>
         </button>
+        {[['skills', SKILL, 'Skills'], ['connectors', PLUG, 'Connectors']].map(([name, icon, label]) => (
+          <button key={name} type="button" className={`side-item${active === name ? ' is-active' : ''}`} aria-current={active === name ? 'page' : undefined} onClick={() => onOpenPage(name)}>
+            {icon}
+            <span>{label}</span>
+          </button>
+        ))}
         <button type="button" className="side-item" onClick={onOpenSettings}>
           {GEAR}
           <span>Settings</span>

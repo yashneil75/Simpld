@@ -36,7 +36,7 @@ export default function ConfirmDialog({ ask, onResolve }) {
             Cancel
           </button>
           <button type="submit" className="ask-delete" value="delete">
-            Delete
+            {ask?.action ?? 'Delete'}
           </button>
         </div>
       </form>

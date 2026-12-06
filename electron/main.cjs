@@ -80,6 +80,17 @@ function startBackend(port) {
     SIMPLD_WATCH_STDIN: '1',
     SIMPLD_BACKEND_TOKEN: backendToken,
   };
+  // The bundled `skills` CLI (unpacked from the asar so plain Node can read it too),
+  // and Electron itself as a Node to run it with (ELECTRON_RUN_AS_NODE; Electron 45
+  // ships Node 24, the CLI needs 22+). The RunAsNode fuse must stay on in packaged
+  // builds for this. The backend checks that Node's version first; if it can't use
+  // it, it runs the same file with a system `node`, then falls back to npx.
+  const skillsCli = path.join(isDev ? projectRoot : path.join(process.resourcesPath, 'app.asar.unpacked'),
+    'node_modules', 'skills', 'bin', 'cli.mjs');
+  if (fs.existsSync(skillsCli)) {
+    env.SIMPLD_SKILLS_CLI = skillsCli;
+    env.SIMPLD_NODE = process.execPath;
+  }
   const bin = backendBin();
   const command = bin || (process.platform === 'win32' ? 'python' : 'python3');
   const args = bin ? [] : ['-m', 'backend.app'];
@@ -178,9 +189,16 @@ function createWindow(port) {
   });
 }
 
+// Since Electron 43 the dialog opens in Downloads unless given a defaultPath (the OS
+// no longer remembers the last folder), so remember it ourselves for this session.
+let lastFolderParent;
 ipcMain.handle('dialog:open-folder', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
+  const res = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openDirectory'],
+    ...(lastFolderParent ? { defaultPath: lastFolderParent } : {}),
+  });
   if (res.canceled || res.filePaths.length === 0) return null;
+  lastFolderParent = path.dirname(res.filePaths[0]);
   return res.filePaths[0];
 });
 

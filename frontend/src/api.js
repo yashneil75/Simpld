@@ -39,9 +39,29 @@ const post = (path, body) => req(path, {
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });
 const remove = (path) => req(path, { method: 'DELETE' });
+const put = (path, body) => req(path, { method: 'PUT', body: JSON.stringify(body) });
+const seg = encodeURIComponent;
 
 export const api = {
-  decidePermission: (id, allow) => post(`/api/permissions/${id}`, { allow }),
+  decidePermission: (id, allow, remember = false) => post(`/api/permissions/${id}`, { allow, remember }),
+  skills: (signal) => req('/api/skills', { signal }),
+  skill: (id, signal) => req(`/api/skills/${seg(id)}`, { signal }),
+  setSkillEnabled: (id, value) => put(`/api/skills/${seg(id)}/enabled`, { value }),
+  removeSkill: (id) => remove(`/api/skills/${seg(id)}`),
+  searchSkills: (q, signal) => req(`/api/skills/search?q=${encodeURIComponent(q)}`, { signal }),
+  inspectSkills: (source, signal) => req('/api/skills/inspect', { method: 'POST', body: JSON.stringify({ source }), signal }),
+  installSkills: (source, skills, scope) => post('/api/skills/install', { source, skills, scope }),
+  updateSkills: () => post('/api/skills/update', {}),
+  createSkill: (skill) => post('/api/skills/create', skill),
+  mcp: (signal) => req('/api/mcp', { signal }),
+  addMcpServer: (name, config) => post('/api/mcp/servers', { name, config }),
+  updateMcpServer: (name, config) => put(`/api/mcp/servers/${seg(name)}`, { config }),
+  removeMcpServer: (name) => remove(`/api/mcp/servers/${seg(name)}`),
+  setMcpEnabled: (name, value) => put(`/api/mcp/servers/${seg(name)}/enabled`, { value }),
+  setMcpAutoApprove: (name, value) => put(`/api/mcp/servers/${seg(name)}/auto_approve`, { value }),
+  setMcpTool: (name, tool, change) => put(`/api/mcp/servers/${seg(name)}/tools/${seg(tool)}`, change),
+  reconnectMcpServer: (name) => post(`/api/mcp/servers/${seg(name)}/reconnect`),
+  importMcp: (json, overwrite = false) => post('/api/mcp/import', { json, overwrite }),
   models: (signal) => req('/api/models', { signal }),
   selectModel: (name) => post('/api/models/select', { name }),
   openProject: (path) => post('/api/projects/open', { path }),

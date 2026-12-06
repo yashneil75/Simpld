@@ -87,9 +87,10 @@ MODELS = {
         # Runs on BigMoeOnEdge's bmoe-server, which streams the experts from the
         # SSD and keeps the most-used ones cached in RAM (and VRAM where it helps).
         "engine": "bmoe",
-        # The KV cache shares RAM with the expert cache: a smaller context leaves
-        # more room for experts and a faster decode.
-        "ctx": 131072,
+        # 256K of the model's 1M trained context. The KV cache shares RAM with the
+        # expert cache, but only one layer in four is full attention (the rest are
+        # linear) and bmoe keeps it at q8_0: about 2.9 GB at 256K, 1.4 GB more than 128K.
+        "ctx": 262144,
         "reasoning": True,
         # Qwen4's native reasoning_effort levels; high is its default.
         "reasoning_levels": ["off", "low", "high", "xhigh"],
