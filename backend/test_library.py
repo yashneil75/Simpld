@@ -24,19 +24,18 @@ class LibraryTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_catalogue_displays_exact_requested_artifact(self):
-        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", LFM3, "Ornith-1.5-9B", MODEL, QWEN4])
+        self.assertEqual(list(config.MODELS), [LFM3, "Ornith-1.5-9B", MODEL, QWEN4])
         spec = config.MODELS[MODEL]
         self.assertEqual(spec["repo"], "prism-ml/Ternary-Bonsai-2.5-27B-GGUF")
         self.assertEqual(spec["file"], "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf")
-        qwen, _lfm3, ornith, entry, _qwen4 = download.library()
+        lfm3, ornith, entry, _qwen4 = download.library()
         self.assertEqual(entry["label"], "Bonsai 2.5 27B")
         self.assertFalse(entry["downloaded"])
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
         self.assertEqual(ornith["repo"], "ornith-ai/Ornith-1.5-9B-GGUF")
         self.assertEqual(ornith["quant"], "Q5_K_M")
-        self.assertEqual(qwen["repo"], "unsloth/Qwen3.5-4B-GGUF")
-        self.assertEqual(config.MODELS[qwen["id"]]["file"], "Qwen3.5-4B-Q6_K.gguf")
-        self.assertEqual(qwen["quant"], "Q6_K")
+        self.assertEqual(lfm3["id"], LFM3)
+        self.assertEqual(lfm3["quant"], "i1-Q6_K")
 
     @patch("backend.download.requests.get")
     def test_lfm3_omni_takes_its_projector_from_the_plain_quant_repo(self, get):
@@ -106,8 +105,12 @@ class LibraryTest(unittest.TestCase):
                 self.assertNotIn(old, config.MODELS)
                 self.assertTrue(new is None or new in config.MODELS)
         self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-Q6"], QWEN4)
+        self.assertEqual(config.RETIRED_MODELS["Qwen3.5-4B"], LFM3)
 
     def test_reaper_deletes_only_retired_weights(self):
+        qwen = config.MODEL_DIR / "Qwen3.5-4B"
+        qwen.mkdir()
+        (qwen / "Qwen3.5-4B-Q6_K.gguf").write_bytes(b"GGUF")
         old = config.MODEL_DIR / "Qwen4-35B-A3B-Q6"
         old.mkdir()
         (old / "Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf").write_bytes(b"GGUF1")
@@ -127,7 +130,8 @@ class LibraryTest(unittest.TestCase):
         (config.MODEL_DIR / "workspace").mkdir()
         (config.MODEL_DIR / "workspace" / "a.gguf").write_bytes(b"GGUF")
 
-        self.assertEqual(sorted(download.reap_retired()), ["Qwen4-35B-A3B-Q6", "lite", "medium"])
+        self.assertEqual(sorted(download.reap_retired()), ["Qwen3.5-4B", "Qwen4-35B-A3B-Q6", "lite", "medium"])
+        self.assertFalse(qwen.exists())
         self.assertFalse(old.exists())
         self.assertFalse((config.MODEL_DIR / "lite").exists())
         self.assertEqual([path.name for path in kept.iterdir()], ["notes.txt"])

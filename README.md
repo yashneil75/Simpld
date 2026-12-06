@@ -42,11 +42,10 @@ Double-click either to open Simpld. The backend starts `llama-server` on a priva
 127.0.0.1 port with a random API key, and stops it when the app quits (or if the
 backend crashes). Launching again focuses the existing window.
 
-The installer includes llama.cpp and BigMoeOnEdge. New installs start on **Qwen 3.5 4B**
-(Q6_K, ~3.5 GB), which downloads on the first message. After that, Simpld starts
+The installer includes llama.cpp and BigMoeOnEdge. New installs start on **LFM3 Omni 2B Heretic**
+(i1-Q6_K, ~1.9 GB with its projector), which downloads on the first message. After that, Simpld starts
 on whichever model was chosen last. Open **Settings → AI models** to download
-**LFM3 Omni 2B Heretic** ([mradermacher's abliterated i1-Q6_K](https://huggingface.co/mradermacher/lfm3-omni-2b-abliterated-heretic-v2-i1-GGUF),
-~1.9 GB with its projector, sees images, uncensored), **Ornith 1.5 9B**, **Bonsai 2.5 27B**, or **Qwen 4 35B**
+**Ornith 1.5 9B**, **Bonsai 2.5 27B**, or **Qwen 4 35B**
 ([ISTA-DASLab's GSQ-RCO IQ3_XXS](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), ~56.5 GB),
 or run this command. Qwen 4 comes as two GGUF shards, which download into the same
 folder: the 15.5 GB model and the 41 GB BF16 n-gram table, which the repo keeps once
@@ -71,7 +70,7 @@ routing records, measured plans, backend packs such as CUDA) lives in
 `.simpld/bmoe`, and its log is `bmoe-server.log`. Other models stay on llama-server.
 
 ```
-python -m backend.download Qwen3.5-4B
+python -m backend.download LFM3-Omni-2B-Heretic
 ```
 
 Simpld uses up to a 256K context for text chat with Q4 KV caching (Qwen 4's

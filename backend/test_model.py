@@ -131,8 +131,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
                     after = lambda flag: arguments[arguments.index(flag) + 1]
                     self.assertEqual(after("--spec-type"), "draft-mtp")
                     self.assertEqual(after("--spec-draft-n-max"), "3")
-            # Qwen 3.5 4B's GGUF has no MTP head.
-            self.assertNotIn("--spec-type", args("Qwen3.5-4B"))
+            # LFM3 Omni's GGUF has no MTP head.
+            self.assertNotIn("--spec-type", args("LFM3-Omni-2B-Heretic"))
 
     async def test_failed_start_reports_log_and_can_retry(self):
         def exits(arguments, log_path, engine="llama"):
@@ -342,15 +342,15 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("--special", self.started[0])
         self.assertFalse(self.runtime.sees_images)
         await self.runtime.close()
-        folder = config.MODEL_DIR / "Qwen3.5-4B"
+        folder = config.MODEL_DIR / "LFM3-Omni-2B-Heretic"
         folder.mkdir()
-        weights = folder / "Qwen3.5-4B-Q6_K.gguf"
+        weights = folder / "lfm3-omni-2b-abliterated-heretic-v2.i1-Q6_K.gguf"
         weights.write_bytes(b"GGUF")
-        (folder / "mmproj-F16.gguf").write_bytes(b"GGUF")
+        (folder / "lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf").write_bytes(b"GGUF")
         with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=weights)):
             await self.load()
         arguments = self.started[-1]
-        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "mmproj-F16.gguf").resolve()))
+        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "lfm3-omni-2b-abliterated-heretic-v2.mmproj-Q8_0.gguf").resolve()))
         self.assertTrue(self.runtime.sees_images)
 
     async def test_bmoe_server_gets_its_projector(self):
