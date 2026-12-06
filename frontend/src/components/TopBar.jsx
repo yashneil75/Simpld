@@ -1,10 +1,12 @@
 import { desktop } from '../api.js';
-import { DIFF, FOLDER, TERMINAL } from './icons.jsx';
+import { BROWSER, DIFF, FOLDER, TERMINAL } from './icons.jsx';
 
 const PANELS = [
   { view: 'programs', icon: TERMINAL, label: 'Running programs' },
   { view: 'files', icon: FOLDER, label: 'Files' },
   { view: 'changes', icon: DIFF, label: 'Changes in this chat' },
+  // Only the desktop app can show web pages.
+  ...(desktop.isElectron ? [{ view: 'browser', icon: BROWSER, label: 'Browser' }] : []),
 ];
 
 /* The window is frameless with a hidden title bar: Windows paints the native

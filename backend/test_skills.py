@@ -145,6 +145,16 @@ class DiscoveryTest(TempHome):
         usable = {skill.name: skill.description for skill in found if skill.usable}
         self.assertEqual(usable, {"pdf": "Project PDF.", "docs": "Global docs."})
 
+    def test_groups_come_from_the_source_or_the_package_a_link_points_into(self):
+        root = self.global_agents
+        own = root / "pdf"
+        self.assertEqual(skills._group("anthropics/skills", own, str(own)), "anthropics/skills")
+        self.assertIsNone(skills._group(None, own, str(own)))  # a folder of its own
+        linked = str(self.home / "plugin-checkout" / "skills" / "understand")
+        self.assertEqual(skills._group(None, root / "understand", linked), "plugin-checkout")
+        # A link to some other folder says nothing about what it came with.
+        self.assertIsNone(skills._group(None, root / "odd", str(self.home / "elsewhere" / "odd")))
+
     def test_disabled_skill_lets_the_next_one_through(self):
         write_skill(self.project_agents, "pdf", "pdf", "Project PDF.")
         write_skill(self.global_agents, "pdf", "pdf", "Global PDF.")
@@ -438,7 +448,7 @@ class RouterTest(TempHome):
         self.assertEqual(listing["cli"]["runner"], "node")
         self.assertEqual(listing["skills"], [{"id": "global:pdf", "name": "pdf", "description": "PDF.", "scope": "global",
                                               "path": str(folder), "enabled": True, "source": None,
-                                              "shadowed": False, "problem": None}])
+                                              "group": None, "shadowed": False, "problem": None}])
         detail = self.client.get("/api/skills/global%3Apdf").json()
         self.assertEqual((detail["body"], detail["files"]), ("Body text", ["ref.md"]))
         self.assertEqual(self.client.get("/api/skills/global%3Anope").status_code, 404)
@@ -450,6 +460,22 @@ class RouterTest(TempHome):
         self.assertEqual(json.loads(self.store.values[skills.DISABLED_SETTING]), ["global:pdf"])
         self.assertTrue(self.client.put("/api/skills/global%3Apdf/enabled", json={"value": True}).json()["enabled"])
         self.assertEqual(self.client.put("/api/skills/global%3Ax/enabled", json={"value": True}).status_code, 404)
+
+    def test_a_group_turns_on_and_off_together(self):
+        for name in ("pdf", "docs", "sheets"):
+            write_skill(self.global_agents, name, name, f"{name}.")
+        ids = ["global:pdf", "global:docs"]
+        response = self.client.put("/api/skills/enabled", json={"ids": ids, "value": False}).json()
+        self.assertEqual({skill["id"]: skill["enabled"] for skill in response["skills"]},
+                         {"global:pdf": False, "global:docs": False})
+        self.assertEqual(sorted(json.loads(self.store.values[skills.DISABLED_SETTING])), sorted(ids))
+        listing = {skill["id"]: skill["enabled"] for skill in self.client.get("/api/skills").json()["skills"]}
+        self.assertTrue(listing["global:sheets"])
+        self.client.put("/api/skills/enabled", json={"ids": ids, "value": True})
+        self.assertEqual(json.loads(self.store.values[skills.DISABLED_SETTING]), [])
+        # An unknown id changes nothing.
+        self.assertEqual(self.client.put("/api/skills/enabled", json={"ids": ["global:pdf", "global:x"], "value": False}).status_code, 404)
+        self.assertEqual(json.loads(self.store.values[skills.DISABLED_SETTING]), [])
 
     def test_search(self):
         payload = {"skills": [{"id": "anthropics/skills/pdf", "source": "anthropics/skills", "name": "pdf", "installs": 5},

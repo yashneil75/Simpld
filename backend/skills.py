@@ -256,6 +256,7 @@ class Skill:
     root: Path
     enabled: bool = True
     source: str | None = None
+    group: str | None = None       # skills that came together (see _group)
     tracked: bool = False          # the CLI's lock file knows it
     shadowed: bool = False
     problem: str | None = None
@@ -263,7 +264,7 @@ class Skill:
     def public(self) -> dict:
         return {"id": self.id, "name": self.name, "description": self.description, "scope": self.scope,
                 "path": str(self.path), "enabled": self.enabled, "source": self.source,
-                "shadowed": self.shadowed, "problem": self.problem}
+                "group": self.group, "shadowed": self.shadowed, "problem": self.problem}
 
     @property
     def usable(self) -> bool:
@@ -306,6 +307,23 @@ def _read_skill(folder: Path) -> tuple[str | None, str, str | None]:
     return name, description, None
 
 
+def _group(source: str | None, folder: Path, real: str) -> str | None:
+    """What a skill came with, so the person can turn such skills on and off together.
+
+    The source it was installed from (owner/repo), or, for a skill linked in from
+    elsewhere, the package it lives in: the folder that holds its "skills" folder
+    (a plugin's checkout, say). None when nothing says where it came from.
+    """
+    if source:
+        return source
+    real_path = Path(real)
+    if os.path.normcase(str(real_path.parent)) == os.path.normcase(str(folder.parent)):
+        return None  # a folder of its own, not a link
+    if real_path.parent.name.lower() == "skills" and real_path.parent.parent.name:
+        return real_path.parent.parent.name
+    return None
+
+
 def discover(project: str | None, disabled: set[str] | frozenset = frozenset()) -> list[Skill]:
     """Every skill folder Simpld can see, in precedence order. Never raises for bad folders."""
     skills, seen_real, ids = [], set(), set()
@@ -343,6 +361,7 @@ def discover(project: str | None, disabled: set[str] | frozenset = frozenset()) 
             if canonical and isinstance(entry_lock, dict):
                 skill.tracked = True
                 skill.source = entry_lock.get("source") if isinstance(entry_lock.get("source"), str) else None
+            skill.group = _group(skill.source, entry, real)
             # Usable skills are addressed by their name; the rest by their folder,
             # so they can still be removed even when the name is unusable.
             skills.append(_unique(skill, ids, name if problem is None else _id_name(entry.name)))
@@ -406,6 +425,16 @@ def set_enabled(store, project: str | None, skill_id: str, enabled: bool) -> Non
     entries = [entry for entry in _disabled_entries(store) if _entry_id(entry, project) != skill_id]
     if not enabled:
         entries.append(skill_id if skill_id.startswith("global:") else [skill_id, _project_key(project)])
+    store.set_setting(DISABLED_SETTING, json.dumps(entries))
+
+
+def set_many_enabled(store, project: str | None, skill_ids: list[str], enabled: bool) -> None:
+    """set_enabled for several skills, in one write."""
+    ids = set(skill_ids)
+    entries = [entry for entry in _disabled_entries(store) if _entry_id(entry, project) not in ids]
+    if not enabled:
+        entries += [skill_id if skill_id.startswith("global:") else [skill_id, _project_key(project)]
+                    for skill_id in skill_ids]
     store.set_setting(DISABLED_SETTING, json.dumps(entries))
 
 
@@ -997,6 +1026,11 @@ class EnabledBody(BaseModel):
     value: bool
 
 
+class ManyEnabledBody(BaseModel):
+    ids: list[str]
+    value: bool
+
+
 class CreateBody(BaseModel):
     name: str
     description: str
@@ -1043,6 +1077,18 @@ def router(store, get_project) -> APIRouter:
             files, _ = bundled_files(skill.path)
             return {**skill.public(), "body": body.strip("\n")[:DETAIL_BODY_CHARS], "files": files}
         return await asyncio.to_thread(read)
+
+    # A whole group at once. Declared before /{skill_id} routes.
+    @api.put("/enabled")
+    async def enable_skills(body: ManyEnabledBody) -> dict:
+        project = get_project()
+        known = {skill.id for skill in await asyncio.to_thread(discover, project, disabled_ids(store, project))}
+        missing = [skill_id for skill_id in body.ids if skill_id not in known]
+        if missing or not body.ids or len(body.ids) > 500:
+            raise HTTPException(status_code=404, detail="Simpld couldn't find one of those skills. It may have been removed.")
+        set_many_enabled(store, project, body.ids, body.value)
+        skills = await asyncio.to_thread(discover, project, disabled_ids(store, project))
+        return {"skills": [skill.public() for skill in skills if skill.id in set(body.ids)]}
 
     @api.put("/{skill_id}/enabled")
     async def enable_skill(skill_id: str, body: EnabledBody) -> dict:

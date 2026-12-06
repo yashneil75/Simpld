@@ -2,9 +2,11 @@
 BigMoeOnEdge's bmoe-server for MoE models whose experts stream from the SSD.
 
 Simpld starts one server per loaded model on a private 127.0.0.1 port with a
-random API key. Both speak llama-server's API: each reply renders the model's
-own chat template with /apply-template and streams raw text from /completion,
-so tool calls and <think> blocks reach tool_chat.py exactly as the model wrote them.
+random API key. Both speak the OpenAI chat API: each reply streams from
+/v1/chat/completions, and _chat_stream turns its reasoning, answer and tool-call
+deltas back into the raw text tool_chat.py parses (<think>...</think>, the
+answer, then Qwen-XML tool calls). A model loaded with its vision projector
+(mmproj) also sees the images tools return (with_images).
 """
 
 from __future__ import annotations
@@ -12,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import secrets
 import socket
 import subprocess
@@ -65,12 +66,15 @@ MTP_ARGS = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
 BMOE_CACHE_CEIL_MB = 7 * 1024
 
 
-def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | None = None) -> list[str]:
+def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | None = None,
+                     projector: Path | None = None) -> list[str]:
     """llama-server's command line."""
     spec = spec or {}
     # An engram table kept on disk never needs GPU memory: size only the first shard.
     first_shard_only = bool(spec.get("engram_on_disk"))
-    tuned = hardware.settings(path, ctx, first_shard_only)
+    # The projector sits in memory beside the weights.
+    extra = projector.stat().st_size if projector else 0
+    tuned = hardware.settings(path, ctx, first_shard_only, extra)
     return [
         "--model", str(path), "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
         "--ctx-size", str(tuned["n_ctx"]), "--batch-size", str(tuned["n_batch"]),
@@ -79,15 +83,15 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | Non
         # One conversation at a time; --fit places as many layers on the GPU as fit.
         "--parallel", "1", "--fit", "on", "--flash-attn", "on",
         "--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
-        # Print special tokens: some models write tool-call tags as special tokens.
-        "--special", "--no-webui", "--offline",
+        "--no-webui", "--offline",
+        *(["--mmproj", str(projector)] if projector else []),
         *(MTP_ARGS if spec.get("mtp") else []),
         *spec.get("server_args", []),
     ]
 
 
 def bmoe_arguments(path: Path, ctx: int, port: int, key_file: Path, data_dir: Path,
-                   spec: dict | None = None) -> list[str]:
+                   spec: dict | None = None, projector: Path | None = None) -> list[str]:
     """bmoe-server's command line. It plans memory, threads and devices itself."""
     spec = spec or {}
     return [
@@ -101,6 +105,8 @@ def bmoe_arguments(path: Path, ctx: int, port: int, key_file: Path, data_dir: Pa
         # A ceiling on the cache --auto sizes, not a fixed size: on a smaller
         # machine the plan still sizes it from the free RAM.
         "--cache-ceil-mb", str(BMOE_CACHE_CEIL_MB),
+        # bmoe pairs a projector beside the model on its own; name it anyway.
+        *(["--mmproj", str(projector)] if projector else []),
         *spec.get("server_args", []),
     ]
 
@@ -122,6 +128,7 @@ class ModelManager:
         self._process: subprocess.Popen | None = None
         self._client: httpx.AsyncClient | None = None
         self._runtime_lock = asyncio.Lock()
+        self._projector = False
 
     def status(self) -> dict:
         if self.phase == Phase.READY and (self._process is None or self._process.poll() is not None):
@@ -169,16 +176,20 @@ class ModelManager:
         port, key = _free_port(), secrets.token_urlsafe(32)
         spec = config.MODELS[self.name]
         engine = spec.get("engine", "llama")
+        projector = download.projector_path(self.name, path.resolve())
+        if projector is not None and not projector.is_file():
+            projector = None
+        self._projector = projector is not None
         if engine == "bmoe":
             log_name = BMOE_LOG_NAME
             data_dir = config.MODEL_DIR / BMOE_DATA
             key_file = data_dir / "simpld-api-key"
             await asyncio.to_thread(_write_key, key_file, key)
-            arguments = bmoe_arguments(path.resolve(), spec["ctx"], port, key_file, data_dir, spec)
+            arguments = bmoe_arguments(path.resolve(), spec["ctx"], port, key_file, data_dir, spec, projector)
         else:
             log_name = LOG_NAME
             arguments = await asyncio.to_thread(
-                server_arguments, path.resolve(), spec["ctx"], port, key, spec)
+                server_arguments, path.resolve(), spec["ctx"], port, key, spec, projector)
         self._process = runtime.start(arguments, config.MODEL_DIR / log_name, engine)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",
@@ -238,7 +249,8 @@ class ModelManager:
         if self.phase == Phase.LOADING:
             await asyncio.shield(self._load_task)
         history = [
-            {key: value for key, value in message.items() if key in {"role", "content", "tool_calls", "tool_call_id", "name"}}
+            {key: value for key, value in message.items()
+             if key in {"role", "content", "tool_calls", "tool_call_id", "name", "images"}}
             for message in messages
             if message.get("role") in {"system", "user", "assistant", "tool"}
             and (message.get("role") != "tool" or message.get("tool_call_id"))
@@ -254,7 +266,7 @@ class ModelManager:
                         arguments = json.loads(arguments)
                     if not isinstance(arguments, dict):
                         raise ValueError("Tool call arguments must be a JSON object.")
-                    # llama-server takes OpenAI-style calls: arguments as a JSON string.
+                    # The servers take OpenAI-style calls: arguments as a JSON string.
                     function["arguments"] = json.dumps(arguments)
                     calls.append({**call, "function": function})
                 message["tool_calls"] = calls
@@ -278,64 +290,25 @@ class ModelManager:
             if levels and thinking:
                 template_options["reasoning_effort"] = reasoning_level
             sampling = spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))
-            if spec.get("engine") == "bmoe":
-                # bmoe-server's /completion starts from an empty context every
-                # time; its chat route keeps the conversation's KV cache and
-                # prefills only what is new.
-                async for text in _bmoe_chat(self._client, {
-                    "messages": history, "chat_template_kwargs": template_options, "stream": True,
-                    **({"tools": tools} if tools else {}), **sampling,
-                }):
-                    yield text
-                return
-            response = await self._client.post("/apply-template", json={
-                "messages": history, "chat_template_kwargs": template_options,
-                **({"tools": tools} if tools else {}),
-            })
-            if response.is_error:
-                raise RuntimeError(_error_text(response.text))
-            body = {
-                "prompt": response.json()["prompt"], "stream": True,
-                # No output limit: a reply runs until the model ends it or the context is full.
-                "n_predict": -1,
-                # Reuse the KV cache for the shared start of the conversation.
-                "cache_prompt": True, "return_tokens": True, **sampling,
-            }
-            # The template opens <think> before generation starts. Put that
-            # marker back so the UI can stream reasoning in its toggle.
-            needs_think_marker = spec.get("reasoning", False) and thinking
-            # --special keeps tool-call tags that are special tokens, but also
-            # prints the end-of-turn token as the last chunk. Hold each chunk back by one so that token can be dropped.
-            held = None
-            async with self._client.stream("POST", "/completion", json=body, timeout=httpx.Timeout(None, connect=2)) as stream:
-                if stream.is_error:
-                    await stream.aread()
-                    raise RuntimeError(_error_text(stream.text))
-                async for line in stream.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    chunk = json.loads(line[5:])
-                    if chunk.get("error"):
-                        raise RuntimeError(_error_text(chunk["error"]))
-                    ended_on_eos = chunk.get("stop") and chunk.get("stop_type") == "eos"
-                    if held is not None:
-                        text = held["content"]
-                        if ended_on_eos and not chunk.get("content"):
-                            text = _without_end_token(held)
-                        if text:
-                            if needs_think_marker:
-                                text = "<think>\n" + text
-                                needs_think_marker = False
-                            yield text
-                    held = chunk if chunk.get("content") else None
-                    if chunk.get("stop"):
-                        if held is not None:
-                            # The final chunk carried text itself.
-                            text = _without_end_token(held) if ended_on_eos else held["content"]
-                            if text:
-                                yield ("<think>\n" + text) if needs_think_marker else text
-                        return
-            raise RuntimeError("The AI model stopped partway through its answer. Please try again.")
+            # Both servers' chat routes render the model's own template, keep the
+            # conversation's KV cache and prefill only what is new, and take images.
+            async for text in _chat_stream(self._client, {
+                "messages": with_images(history, self._projector),
+                "chat_template_kwargs": template_options, "stream": True,
+                **({"tools": tools} if tools else {}), **sampling,
+            }):
+                yield text
+
+    @property
+    def sees_images(self) -> bool:
+        """True unless the model is known to lack a vision projector.
+
+        Before a load this goes by the catalogue; after one, by whether the
+        projector file was there to load.
+        """
+        if self.phase == Phase.READY:
+            return self._projector
+        return bool(config.MODELS[self.name].get("mmproj"))
 
     async def delete_weights(self, name: str) -> bool:
         download.spec_for(name)
@@ -392,9 +365,54 @@ def _qwen_call(name: str, arguments: str) -> str:
     return f"<tool_call>\n<function={name}>\n{parameters}</function>\n</tool_call>"
 
 
-async def _bmoe_chat(client: httpx.AsyncClient, body: dict):
-    """Stream bmoe-server's /v1/chat/completions as the raw text llama-server's
-    /completion gives: <think>reasoning</think>, the answer, then tool calls."""
+IMAGE_NOTE = ("(Automatic note from Simpld, not from the person: the image{s} the {tool} tool "
+              "returned, shown here because images can only be sent in a user turn.)")
+NO_VISION_NOTE = "[image not shown: this AI model cannot see images]"
+
+
+def with_images(history: list[dict], sees_images: bool) -> list[dict]:
+    """The history as the servers take it, with images in user turns.
+
+    A message's "images" are data: URLs. Neither server takes an image in a tool
+    message (bmoe-server rejects it), so the images a run of tool results carries
+    follow it in one user message, labelled as coming from the tools. A model
+    without its projector gets a short note in place of each image.
+    """
+    result: list[dict] = []
+    pending: list[tuple[str, list[str]]] = []
+
+    def flush():
+        if not pending:
+            return
+        parts = []
+        for tool, images in pending:
+            parts.append({"type": "text", "text": IMAGE_NOTE.format(s="s" if len(images) > 1 else "", tool=tool)})
+            parts.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
+        result.append({"role": "user", "content": parts})
+        pending.clear()
+
+    for message in history:
+        images = [url for url in message.get("images") or []
+                  if isinstance(url, str) and url.startswith("data:image/")]
+        message = {key: value for key, value in message.items() if key != "images"}
+        if message["role"] != "tool":
+            flush()
+        if images and not sees_images:
+            message["content"] += "".join("\n" + NO_VISION_NOTE for _ in images)
+        elif images and message["role"] == "tool":
+            pending.append((message.get("name") or "a", images))
+        elif images:
+            message["content"] = [{"type": "text", "text": message["content"]},
+                                  *({"type": "image_url", "image_url": {"url": url}} for url in images)]
+        result.append(message)
+    flush()
+    return result
+
+
+async def _chat_stream(client: httpx.AsyncClient, body: dict):
+    """Stream /v1/chat/completions as raw model text: <think>reasoning</think>,
+    the answer, then tool calls as Qwen XML, as tool_chat parses it. bmoe-server
+    may send a "reset" chunk that resends a field whole."""
     sent = {"reasoning_content": "", "content": ""}
     calls: dict[int, dict] = {}
     thinking = closed = False
@@ -448,16 +466,6 @@ async def _bmoe_chat(client: httpx.AsyncClient, body: dict):
                         yield text
                     return
     raise RuntimeError("The AI model stopped partway through its answer. Please try again.")
-
-
-_END_TOKEN = re.compile(r"(?:<\|[^<>|]{1,32}\|>|</s>|<eos>|<end_of_turn>)$")
-
-
-def _without_end_token(chunk: dict) -> str:
-    """A stream chunk's text minus the end-of-turn token that closes it."""
-    if len(chunk.get("tokens") or []) == 1:
-        return ""  # The usual case: the end token arrives on its own.
-    return _END_TOKEN.sub("", chunk["content"])
 
 
 def _error_text(error) -> str:

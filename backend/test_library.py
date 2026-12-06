@@ -47,15 +47,39 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(download.remote_files(QWEN4), [
             "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
             "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
+            "mmproj-Qwen4-35B-A3B-BF16.gguf",
         ])
         self.assertEqual([path.name for path in download.shard_paths(QWEN4, download.local_path(QWEN4))], [
             "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
             "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
         ])
         self.assertEqual(download.local_path(QWEN4).parent, config.MODEL_DIR / QWEN4)
+        self.assertEqual(download.projector_path(QWEN4, download.local_path(QWEN4)).name,
+                         "mmproj-Qwen4-35B-A3B-BF16.gguf")
         # Lossless streaming only: no flag that changes what the model computes.
         lossy = {"--drop-cold-experts", "--expert-substitute", "--n-expert-used", "--route-ahead"}
         self.assertFalse(lossy & set(spec["server_args"]))
+
+    def test_every_model_sees_images(self):
+        for name, spec in config.MODELS.items():
+            with self.subTest(name=name):
+                projector = download.projector_path(name, download.local_path(name))
+                self.assertTrue(projector.name.startswith("mmproj") or "-mmproj-" in projector.name)
+                self.assertEqual(projector.parent, download.local_path(name).parent)
+
+    @patch("backend.download.requests.get")
+    def test_weights_from_before_vision_fetch_only_the_projector(self, get):
+        first = download.local_path(MODEL)
+        first.parent.mkdir()
+        first.write_bytes(b"GGUFweights")
+        self.assertFalse(download.is_downloaded(MODEL))
+        result = get.return_value.__enter__.return_value
+        result.headers = {"Content-Length": "7"}
+        result.iter_content.side_effect = lambda **_kwargs: iter([b"GGUFprj"])
+        self.assertEqual(download.download(MODEL), first)
+        self.assertEqual(get.call_count, 1)
+        self.assertTrue(get.call_args.args[0].endswith("/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf"))
+        self.assertEqual(first.read_bytes(), b"GGUFweights")
 
     def test_retired_models_move_to_a_current_one(self):
         for old, new in config.RETIRED_MODELS.items():
@@ -95,15 +119,18 @@ class LibraryTest(unittest.TestCase):
     def test_split_model_needs_every_shard(self):
         name = QWEN4
         first, second = download.shard_paths(name, download.local_path(name))
+        projector = download.projector_path(name, first)
         first.parent.mkdir()
         first.write_bytes(b"GGUF1")
         self.assertFalse(download.is_downloaded(name))
         second.write_bytes(b"GGUF22")
+        self.assertFalse(download.is_downloaded(name))  # the projector is part of the model
+        projector.write_bytes(b"GGUF")
         self.assertEqual(download.find_local(name), first)
         entry = next(item for item in download.library() if item["id"] == name)
-        self.assertEqual(entry["size_bytes"], 11)
+        self.assertEqual(entry["size_bytes"], 15)
         self.assertTrue(download.delete(name))
-        self.assertFalse(first.exists() or second.exists())
+        self.assertFalse(first.exists() or second.exists() or projector.exists())
 
     @patch("backend.download.requests.get")
     def test_split_download_fetches_each_shard(self, get):
@@ -116,9 +143,10 @@ class LibraryTest(unittest.TestCase):
         urls = [call.args[0] for call in get.call_args_list]
         repo = "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/"
         self.assertEqual(urls, [repo + "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
-                                repo + "ngram/Qwen4-35B-A3B-ngram-BF16.gguf"])
-        self.assertTrue(all(shard.read_bytes() == b"GGUFok!" for shard in download.shard_paths(name, path)))
-        self.assertEqual(download.download_progress()[name]["downloaded"], 14)
+                                repo + "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
+                                repo + "mmproj-Qwen4-35B-A3B-BF16.gguf"])
+        self.assertTrue(all(file.read_bytes() == b"GGUFok!" for file in download.file_paths(name, path)))
+        self.assertEqual(download.download_progress()[name]["downloaded"], 21)
 
     @patch("backend.download.requests.get")
     def test_retry_after_second_shard_fails_keeps_first_shard(self, get):
@@ -135,16 +163,16 @@ class LibraryTest(unittest.TestCase):
         self.assertFalse(download.is_downloaded(name))
         self.assertEqual(list(config.MODEL_DIR.rglob("*.part")), [])
 
-        # The retry asks only for the second shard.
+        # The retry asks only for the second shard, then the projector.
         get.reset_mock()
         result = get.return_value.__enter__.return_value
         result.headers = {"Content-Length": "7"}
-        result.iter_content.side_effect = [iter([b"GGUFtwo"])]
+        result.iter_content.side_effect = [iter([b"GGUFtwo"]), iter([b"GGUFprj"])]
         self.assertEqual(download.download(name), first)
-        self.assertEqual(get.call_count, 1)
-        self.assertTrue(get.call_args.args[0].endswith("/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"))
+        self.assertEqual(get.call_count, 2)
+        self.assertTrue(get.call_args_list[0].args[0].endswith("/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"))
         self.assertEqual(second.read_bytes(), b"GGUFtwo")
-        self.assertEqual(download.download_progress()[name]["downloaded"], 14)
+        self.assertEqual(download.download_progress()[name]["downloaded"], 21)
 
     def test_delete_clears_unfinished_split_download(self):
         name = QWEN4
@@ -160,9 +188,10 @@ class LibraryTest(unittest.TestCase):
         path = config.MODEL_DIR / "manually-downloaded" / config.MODELS[MODEL]["file"]
         path.parent.mkdir()
         path.write_bytes(b"weights")
+        download.projector_path(MODEL, path).write_bytes(b"prj")
         self.assertEqual(download.find_local(MODEL), path)
         entry = next(item for item in download.library() if item["id"] == MODEL)
-        self.assertEqual(entry["size_bytes"], 7)
+        self.assertEqual(entry["size_bytes"], 10)
         self.assertTrue(download.delete(MODEL))
         self.assertFalse(download.delete(MODEL))
 
@@ -206,7 +235,7 @@ class LibraryTest(unittest.TestCase):
         download.cancel_download(MODEL)  # A repeated cancel must not poison the retry.
         self.assertEqual(download.download(MODEL).read_bytes(), b"GGUFok!")
         self.assertEqual(self.wait_for_terminal(), "done")
-        self.assertEqual(get.call_count, 2)
+        self.assertEqual(get.call_count, 3)  # the cancelled try, then weights and projector
 
     @patch("backend.download.requests.get")
     def test_truncated_download_never_enters_library(self, get):

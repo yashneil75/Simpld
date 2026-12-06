@@ -120,12 +120,19 @@ class Toolbox:
         result = await provider.execute(name, arguments, project)
         if not isinstance(result, dict):
             result = {"result": result}
+        # Images are checked and sized by tool_chat, not counted as text here.
+        pictures = result.get("images") if getattr(provider, "sends_images", False) else None
+        result = {key: value for key, value in result.items() if key != "images"}
         text = json.dumps(defuse(result), default=str)
         if len(text) > RESULT_CHARS:
             # Keep an oversized result from filling the model's context.
-            return {"result": text[:RESULT_CHARS], "truncated": True,
-                    "note": f"The result was longer than {RESULT_CHARS} characters, so only its start is shown."}
-        return json.loads(text)  # plain JSON, safe to store and send back
+            result = {"result": text[:RESULT_CHARS], "truncated": True,
+                      "note": f"The result was longer than {RESULT_CHARS} characters, so only its start is shown."}
+        else:
+            result = json.loads(text)  # plain JSON, safe to store and send back
+        if pictures:
+            result["images"] = pictures
+        return result
 
     def display(self, name, arguments=None):
         """UI metadata for a provider tool, or None.

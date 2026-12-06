@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EDIT, FILE, GLOBE, IDEA, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
+import { BROWSER, EDIT, FILE, GLOBE, IDEA, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -11,7 +11,10 @@ import remarkGfm from 'remark-gfm';
 const ICONS = {
   search_web: SEARCH, web_fetch: GLOBE, read_file: FILE, write_file: EDIT, edit_file: EDIT,
   shell: TERMINAL, background_output: TERMINAL, stop_background: TERMINAL,
+  browser_navigate: BROWSER, browser_snapshot: BROWSER, browser_click: BROWSER, browser_type: BROWSER,
+  browser_scroll: BROWSER, browser_screenshot: BROWSER,
 };
+const isBrowser = (run) => run.name?.startsWith('browser_');
 
 // What a skill or connector call is, from the backend's `display` when it sent
 // one. Older saved messages and "composing" events may not have it, so fall
@@ -57,6 +60,7 @@ function summaryIcon(steps) {
   if (has('read_file')) return FILE;
   if (has('search_web')) return SEARCH;
   if (has('web_fetch')) return GLOBE;
+  if (steps.some(isBrowser)) return BROWSER;
   if (steps.some((run) => extensionOf(run)?.kind === 'mcp')) return PLUG;
   if (steps.some((run) => extensionOf(run)?.kind === 'skill')) return SKILL;
   return IDEA;
@@ -86,9 +90,18 @@ function describe(run) {
     case 'web_fetch': return { verb: 'Read', target: host(args.url), title: args.url };
     case 'background_output': return { verb: 'Checked on', target: args.id ? `program #${args.id}` : 'running programs' };
     case 'stop_background': return { verb: 'Stopped', target: `program #${args.id}` };
+    case 'browser_navigate': return ['back', 'forward'].includes(args.url) ? { verb: 'Went', target: args.url } : { verb: 'Opened', target: host(args.url), title: args.url };
+    case 'browser_snapshot': return { verb: 'Read', target: host(run.result?.url) || 'the page' };
+    case 'browser_click': return { verb: 'Clicked', target: browserTarget(run) };
+    case 'browser_type': return { verb: 'Typed into', target: browserTarget(run) };
+    case 'browser_scroll': return { verb: 'Scrolled', target: args.direction || 'down' };
+    case 'browser_screenshot': return { verb: 'Looked at', target: host(run.result?.url) || 'the page' };
     default: return { verb: 'Used', target: run.name };
   }
 }
+
+// A clicked or typed-into element, by its ref.
+const browserTarget = (run) => (run.arguments?.ref ? `element ${run.arguments.ref}` : 'the page');
 
 // What the model is doing right now, for the line under a streaming answer.
 const LIVE = {
@@ -100,8 +113,14 @@ const LIVE = {
   web_fetch: (t) => (t ? `Fetching ${host(t)}` : 'Fetching a page'),
   background_output: () => 'Checking on a program',
   stop_background: () => 'Stopping a program',
+  browser_navigate: (t) => (t && !['back', 'forward'].includes(t) ? `Opening ${host(t)}` : 'Browsing'),
+  browser_snapshot: () => 'Reading the page',
+  browser_click: () => 'Clicking on the page',
+  browser_type: () => 'Typing on the page',
+  browser_scroll: () => 'Scrolling the page',
+  browser_screenshot: () => 'Looking at the page',
 };
-const TARGET_ARG = { read_file: 'path', write_file: 'path', edit_file: 'path', shell: 'command', search_web: 'query', web_fetch: 'url' };
+const TARGET_ARG = { read_file: 'path', write_file: 'path', edit_file: 'path', shell: 'command', search_web: 'query', web_fetch: 'url', browser_navigate: 'url' };
 
 function extensionStatus(info) {
   return info.kind === 'skill' ? `Loading the ${info.skill} skill` : `Using ${toolLabel(info)} from ${info.server}`;
@@ -141,6 +160,8 @@ function summarize(steps, hasThinking) {
   if (count('shell')) parts.push(`ran ${plural(count('shell'), 'command')}`);
   if (count('search_web')) parts.push(count('search_web') === 1 ? 'searched the web' : `searched the web ${count('search_web')} times`);
   if (count('web_fetch')) parts.push(`read ${plural(count('web_fetch'), 'page')}`);
+  const browsing = tools.filter(isBrowser).length;
+  if (browsing) parts.push(browsing === 1 ? 'used the browser' : `used the browser ${browsing} times`);
   if (count('background_output', 'stop_background')) parts.push('checked on programs');
   const infos = tools.map(extensionOf).filter(Boolean);
   const skillNames = [...new Set(infos.filter((info) => info.kind === 'skill').map((info) => info.skill))];

@@ -362,7 +362,7 @@ class ApiTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.client.aclose)
 
     async def test_invocation_is_persisted_and_replayed_next_turn(self):
-        async def providers(project):
+        async def providers(project, conversation=None):
             return [provider]
 
         provider = skill_provider()

@@ -1,4 +1,4 @@
-"""Managed llama-server lifecycle, request shape, streaming, and cancellation."""
+"""Managed model-server lifecycle, request shape, streaming, images and cancellation."""
 
 import asyncio
 import copy
@@ -36,12 +36,8 @@ class FakeProcess:
         return self.returncode
 
 
-def sse(*chunks):
-    return "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks).encode()
-
-
 def chat_sse(*deltas, finish="stop", reset_at=()):
-    """bmoe-server's /v1/chat/completions stream: one delta per chunk, then [DONE]."""
+    """A /v1/chat/completions stream: one delta per chunk, then [DONE]."""
     chunks = [{"choices": [{"index": 0, "delta": delta}], **({"bmoe": {"reset": True}} if i in reset_at else {})}
               for i, delta in enumerate(deltas)]
     chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
@@ -58,10 +54,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.started = []
         self.requests = []
         self.healthy_after = 0
-        self.prompt = "<prompt>"
         self.chat = chat_sse({"reasoning_content": "reason"}, {"content": "reply"}, finish="stop")
-        self.completion = sse({"content": "reason</think>", "stop": False},
-                              {"content": "reply", "stop": False}, {"content": "", "stop": True})
 
         self.engines = []
 
@@ -81,15 +74,10 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
                         return httpx.Response(503, json={"error": "no model", "code": "no_model"})
                     return httpx.Response(503, json={"error": {"message": "Loading model"}})
                 return httpx.Response(200, json={"status": "ok"})
-            if request.url.path == "/apply-template":
-                return httpx.Response(200, json={"prompt": self.prompt})
             if request.url.path == "/v1/chat/completions":
+                if isinstance(self.chat, httpx.Response):
+                    return self.chat
                 return httpx.Response(200, content=self.chat, headers={"Content-Type": "text/event-stream"})
-            if request.url.path == "/completion":
-                if isinstance(self.completion, httpx.Response):
-                    return self.completion
-                return httpx.Response(200, content=self.completion,
-                                      headers={"Content-Type": "text/event-stream"})
             return httpx.Response(404)
 
         real_client = httpx.AsyncClient
@@ -190,7 +178,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         await self.load()
         self.processes[0].returncode = -1
         self.assertEqual(self.runtime.status()["phase"], Phase.FAILED)
-        self.assertEqual(await self.reply([{"role": "user", "content": "hi"}]), ["<think>\nreason</think>", "reply"])
+        self.assertEqual(await self.reply([{"role": "user", "content": "hi"}]), ["<think>\nreason", "</think>reply"])
         self.assertEqual(len(self.started), 2)
 
     async def test_request_carries_history_template_options_and_sampling(self):
@@ -207,30 +195,30 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         ]
         original = copy.deepcopy(history)
         reply = await self.reply(history, reasoning_level="xhigh", tools=tools)
-        self.assertEqual(reply, ["<think>\nreason</think>", "reply"])
+        self.assertEqual("".join(reply), "<think>\nreason</think>reply")
         self.assertEqual(history, original)
-        template = self.sent("/apply-template")[0]
-        self.assertEqual(template["chat_template_kwargs"],
+        body = self.sent("/v1/chat/completions")[0]
+        self.assertEqual(body["chat_template_kwargs"],
                          {"enable_thinking": True, "preserve_thinking": True, "reasoning_effort": "xhigh"})
-        self.assertEqual(template["tools"], tools)
-        self.assertEqual(template["messages"], [
+        self.assertEqual(body["tools"], tools)
+        self.assertEqual(body["messages"], [
             {"role": "system", "content": "system"},
             {"role": "user", "content": "prompt"},
             {"role": "assistant", "content": "Checking.", "reasoning_content": "planning",
              "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": '{"path": "a.txt"}'}}]},
             {"role": "tool", "tool_call_id": "c1", "name": "read_file", "content": '{"text": "x"}'},
         ])
-        completion = self.sent("/completion")[0]
-        self.assertEqual(completion["prompt"], "<prompt>")
-        self.assertTrue(completion["stream"] and completion["cache_prompt"])
-        self.assertEqual(completion["n_predict"], -1)  # no output token limit
-        self.assertEqual(completion["temperature"], config.MODELS["Kintsugi-27b"]["sampling"]["temperature"])
+        self.assertTrue(body["stream"])
+        self.assertNotIn("max_tokens", body)  # no output token limit
+        self.assertEqual(body["temperature"], config.MODELS["Kintsugi-27b"]["sampling"]["temperature"])
+        # Only the chat route: it keeps the KV cache and takes images.
+        self.assertEqual(self.sent("/apply-template") + self.sent("/completion"), [])
 
     async def test_model_without_effort_levels_gets_no_effort_option(self):
         await self.runtime.select("Ornith-1.5-9B")
         await self.reply([{"role": "user", "content": "hello"}])
-        self.assertNotIn("reasoning_effort", self.sent("/apply-template")[0]["chat_template_kwargs"])
-        self.assertEqual(self.sent("/completion")[0]["temperature"], 0.6)
+        self.assertNotIn("reasoning_effort", self.sent("/v1/chat/completions")[0]["chat_template_kwargs"])
+        self.assertEqual(self.sent("/v1/chat/completions")[0]["temperature"], 0.6)
 
     async def test_qwen4_native_effort_levels(self):
         self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
@@ -260,7 +248,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
     async def test_other_models_map_unsupported_levels_to_medium(self):
         self.runtime.name = "Kintsugi-27b"
         await self.reply([], reasoning_level="high")
-        self.assertEqual(self.sent("/apply-template")[0]["chat_template_kwargs"]["reasoning_effort"], "medium")
+        self.assertEqual(self.sent("/v1/chat/completions")[0]["chat_template_kwargs"]["reasoning_effort"], "medium")
         with self.assertRaises(ValueError):
             await self.reply([], reasoning_level="max")
 
@@ -347,45 +335,92 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(spec.get("engine", "llama") == "llama"
                             for name, spec in config.MODELS.items() if not name.startswith("Qwen4")))
 
-    async def test_special_tags_stay_and_end_of_turn_token_is_dropped(self):
-        self.assertIn("--special", (await self.load()) or self.started[0])
-        self.completion = sse(
-            {"content": "</think>", "tokens": [5], "stop": False},
-            {"content": '<function name="read_file">', "tokens": [9], "stop": False},
-            {"content": "<|im_end|>", "tokens": [2], "stop": False},
-            {"content": "", "tokens": [], "stop": True, "stop_type": "eos"})
-        self.assertEqual("".join(await self.reply([])), '<think>\n</think><function name="read_file">')
-        # Several tokens in one chunk, the last being the end token.
-        self.completion = sse({"content": "ok<|im_end|>", "tokens": [7, 2], "stop": False},
-                              {"content": "", "stop": True, "stop_type": "eos"})
-        self.assertEqual(await self.reply([]), ["<think>\nok"])
-        # Hitting the length limit keeps every token.
-        self.completion = sse({"content": "a", "tokens": [7], "stop": False},
-                              {"content": "", "stop": True, "stop_type": "limit"})
-        self.assertEqual(await self.reply([]), ["<think>\na"])
+    async def test_llama_server_gets_its_projector_and_no_special_tokens(self):
+        await self.load()
+        # No projector file beside the weights: text only, and the model says so.
+        self.assertNotIn("--mmproj", self.started[0])
+        self.assertNotIn("--special", self.started[0])
+        self.assertFalse(self.runtime.sees_images)
+        await self.runtime.close()
+        folder = config.MODEL_DIR / "Qwen3.5-4B"
+        folder.mkdir()
+        weights = folder / "Qwen3.5-4B-Q6_K.gguf"
+        weights.write_bytes(b"GGUF")
+        (folder / "mmproj-F16.gguf").write_bytes(b"GGUF")
+        with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=weights)):
+            await self.load()
+        arguments = self.started[-1]
+        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "mmproj-F16.gguf").resolve()))
+        self.assertTrue(self.runtime.sees_images)
+
+    async def test_bmoe_server_gets_its_projector(self):
+        name = "Qwen4-35B-A3B-IQ3_XXS"
+        self.runtime.name = name
+        folder = config.MODEL_DIR / name
+        folder.mkdir()
+        first = folder / "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        first.write_bytes(b"GGUF")
+        (folder / "mmproj-Qwen4-35B-A3B-BF16.gguf").write_bytes(b"GGUF")
+        with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=first)):
+            await self.load()
+        arguments = self.started[0]
+        self.assertTrue(arguments[arguments.index("--mmproj") + 1].endswith("mmproj-Qwen4-35B-A3B-BF16.gguf"))
+
+    async def test_images_from_tools_follow_the_tool_turns_in_a_user_message(self):
+        await self.load()
+        self.runtime._projector = True
+        url = "data:image/png;base64,AAAA"
+        calls = [{"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}},
+                 {"id": "c2", "type": "function", "function": {"name": "web_fetch", "arguments": "{}"}}]
+        history = [
+            {"role": "user", "content": "look"},
+            {"role": "assistant", "content": "", "tool_calls": calls},
+            {"role": "tool", "tool_call_id": "c1", "name": "read_file", "content": "{}", "images": [url]},
+            {"role": "tool", "tool_call_id": "c2", "name": "web_fetch", "content": "{}"},
+        ]
+        await self.reply(history)
+        sent = self.sent("/v1/chat/completions")[0]["messages"]
+        # Both tool turns stay together, then one user turn carries the picture.
+        self.assertEqual([message["role"] for message in sent], ["user", "assistant", "tool", "tool", "user"])
+        self.assertEqual(sent[2]["content"], "{}")
+        self.assertNotIn("images", sent[2])
+        note, picture = sent[4]["content"]
+        self.assertIn("not from the person", note["text"])
+        self.assertIn("read_file", note["text"])
+        self.assertEqual(picture, {"type": "image_url", "image_url": {"url": url}})
+        # A model without its projector is told an image was left out instead.
+        self.requests.clear()
+        self.runtime._projector = False
+        await self.reply(history)
+        sent = self.sent("/v1/chat/completions")[0]["messages"]
+        self.assertEqual(len(sent), 4)
+        self.assertIn(model.NO_VISION_NOTE, sent[2]["content"])
+        # Anything but a data: image URL is never passed on.
+        self.assertEqual(model.with_images([{"role": "user", "content": "x", "images": ["file:///etc/passwd"]}], True),
+                         [{"role": "user", "content": "x"}])
 
     async def test_model_without_reasoning_streams_content_unchanged(self):
-        with patch.dict(config.MODELS[self.runtime.name], reasoning=False):
-            self.assertEqual(await self.reply([]), ["reason</think>", "reply"])
+        self.chat = chat_sse({"content": "just"}, {"content": " text"})
+        self.assertEqual(await self.reply([], reasoning_level="off"), ["just", " text"])
 
     async def test_server_errors_reach_the_user(self):
-        self.completion = httpx.Response(400, json={"error": {"message": "the request exceeds the available context size"}})
+        self.chat = httpx.Response(400, json={"error": {"message": "the request exceeds the available context size"}})
         with self.assertRaisesRegex(RuntimeError, "exceeds the available context"):
             await self.reply([])
-        self.completion = sse({"content": "partial", "stop": False}, {"error": {"message": "out of memory"}})
+        self.chat = b'data: {"choices": [{"index": 0, "delta": {"content": "partial"}}]}\n\ndata: {"error": {"message": "out of memory"}}\n\n'
         with self.assertRaisesRegex(RuntimeError, "out of memory"):
             await self.reply([])
-        self.completion = sse({"content": "partial", "stop": False})
+        self.chat = b'data: {"choices": [{"index": 0, "delta": {"content": "partial"}}]}\n\n'
         with self.assertRaisesRegex(RuntimeError, "stopped partway"):
             await self.reply([])
         # The runtime stays usable after each failure.
-        self.completion = sse({"content": "ok", "stop": True})
-        self.assertEqual(await self.reply([]), ["<think>\nok"])
+        self.chat = chat_sse({"content": "ok"})
+        self.assertEqual(await self.reply([]), ["ok"])
 
     async def test_closing_a_stream_early_frees_the_runtime(self):
         for _ in range(2):
             stream = self.runtime.tokens([{"role": "user", "content": "prompt"}])
-            self.assertEqual(await anext(stream), "<think>\nreason</think>")
+            self.assertEqual(await anext(stream), "<think>\nreason")
             await stream.aclose()
             self.assertFalse(self.runtime._runtime_lock.locked())
 

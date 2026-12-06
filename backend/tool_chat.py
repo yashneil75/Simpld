@@ -7,7 +7,7 @@ from contextlib import aclosing
 from uuid import uuid4
 from datetime import date
 
-from backend import config, local_tools
+from backend import config, images, local_tools
 from backend.toolbox import Toolbox
 
 log = logging.getLogger("simpld.tool_chat")
@@ -178,6 +178,26 @@ def _with_display(update, toolbox):
     return {**update, "display": display} if display else update
 
 
+def tool_message(call, result):
+    """The tool turn for the model. Images a tool returned go in "images" (720p
+    data URLs), not in the text; model.with_images shows them to the model."""
+    result, pictures = images.take(result)
+    message = {"role": "tool", "tool_call_id": call["id"], "name": call["function"]["name"],
+               "content": json.dumps(result)}
+    if pictures:
+        message["images"] = pictures
+    return message
+
+
+def _for_display(result):
+    """A result as the person's activity list keeps it: images counted, not stored twice."""
+    if isinstance(result, dict) and "images" in result:
+        images_sent = result["images"]
+        result = {key: value for key, value in result.items() if key != "images"}
+        result["image_count"] = len(images_sent) if isinstance(images_sent, list) else 1
+    return result
+
+
 def _decision(value):
     """(allowed, remember) from an approval: a bare bool, or {"allow", "remember"}."""
     if isinstance(value, dict):
@@ -226,7 +246,7 @@ async def _run_call(toolbox, call, activity, outcome, project, permission_mode, 
             # Save the file's starting point so the session's changes can be diffed.
             await asyncio.to_thread(before_write, local_tools.file_path(arguments, project))
         result = await toolbox.execute(name, arguments, project)
-        entry.update(status="done", result=result)
+        entry.update(status="done", result=_for_display(result))
     except PermissionError as exc:
         result = {"error": str(exc)}
         entry.update(status="denied", result=result)
@@ -273,8 +293,7 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
         async with aclosing(_run_call(toolbox, call, activity, outcome, **run)) as steps:
             async for event in steps:
                 yield event
-        response = {"role": "tool", "tool_call_id": call["id"], "name": call["function"]["name"],
-                    "content": json.dumps(outcome["result"])}
+        response = tool_message(call, outcome["result"])
         history.append(response)
         tool_history.append(response)
     # No limit on tool rounds: the model works until it answers or the user stops it.
@@ -365,7 +384,7 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
             if count >= REPEAT_CALLS_BEFORE_NOTE:
                 # The person sees the real result; only the model gets the note.
                 result = {**result, "note": REPEATED_CALL_NOTE.format(count=count)}
-            response = {"role": "tool", "tool_call_id": call["id"], "name": name, "content": json.dumps(result)}
+            response = tool_message(call, result)
             history.append(response)
             tool_history.append(response)
         if len(calls) > 4:

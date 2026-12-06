@@ -18,6 +18,7 @@ const path = require('node:path');
 const net = require('node:net');
 const fs = require('node:fs');
 const { latestRelease } = require('./github-release.cjs');
+const { startBrowserControl, watchWindow } = require('./browser.cjs');
 
 const isDev = !app.isPackaged;
 
@@ -31,6 +32,7 @@ let backendToken = '';
 let backendPort = Number(process.env.SIMPLD_PORT || 8000);
 let mainWindow = null;
 let quitting = false;
+let browserEnv = {};
 
 function backendBin() {
   if (process.env.BACKEND_BIN) return process.env.BACKEND_BIN;
@@ -79,6 +81,8 @@ function startBackend(port) {
     SIMPLD_PORT: String(port),
     SIMPLD_WATCH_STDIN: '1',
     SIMPLD_BACKEND_TOKEN: backendToken,
+    // Where the backend's browser tools reach the Browser panel (browser.cjs).
+    ...browserEnv,
   };
   // The bundled `skills` CLI (unpacked from the asar so plain Node can read it too),
   // and Electron itself as a Node to run it with (ELECTRON_RUN_AS_NODE; Electron 45
@@ -150,8 +154,11 @@ function createWindow(port) {
       // Sync channel for the backend port; preload parses this. Keeps the
       // file:// renderer working with zero race (no executeJavaScript timing).
       additionalArguments: [`--backend-port=${port}`, `--backend-token=${backendToken}`],
+      // The Browser panel's page is a <webview>; browser.cjs locks down every one.
+      webviewTag: true,
     },
   });
+  watchWindow(mainWindow);
 
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -254,6 +261,7 @@ app.on('second-instance', () => {
 });
 
 if (ownsInstance) app.whenReady().then(async () => {
+  browserEnv = await startBrowserControl(() => mainWindow);
   if (!(isDev && process.env.SIMPLD_PORT && await backendHealth(backendPort))) {
     backendPort = await findFreePort(backendPort);
     startBackend(backendPort);

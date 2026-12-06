@@ -30,7 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import changes, config, download as download_mod, processes, skills
+from backend import browser, changes, config, download as download_mod, processes, skills
 from backend.mcp_servers import McpManager, router as mcp_router
 from backend.model import Phase, manager
 from backend.tool_chat import events as tool_events
@@ -194,18 +194,20 @@ def _begin_chat(body: ChatBody) -> ChatRun:
 
 # --- tool providers (skills, MCP) -------------------------------------------
 
-async def _tool_providers(project: str) -> list:
+async def _tool_providers(project: str, conversation: int | None = None) -> list:
     """Per-turn tool providers (see toolbox.py) for a chat in `project`."""
     # Finding skills reads folders, which can be slow (a network drive): keep it off
     # the event loop. The connectors' snapshot is taken on the loop that owns them.
     found = await asyncio.to_thread(skills.provider, store, project)
-    return [found, mcp_manager.provider(MCP_TOOL_BUDGET)]
+    # Each chat has its own browser, so the browser tools act on this chat's.
+    return [browser.provider(store, lambda: manager.sees_images, conversation), found,
+            mcp_manager.provider(MCP_TOOL_BUDGET)]
 
 
-async def _toolbox(project: str) -> Toolbox:
+async def _toolbox(project: str, conversation: int | None = None) -> Toolbox:
     # A broken provider must never stop a message from being sent.
     try:
-        return Toolbox(await _tool_providers(project))
+        return Toolbox(await _tool_providers(project, conversation))
     except Exception:
         log.exception("Could not set up extra tools; using the built-in ones.")
         return Toolbox()
@@ -541,7 +543,7 @@ async def chat(body: ChatBody) -> dict:
     conversation = run.conversation
     parts = []
     try:
-        run.toolbox = await _toolbox(run.project)
+        run.toolbox = await _toolbox(run.project, run.conversation)
         async with aclosing(tool_events(manager, run.messages, run.reasoning_level, run.tool_runs, run.tool_history, run.current_date, run.project, run.permission_mode, before_write=_change_recorder(run), toolbox=run.toolbox)) as events:
             async for event in events:
                 if event.get("reset"):
@@ -576,7 +578,7 @@ async def chat_stream(body: ChatBody):
         parts = []
         error = None
         try:
-            run.toolbox = await _toolbox(run.project)
+            run.toolbox = await _toolbox(run.project, run.conversation)
             chats = await asyncio.to_thread(store.summaries)
             yield f"data: {json.dumps({'conversation': run.conversation, 'project': run.project, 'chats': chats})}\n\n"
             if manager.phase != Phase.READY:

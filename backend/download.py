@@ -37,8 +37,8 @@ def spec_for(name: str) -> dict:
     return config.MODELS[name]
 
 
-def _files(name: str) -> list[tuple[str, str]]:
-    """(repo path, saved file name) of each of the model's GGUF files.
+def _shards(name: str) -> list[tuple[str, str]]:
+    """(repo path, saved file name) of each of the model's weight files.
 
     A file is a repo path, saved under its own name, or a {"path", "save_as"}
     entry for one stored in the repo under another name (Qwen 4's n-gram table,
@@ -54,23 +54,40 @@ def _files(name: str) -> list[tuple[str, str]]:
     return files
 
 
+def _files(name: str) -> list[tuple[str, str]]:
+    """Every file the model needs: its shards, then its vision projector, if any."""
+    projector = spec_for(name).get("mmproj")
+    return _shards(name) + ([(projector, Path(projector).name)] if projector else [])
+
+
 def remote_files(name: str) -> list[str]:
-    """Repo paths of the model's GGUF files; a split model lists every shard."""
+    """Repo paths of every file to download: each shard, then the projector."""
     return [path for path, _saved in _files(name)]
 
 
 def local_path(name: str) -> Path:
     """Where the model is saved: the file llama-server opens (the first shard)."""
-    return config.MODEL_DIR / name / _files(name)[0][1]
+    return config.MODEL_DIR / name / _shards(name)[0][1]
 
 
 def shard_paths(name: str, first: Path) -> list[Path]:
-    """Every file of the model, saved next to its first file."""
+    """Every weight file of the model, saved next to its first file."""
+    return [first.with_name(saved) for _path, saved in _shards(name)]
+
+
+def projector_path(name: str, first: Path) -> Path | None:
+    """The vision projector, saved next to the first shard; None for a text-only model."""
+    projector = spec_for(name).get("mmproj")
+    return first.with_name(Path(projector).name) if projector else None
+
+
+def file_paths(name: str, first: Path) -> list[Path]:
+    """Every file of the model: shards and projector."""
     return [first.with_name(saved) for _path, saved in _files(name)]
 
 
 def _complete(name: str, first: Path) -> bool:
-    return all(path.is_file() for path in shard_paths(name, first))
+    return all(path.is_file() for path in file_paths(name, first))
 
 
 def find_local(name: str) -> Path | None:
@@ -86,7 +103,7 @@ def find_local(name: str) -> Path | None:
 
 
 def _size(name: str, first: Path) -> int:
-    return sum(path.stat().st_size for path in shard_paths(name, first))
+    return sum(path.stat().st_size for path in file_paths(name, first))
 
 
 def is_downloaded(name: str) -> bool:
@@ -122,11 +139,11 @@ def library() -> list[dict]:
 def delete(name: str) -> bool:
     with _changed:
         path = find_local(name)
-        # Also clear shards kept from an unfinished split download.
-        partial = [shard for shard in shard_paths(name, local_path(name)) if shard.is_file()]
+        # Also clear files kept from an unfinished download.
+        partial = [shard for shard in file_paths(name, local_path(name)) if shard.is_file()]
         if path is None and not partial:
             return False
-        for shard in (shard_paths(name, path) if path else []) + partial:
+        for shard in (file_paths(name, path) if path else []) + partial:
             shard.unlink(missing_ok=True)
         _progress.pop(name, None)
         return True
@@ -259,13 +276,14 @@ def _worker(name: str, entry: dict) -> None:
         with _changed:
             _check_cancelled(entry)
             entry["status"] = Phase.DOWNLOADING
-            # Total of every shard, so progress covers the whole model.
+            # Total of every file, so progress covers the whole model.
             entry["total"] = int(spec["size_gb"] * 1e9) if len(remote_files(name)) > 1 else None
         first.parent.mkdir(parents=True, exist_ok=True)
         done = 0
-        for file, dest in zip(remote_files(name), shard_paths(name, first)):
+        for file, dest in zip(remote_files(name), file_paths(name, first)):
             if dest.is_file():
-                # Kept from an earlier attempt that stopped on a later shard.
+                # Kept from an earlier attempt that stopped on a later file, or
+                # weights downloaded before the model gained its projector.
                 done += dest.stat().st_size
                 with _changed:
                     entry["downloaded"] = done
