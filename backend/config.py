@@ -12,7 +12,7 @@ WORKSPACE.mkdir(parents=True, exist_ok=True)
 PORT = int(os.environ.get("SIMPLD_PORT", "8000"))
 
 # New installs start on the small model, which runs on most computers.
-DEFAULT_MODEL = "Qwen3.5-4B"
+DEFAULT_MODEL = "LFM3-Omni-2B-Heretic"
 
 # Native reasoning_effort values accepted by the GGUF's chat template, for
 # models that do not list their own.
@@ -32,6 +32,8 @@ MODELS = {
         "mmproj": "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
         "ctx": 131072,
         "reasoning": True,
+        # The template has no reasoning_effort, and turning thinking off is
+        # inconsistent on this model: it always thinks, so no selector.
         "reasoning_levels": [],
         "size_gb": 3.07,  # 2.71 GB model + 0.37 GB projector
         "min_vram_gb": 4,

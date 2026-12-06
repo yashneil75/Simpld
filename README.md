@@ -70,7 +70,7 @@ routing records, measured plans, backend packs such as CUDA) lives in
 `.simpld/bmoe`, and its log is `bmoe-server.log`. Other models stay on llama-server.
 
 ```
-python -m backend.download Qwen3.5-4B
+python -m backend.download LFM3-Omni-2B-Heretic
 ```
 
 Simpld uses up to a 256K context for text chat with Q4 KV caching (Qwen 4's

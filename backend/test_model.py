@@ -131,8 +131,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
                     after = lambda flag: arguments[arguments.index(flag) + 1]
                     self.assertEqual(after("--spec-type"), "draft-mtp")
                     self.assertEqual(after("--spec-draft-n-max"), "3")
-            # Qwen 3.5 4B's GGUF has no MTP head.
-            self.assertNotIn("--spec-type", args("Qwen3.5-4B"))
+            # LFM3 Omni's GGUF has no MTP head.
+            self.assertNotIn("--spec-type", args("LFM3-Omni-2B-Heretic"))
 
     async def test_failed_start_reports_log_and_can_retry(self):
         def exits(arguments, log_path, engine="llama"):
@@ -342,7 +342,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("--special", self.started[0])
         self.assertFalse(self.runtime.sees_images)
         await self.runtime.close()
-        folder = config.MODEL_DIR / "Qwen3.5-4B"
+        folder = config.MODEL_DIR / "LFM3-Omni-2B-Heretic"
         folder.mkdir()
         weights = folder / "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf"
         weights.write_bytes(b"GGUF")

@@ -11,6 +11,7 @@ from backend import download
 
 MODEL = "Kintsugi-27b"
 QWEN4 = "Qwen4-35B-A3B-IQ3_XXS"
+LFM3 = "LFM3-Omni-2B-Heretic"
 
 
 class LibraryTest(unittest.TestCase):
@@ -23,11 +24,11 @@ class LibraryTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_catalogue_displays_exact_requested_artifact(self):
-        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", "Ornith-1.5-9B", MODEL, QWEN4])
+        self.assertEqual(list(config.MODELS), [LFM3, "Ornith-1.5-9B", MODEL, QWEN4])
         spec = config.MODELS[MODEL]
         self.assertEqual(spec["repo"], "prism-ml/Ternary-Bonsai-2.5-27B-GGUF")
         self.assertEqual(spec["file"], "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf")
-        qwen, ornith, entry, _qwen4 = download.library()
+        lfm3, ornith, entry, _qwen4 = download.library()
         self.assertEqual(entry["label"], "Bonsai 2.5 27B")
         self.assertFalse(entry["downloaded"])
         self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
@@ -105,6 +106,9 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(config.RETIRED_MODELS["LFM3-Omni-2B-Heretic"], "Qwen3.5-4B")
 
     def test_reaper_deletes_only_retired_weights(self):
+        qwen = config.MODEL_DIR / "Qwen3.5-4B"
+        qwen.mkdir()
+        (qwen / "Qwen3.5-4B-Q6_K.gguf").write_bytes(b"GGUF")
         old = config.MODEL_DIR / "Qwen4-35B-A3B-Q6"
         old.mkdir()
         (old / "Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf").write_bytes(b"GGUF1")
@@ -124,7 +128,8 @@ class LibraryTest(unittest.TestCase):
         (config.MODEL_DIR / "workspace").mkdir()
         (config.MODEL_DIR / "workspace" / "a.gguf").write_bytes(b"GGUF")
 
-        self.assertEqual(sorted(download.reap_retired()), ["Qwen4-35B-A3B-Q6", "lite", "medium"])
+        self.assertEqual(sorted(download.reap_retired()), ["Qwen3.5-4B", "Qwen4-35B-A3B-Q6", "lite", "medium"])
+        self.assertFalse(qwen.exists())
         self.assertFalse(old.exists())
         self.assertFalse((config.MODEL_DIR / "lite").exists())
         self.assertEqual([path.name for path in kept.iterdir()], ["notes.txt"])
