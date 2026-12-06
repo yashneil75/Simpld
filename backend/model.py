@@ -55,6 +55,16 @@ def _log_tail(name: str = LOG_NAME, lines: int = 6) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
+# A model whose GGUF carries its multi-token-prediction head drafts with it:
+# llama-server verifies the drafted tokens in one pass, so decoding is faster
+# and the answer is the one the model would give anyway.
+MTP_ARGS = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
+
+# Most RAM bmoe-server's planner may give the expert cache, in MiB (7 GiB).
+# The dense weights, KV cache and compute buffers come on top of it.
+BMOE_CACHE_CEIL_MB = 7 * 1024
+
+
 def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | None = None) -> list[str]:
     """llama-server's command line."""
     spec = spec or {}
@@ -71,6 +81,7 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | Non
         "--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
         # Print special tokens: some models write tool-call tags as special tokens.
         "--special", "--no-webui", "--offline",
+        *(MTP_ARGS if spec.get("mtp") else []),
         *spec.get("server_args", []),
     ]
 
@@ -87,6 +98,9 @@ def bmoe_arguments(path: Path, ctx: int, port: int, key_file: Path, data_dir: Pa
         "--parent-pid", str(os.getpid()),
         # n-predict 0: no output limit beyond the context, as with llama-server.
         "-c", str(ctx), "-n", "0",
+        # A ceiling on the cache --auto sizes, not a fixed size: on a smaller
+        # machine the plan still sizes it from the free RAM.
+        "--cache-ceil-mb", str(BMOE_CACHE_CEIL_MB),
         *spec.get("server_args", []),
     ]
 

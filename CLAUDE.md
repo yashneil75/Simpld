@@ -37,12 +37,16 @@ random 127.0.0.1 port with a random API key, and kills it on shutdown (Windows j
 `PR_SET_PDEATHSIG` in `backend/runtime.py`; bmoe-server also gets `--parent-pid`).
 
 **Model catalogue drives everything.** `backend/config.py` `MODELS` is the single source of truth: HF repo
-and file(s) (a `files` list = split GGUF; the first shard is what's loaded), context, sampling (and
+and file(s) (a `files` list = split GGUF; the first shard is what's loaded; a `{"path", "save_as"}` entry
+saves a repo file under another name, as Qwen 4's shared `ngram/` table becomes its second shard),
+`mtp` (the GGUF has an MTP head: llama-server gets `model.MTP_ARGS`, `--spec-type draft-mtp`), context, sampling (and
 `sampling_off` for thinking-off), native `reasoning_levels` the GGUF chat template accepts, memory
 minimums shown in the UI, extra `server_args`, and `engine` (`"llama"` default, or `"bmoe"`). Adding or
 removing a model means updating `config.py`, `backend/test_library.py` (asserts the exact catalogue order),
-`docs/index.html`'s model table, and the README. `backend/app.py` restores `last_model` at startup and maps
-removed model ids to their replacement.
+`docs/index.html`'s model table (and `docs/assets/site.js`), and the README. A removed id goes into
+`config.RETIRED_MODELS` with its replacement (or None): `backend/app.py` moves a `last_model` on it to the
+replacement, and `download.reap_retired()` (a thread started in `app.main()`, so never in tests) deletes the
+`.gguf`/`.gguf.part` files in `~/.simpld/<retired id>/` and the folder once it is empty.
 
 **Two engines, one protocol.** `runtime.py` locates each engine's binary (`SIMPLD_LLAMA_SERVER` /
 `SIMPLD_BMOE_SERVER`, then `resources/backend/<engine>` when frozen, then `runtime/<engine>`, then PATH).
@@ -60,11 +64,14 @@ contract `tool_chat.py` relies on: `<think>…</think>`, the answer, then Qwen-X
   text above, and handles bmoe's `"bmoe": {"reset": true}` chunks, which resend a field whole.
 Never put `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
 
-**Expert streaming (Qwen 4).** The Qwen 4 35B-A3B entry uses `engine: "bmoe"` with `--auto` only: bmoe's
-planner decides whether to stream experts (`--moe-stream`) and row-stream the engram table (`--row-stream`)
-based on whether the model fits in memory. Don't pass those two by hand: they clash with the planner's
+**Expert streaming (Qwen 4).** The Qwen 4 35B-A3B entry (ISTA-DASLab GSQ-RCO IQ3_XXS) uses `engine: "bmoe"`
+with `--auto` only: bmoe's planner decides whether to stream experts (`--moe-stream`), row-stream the engram
+table (`--row-stream`) and draft with the MTP head (`spec mtp`, timed one load at a time) from the machine.
+Don't pass `--moe-stream` or `--row-stream` by hand: they clash with the planner's
 in-memory placements and bmoe-server then starts without a model (`/health` 503 `code: "no_model"`, which
-`_open_runtime` treats as a failed load). Preview a plan with
+`_open_runtime` treats as a failed load). `bmoe_arguments` always adds `--cache-ceil-mb`
+(`model.BMOE_CACHE_CEIL_MB`, 7 GiB), a ceiling on the expert cache the plan sizes; the dense weights and
+context come on top, and bmoe has no whole-process memory cap. Preview a plan with
 `runtime/bmoe/bmoe-cli -m <first shard> -c 16384 --auto --plan`. `test_library.py` guards against lossy
 flags (`--drop-cold-experts`, `--expert-substitute`, `--n-expert-used`, `--route-ahead`). bmoe state lives in `~/.simpld/bmoe`
 (`--data-dir`), its log in `~/.simpld/bmoe-server.log`. The pinned versions are `release` (llama.cpp) and
