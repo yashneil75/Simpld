@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('electron', {
   installUpdate: () => ipcRenderer.invoke('update:install'),
   getUpdateStatus: () => ipcRenderer.invoke('update:status'),
   setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
+  // Keep computer awake: true/false, resolves to whether it is now on.
+  getKeepAwake: () => ipcRenderer.invoke('awake:get'),
+  setKeepAwake: (on) => ipcRenderer.invoke('awake:set', on),
   // Each chat has its own browser: forget a deleted chat's, and at start every
   // browser whose chat is gone.
   forgetBrowser: (conversation) => ipcRenderer.invoke('browser:forget', conversation),

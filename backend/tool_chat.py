@@ -8,7 +8,7 @@ from uuid import uuid4
 from datetime import date
 
 from backend import config, images, local_tools
-from backend.toolbox import Toolbox
+from backend.toolbox import Toolbox, defuse
 
 log = logging.getLogger("simpld.tool_chat")
 
@@ -265,12 +265,21 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
     history = []
     for message in messages:
         history.extend(message.get("tool_history", []))
-        history.append({key: value for key, value in message.items() if key in {"role", "content"}})
+        # "images": pictures the person attached (model.with_images shows them).
+        entry = {key: value for key, value in message.items() if key in {"role", "content", "images"}}
+        if message.get("memory_note") and message.get("role") == "user":
+            # Saved with the message, so every later turn replays it the same way.
+            entry["content"] = defuse(message["memory_note"]) + "\n\n" + (entry.get("content") or "")
+        history.append(entry)
     date_context = f"Current date: {current_date or date.today().isoformat()}."
     if project:
         date_context += f"\nCurrent project directory: {project}. Tool permissions: {permission_mode}. If a tool is denied, respect the decision and do not retry the action through another tool."
     if toolbox.instructions:
         date_context += "\n\n" + toolbox.instructions
+    # Memory first: it changes least, so the model server's cached prompt prefix
+    # survives the date and per-chat lines that follow it.
+    if toolbox.preamble:
+        date_context = toolbox.preamble + "\n\n" + date_context
     if history and history[0]['role'] == 'system':
         history[0] = {**history[0], 'content': history[0]['content'] + '\n' + date_context}
     else:

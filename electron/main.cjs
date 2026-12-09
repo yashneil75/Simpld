@@ -10,7 +10,7 @@
  * window.electron.
  */
 
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerSaveBlocker, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { randomBytes } = require('node:crypto');
 const { spawn } = require('node:child_process');
@@ -119,7 +119,7 @@ function titleBarOverlay() {
 
 function applyTheme() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0d0d10' : '#fafafa');
+  mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#131313' : '#f7f7f7');
   if (process.platform === 'win32') mainWindow.setTitleBarOverlay(titleBarOverlay());
 }
 
@@ -146,7 +146,7 @@ function createWindow(port) {
     // native strip blends into the pane instead of reading as a separate bar.
     titleBarStyle: 'hidden',
     ...(process.platform === 'win32' ? { titleBarOverlay: titleBarOverlay() } : {}),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d10' : '#fafafa',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#131313' : '#f7f7f7',
     icon: path.join(__dirname, '..', 'Logo.png'),
     show: false, // show when ready, no white flash
     webPreferences: {
@@ -253,6 +253,33 @@ ipcMain.handle('update:install', () => {
   if (updateStatus.phase === 'ready') autoUpdater.quitAndInstall();
 });
 
+// Keep computer awake (the app menu's switch): while it's on, the computer
+// doesn't go to sleep with Simpld open, so long answers, downloads and
+// background programs keep going. The screen may still turn off. Remembered in
+// userData/keep-awake.json and applied again at start.
+let awakeBlocker = null;
+const awakeFile = () => path.join(app.getPath('userData'), 'keep-awake.json');
+
+function keepAwake(on) {
+  if (on && awakeBlocker == null) awakeBlocker = powerSaveBlocker.start('prevent-app-suspension');
+  if (!on && awakeBlocker != null) {
+    powerSaveBlocker.stop(awakeBlocker);
+    awakeBlocker = null;
+  }
+  return awakeBlocker != null;
+}
+
+ipcMain.handle('awake:get', () => awakeBlocker != null);
+ipcMain.handle('awake:set', (_event, on) => {
+  const now = keepAwake(on === true);
+  try {
+    fs.writeFileSync(awakeFile(), JSON.stringify({ on: now }));
+  } catch (err) {
+    console.error('could not save keep-awake:', err);
+  }
+  return now;
+});
+
 app.on('second-instance', () => {
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -261,6 +288,9 @@ app.on('second-instance', () => {
 });
 
 if (ownsInstance) app.whenReady().then(async () => {
+  try {
+    keepAwake(JSON.parse(fs.readFileSync(awakeFile(), 'utf8')).on === true);
+  } catch { /* Never set, or unreadable: stay off. */ }
   browserEnv = await startBrowserControl(() => mainWindow);
   if (!(isDev && process.env.SIMPLD_PORT && await backendHealth(backendPort))) {
     backendPort = await findFreePort(backendPort);

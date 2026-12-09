@@ -12,6 +12,10 @@ import httpx
 
 from backend import config, model, tool_chat
 from backend.model import ModelManager, Phase
+from backend.tests.extra_models import EXTRA_MODELS
+
+LLAMA = "Ornith-1.5-9B"  # a retired llama-server model, patched in for these tests
+BMOE_MODELS = {config.DEFAULT_MODEL, "Qwen4-35B-A3B-IQ3_XXS"}
 
 
 class FakeProcess:
@@ -50,6 +54,9 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.runtime = ModelManager()
+        # The default model runs on bmoe-server and is text-only; most tests here cover the
+        # llama-server path, so they start on a retired llama model (test-only extras).
+        self.runtime.name = LLAMA
         self.processes = []
         self.started = []
         self.requests = []
@@ -83,6 +90,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         real_client = httpx.AsyncClient
         patches = [
             patch.object(config, "MODEL_DIR", Path(directory.name)),
+            # Models Simpld no longer ships still exercise the bmoe engine and effort levels.
+            patch.dict(config.MODELS, EXTRA_MODELS),
             patch("backend.model.runtime.start", side_effect=start),
             patch("backend.model.httpx.AsyncClient",
                   side_effect=lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)),
@@ -131,8 +140,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
                     after = lambda flag: arguments[arguments.index(flag) + 1]
                     self.assertEqual(after("--spec-type"), "draft-mtp")
                     self.assertEqual(after("--spec-draft-n-max"), "3")
-            # LFM3 Omni's GGUF has no MTP head.
-            self.assertNotIn("--spec-type", args("LFM3-Omni-2B-Heretic"))
+            # Qwen 3.5 4B (retired, test-only) has no MTP head.
+            self.assertNotIn("--spec-type", args("Qwen3.5-4B"))
 
     async def test_failed_start_reports_log_and_can_retry(self):
         def exits(arguments, log_path, engine="llama"):
@@ -160,9 +169,9 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_switch_stops_previous_server_then_loads_new_model(self):
         await self.load()
-        status = await self.runtime.select("Ornith-1.5-9B")
+        status = await self.runtime.select("Kintsugi-27b")
         self.assertTrue(self.processes[0].terminated)
-        self.assertEqual((status["current"], status["phase"]), ("Ornith-1.5-9B", Phase.UNLOADED))
+        self.assertEqual((status["current"], status["phase"]), ("Kintsugi-27b", Phase.UNLOADED))
         await self.load()
         self.assertEqual(len(self.started), 2)
 
@@ -171,8 +180,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             await self.runtime.select("unknown")
         self.runtime.phase = Phase.LOADING
         with self.assertRaises(RuntimeError):
-            await self.runtime.select("Ornith-1.5-9B")
-        self.assertEqual(self.runtime.name, config.DEFAULT_MODEL)
+            await self.runtime.select("Kintsugi-27b")
+        self.assertEqual(self.runtime.name, LLAMA)
 
     async def test_crashed_server_is_reported_and_restarted(self):
         await self.load()
@@ -222,7 +231,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_qwen4_native_effort_levels(self):
         self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
-        self.assertEqual(self.runtime.status()["tiers"][-1]["reasoning_levels"], ["off", "low", "high", "xhigh"])
+        tier = next(item for item in self.runtime.status()["tiers"] if item["name"] == self.runtime.name)
+        self.assertEqual(tier["reasoning_levels"], ["off", "low", "high", "xhigh"])
         for level in ("low", "high", "xhigh"):
             self.requests.clear()
             await self.reply([{"role": "user", "content": "hi"}], reasoning_level=level)
@@ -262,8 +272,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(flags["--host"], "127.0.0.1")
         self.assertEqual(flags["-c"], str(config.MODELS["Qwen4-35B-A3B-IQ3_XXS"]["ctx"]))
         self.assertEqual(flags["-n"], "0")  # no output limit
-        # The plan sizes the expert cache, up to 7 GiB; it decides MTP drafting itself.
-        self.assertEqual(flags["--cache-ceil-mb"], "7168")
+        # The plan sizes the expert cache itself, with no ceiling; it decides MTP drafting too.
+        self.assertNotIn("--cache-ceil-mb", arguments)
         self.assertNotIn("--mtp", arguments)
         # The plan decides streaming: --moe-stream by hand clashes with it.
         self.assertIn("--auto", arguments)
@@ -333,7 +343,21 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
 
     def test_other_models_stay_on_llama_server(self):
         self.assertTrue(all(spec.get("engine", "llama") == "llama"
-                            for name, spec in config.MODELS.items() if not name.startswith("Qwen4")))
+                            for name, spec in config.MODELS.items() if name not in BMOE_MODELS))
+
+    async def test_simpld_small_runs_on_bmoe_server_without_a_projector(self):
+        self.runtime.name = config.DEFAULT_MODEL
+        await self.load()
+        self.assertEqual(self.engines, ["bmoe"])
+        self.assertIn("--auto", self.started[0])
+        self.assertNotIn("--cache-ceil-mb", self.started[0])
+        self.assertNotIn("--mmproj", self.started[0])
+        self.assertFalse(self.runtime.sees_images)
+        await self.reply([{"role": "user", "content": "hello"}])
+        body = self.sent("/v1/chat/completions")[0]
+        self.assertEqual((body["temperature"], body["top_p"]), (1.0, 0.95))
+        self.assertEqual(body["repeat_penalty"], 1.05)
+        self.assertNotIn("reasoning_effort", body["chat_template_kwargs"])
 
     async def test_llama_server_gets_its_projector_and_no_special_tokens(self):
         await self.load()
@@ -342,15 +366,15 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("--special", self.started[0])
         self.assertFalse(self.runtime.sees_images)
         await self.runtime.close()
-        folder = config.MODEL_DIR / "LFM3-Omni-2B-Heretic"
+        folder = config.MODEL_DIR / LLAMA
         folder.mkdir()
-        weights = folder / "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf"
+        weights = folder / "Ornith-1.5-9B-Q5_K_M.gguf"
         weights.write_bytes(b"GGUF")
-        (folder / "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf").write_bytes(b"GGUF")
+        (folder / "mmproj-Ornith-1.5-9B-BF16.gguf").write_bytes(b"GGUF")
         with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=weights)):
             await self.load()
         arguments = self.started[-1]
-        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf").resolve()))
+        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "mmproj-Ornith-1.5-9B-BF16.gguf").resolve()))
         self.assertTrue(self.runtime.sees_images)
 
     async def test_bmoe_server_gets_its_projector(self):

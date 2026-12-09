@@ -28,11 +28,9 @@ export const whereOf = (server) => (server.transport === 'stdio' ? 'runs on this
 
 export function ConnectorTile({ icon, server, size }) {
   const name = icon ?? (server ? popularFor(server)?.icon ?? (server.transport === 'stdio' ? 'terminal' : 'globe') : 'plug');
-  const status = server ? statusOf(server) : null;
   return (
     <span className={`conn-tile${size ? ` is-${size}` : ''}`} aria-hidden="true">
       {ICONS[name] ?? PLUG}
-      {status && <span className={`status-dot is-${status.tone}`} />}
     </span>
   );
 }
@@ -51,13 +49,12 @@ export function Gallery({ onPick, taken = [] }) {
         return (
           <li key={item.id}>
             <button type="button" className="gallery-card" onClick={() => onPick(item)}>
-              <ConnectorTile icon={item.icon} />
               <span className="gallery-text">
                 <span className="gallery-title">{item.title}</span>
                 <span className="gallery-blurb">{item.blurb}</span>
                 {(item.needsNode || added) && (
                   <span className="gallery-tags">
-                    {added && <span className="lib-tag is-ok">Added</span>}
+                    {added && <span className="lib-tag">Added</span>}
                     {item.needsNode && <span className="lib-tag">Needs Node.js</span>}
                   </span>
                 )}

@@ -226,7 +226,9 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(backend.manager, 'tokens', tokens):
             response = await self.client.post('/api/chat/stream', json={'content': 'Date?', 'current_date': '2026-11-22'})
         self.assertEqual(seen[0]['role'], 'system')
-        self.assertTrue(seen[0]['content'].startswith('Current date: 2026-11-22.'))
+        # Memory leads the system message (so its cached prefix lasts); the date follows it.
+        self.assertTrue(seen[0]['content'].startswith('# Memory'))
+        self.assertIn('Current date: 2026-11-22.', seen[0]['content'])
         self.assertIn('Current project directory: first.', seen[0]['content'])
         self.assertIn('"work_seconds":', response.text)
         snapshot = (await self.client.get('/api/session')).json()

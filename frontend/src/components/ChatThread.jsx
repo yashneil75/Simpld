@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import ToolActivity, { liveStatus } from './ToolActivity.jsx';
+import { FILE } from './icons.jsx';
+import { splitAttachments } from '../attachments.js';
 
 // A model may use either marker spelling, including across streamed chunks.
 const OPEN_MARKERS = ['<think>', '<thinking>'];
@@ -57,7 +59,7 @@ function formatDuration(total) {
   return units.filter(([value]) => value > 0).map(([value, unit]) => `${value} ${unit}${value === 1 ? '' : 's'}`).join(' ') || '0 seconds';
 }
 
-function Message({ role, content, streaming, tokPerSec, streamStatus, composing, toolRuns = [], workSeconds }) {
+function Message({ role, content, images = [], streaming, tokPerSec, streamStatus, composing, toolRuns = [], workSeconds }) {
   const copyBtn = useRef(null);
 
   const copy = async () => {
@@ -73,9 +75,16 @@ function Message({ role, content, streaming, tokPerSec, streamStatus, composing,
   };
 
   if (role === 'user') {
+    const { text, files } = splitAttachments(content);
     return (
       <div className={`msg ${role}`}>
-        <p>{content}</p>
+        {(images.length > 0 || files.length > 0) && (
+          <div className="msg-attachments">
+            {images.map((url, index) => <img key={index} src={url} alt={`Attached picture ${index + 1}`} />)}
+            {files.map((name, index) => <span key={index} className="msg-file" title={name}>{FILE}<span>{name}</span></span>)}
+          </div>
+        )}
+        {text && <p>{text}</p>}
       </div>
     );
   }
@@ -138,7 +147,7 @@ export default function ChatThread({ messages, streamingText, streamingTools = [
   };
 
   const visible = messages.filter(
-    ({ role, content, tool_runs }) => (role === 'user' || role === 'assistant') && (content || tool_runs?.length),
+    ({ role, content, tool_runs, images }) => (role === 'user' || role === 'assistant') && (content || tool_runs?.length || images?.length),
   );
   const displayed = [...visible];
   if (streamingText !== null) displayed.push({ role: 'assistant', content: streamingText, tool_runs: streamingTools, streaming: true, work_seconds: workSeconds });
@@ -146,7 +155,7 @@ export default function ChatThread({ messages, streamingText, streamingTools = [
   return (
     <main ref={ref} className="thread" aria-live="polite" onScroll={onScroll}>
       {displayed.map((m, i) => (
-        <Message key={i} role={m.role} content={m.content || ''} toolRuns={activityFor(m)} streaming={m.streaming} workSeconds={m.work_seconds} tokPerSec={tokPerSec} streamStatus={m.streaming ? streamStatus : null} composing={m.streaming ? composing : null} />
+        <Message key={i} role={m.role} content={m.content || ''} images={m.role === 'user' ? m.images : undefined} toolRuns={activityFor(m)} streaming={m.streaming} workSeconds={m.work_seconds} tokPerSec={tokPerSec} streamStatus={m.streaming ? streamStatus : null} composing={m.streaming ? composing : null} />
       ))}
     </main>
   );

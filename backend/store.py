@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -43,6 +44,22 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- The memory notes a chat's prompt started with, and the ones the model has been
+-- told about since (see memory.py), so the start of its prompt never changes.
+CREATE TABLE IF NOT EXISTS conversation_memory (
+    conversation_id INTEGER PRIMARY KEY REFERENCES conversations (id) ON DELETE CASCADE,
+    start TEXT NOT NULL,
+    known TEXT NOT NULL
+);
+
+-- Things the AI remembers about the person across chats (see memory.py).
+CREATE TABLE IF NOT EXISTS memories (
+    id INTEGER PRIMARY KEY,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 # Created after migrations, since these may index migrated columns.
@@ -50,6 +67,23 @@ INDEXES = """
 CREATE INDEX IF NOT EXISTS messages_by_conversation ON messages (conversation_id, id);
 CREATE INDEX IF NOT EXISTS conversations_by_project ON conversations (project_id, id);
 """
+
+
+# Files the person attaches go into their message as these blocks (see the
+# app's attachments.js), so the model reads them; a chat's title skips them.
+ATTACHED_FILE = re.compile(r'<attached_file name="([^"]*)">\n.*?\n</attached_file>', re.S)
+
+
+def title_of(message: dict) -> str:
+    """A chat's title from its first message: its words, else what it attached."""
+    content = message.get("content") or ""
+    text = ATTACHED_FILE.sub("", content).strip()
+    if text:
+        return text
+    names = ATTACHED_FILE.findall(content)
+    if names:
+        return names[0]
+    return "Picture" if message.get("images") else ""
 
 
 class Store:
@@ -153,7 +187,7 @@ class Store:
                 """
                 SELECT c.id, c.created_at, p.path AS project,
                        (
-                           SELECT json_extract(m.payload, '$.content')
+                           SELECT m.payload
                            FROM messages AS m
                            WHERE m.conversation_id = c.id
                              AND json_extract(m.payload, '$.role') = 'user'
@@ -165,7 +199,13 @@ class Store:
                 ORDER BY c.id DESC
                 """
             ).fetchall()
-        return [dict(row) for row in rows if row["title"]]
+        chats = []
+        for row in rows:
+            chat = dict(row)
+            chat["title"] = title_of(json.loads(row["title"])) if row["title"] else ""
+            if chat["title"]:
+                chats.append(chat)
+        return chats
 
     def delete_conversation(self, conversation_id: int) -> None:
         """Drop a chat; its messages go with it through the foreign key."""
@@ -227,3 +267,48 @@ class Store:
             conn.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value)
             )
+
+    # Long-term memory: short notes, oldest first, shared by every chat.
+    def memories(self) -> list[dict]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT id, text, created_at, updated_at FROM memories ORDER BY id").fetchall()
+        return [dict(row) for row in rows]
+
+    def add_memory(self, text: str) -> dict:
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute("INSERT INTO memories (text) VALUES (?)", (text,))
+            row = conn.execute("SELECT id, text, created_at, updated_at FROM memories WHERE id = ?",
+                               (cursor.lastrowid,)).fetchone()
+        return dict(row)
+
+    def update_memory(self, memory_id: int, text: str) -> dict | None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("UPDATE memories SET text = ?, updated_at = datetime('now') WHERE id = ?", (text, memory_id))
+            row = conn.execute("SELECT id, text, created_at, updated_at FROM memories WHERE id = ?",
+                               (memory_id,)).fetchone()
+        return dict(row) if row else None
+
+    def delete_memory(self, memory_id: int) -> bool:
+        with closing(self._connect()) as conn, conn:
+            return conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,)).rowcount > 0
+
+    def clear_memories(self) -> int:
+        with closing(self._connect()) as conn, conn:
+            return conn.execute("DELETE FROM memories").rowcount
+
+    def memory_state(self, conversation_id: int) -> dict | None:
+        """The notes a chat started with and the notes its model knows now, or None."""
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT start, known FROM conversation_memory WHERE conversation_id = ?",
+                               (conversation_id,)).fetchone()
+        return {"start": json.loads(row["start"]), "known": json.loads(row["known"])} if row else None
+
+    def set_memory_state(self, conversation_id: int, start: list[dict], known: list[dict]) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("INSERT OR REPLACE INTO conversation_memory (conversation_id, start, known) VALUES (?, ?, ?)",
+                         (conversation_id, json.dumps(start), json.dumps(known)))
+
+    def set_memory_known(self, conversation_id: int, known: list[dict]) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("UPDATE conversation_memory SET known = ? WHERE conversation_id = ?",
+                         (json.dumps(known), conversation_id))

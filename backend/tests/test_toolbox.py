@@ -105,6 +105,13 @@ async def run_events(manager, toolbox, messages=(), decide=None, **options):
 
 
 class ToolboxTest(unittest.TestCase):
+    def test_pictures_the_person_attached_reach_the_model(self):
+        manager = Manager()
+        picture = "data:image/jpeg;base64,AA"
+        asyncio.run(run_events(manager, Toolbox(), [{"role": "user", "content": "what is this?", "images": [picture]}]))
+        sent = manager.seen[0]["history"][-1]
+        self.assertEqual((sent["role"], sent["content"], sent["images"]), ("user", "what is this?", [picture]))
+
     def test_no_providers_matches_built_in_tools(self):
         toolbox = Toolbox()
         self.assertEqual(toolbox.tools, local_tools.TOOLS)

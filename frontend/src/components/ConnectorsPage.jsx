@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, desktop } from '../api.js';
+import { api } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
 import AddConnectorDialog from './AddConnectorDialog.jsx';
-import { ConnectorTile, Gallery, statusOf, whereOf } from './ConnectorBits.jsx';
+import { Gallery, statusOf, whereOf } from './ConnectorBits.jsx';
 import { joinArgs, readConfig } from './connectorCatalog.js';
-import { BIN, CHEVRON, EDIT, PLUG, PLUS } from './icons.jsx';
+import { BIN, CHEVRON, EDIT, PLUS } from './icons.jsx';
 
 const POLL_MS = 1500;
 const toolsOf = (server) => (Array.isArray(server?.tools) ? server.tools : []);
@@ -44,7 +44,7 @@ function ToolRow({ server, tool, onChange }) {
         onClick={() => onChange({ auto: !tool.auto })}>
         {always ? 'Always allowed' : 'Asks first'}
       </button>
-      <input className="settings-switch" type="checkbox" role="switch" aria-label={`Let the AI use ${label}`} checked={tool.enabled} onChange={(event) => onChange({ enabled: event.target.checked })} />
+      <input className="switch" type="checkbox" role="switch" aria-label={`Let the AI use ${label}`} checked={tool.enabled} onChange={(event) => onChange({ enabled: event.target.checked })} />
     </li>
   );
 }
@@ -61,7 +61,6 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
     <li className={`lib-row conn-row${open ? ' is-open' : ''}`} id={`conn-${server.name}`}>
       <div className="conn-head">
         <button type="button" className="lib-row-main" aria-expanded={open} aria-controls={bodyId} onClick={onToggleOpen}>
-          <ConnectorTile server={server} />
           <span className="lib-row-text">
             <span className="lib-row-title"><span className="lib-row-name">{server.name}</span></span>
             <span className={`lib-row-desc is-one-line conn-summary is-${status.tone}`}>
@@ -71,7 +70,7 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
           {CHEVRON}
         </button>
         <span className="lib-row-side">
-          <input className="settings-switch" type="checkbox" role="switch" aria-label={`Turn ${server.name} on`} checked={server.enabled} onChange={(event) => onEnable(event.target.checked)} />
+          <input className="switch" type="checkbox" role="switch" aria-label={`Turn ${server.name} on`} checked={server.enabled} onChange={(event) => onEnable(event.target.checked)} />
         </span>
       </div>
       {error && !open && <div className="conn-row-error" role="alert">{error}</div>}
@@ -99,7 +98,7 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
                   <span className="always-title">Always allow everything from {server.name}</span>
                   <span className="always-hint">Simpld uses its tools without asking you first. Leave this off for connectors that can change, delete or send things.</span>
                 </span>
-                <input className="settings-switch" type="checkbox" role="switch" checked={server.auto_approve} onChange={(event) => onAutoApprove(event.target.checked)} />
+                <input className="switch" type="checkbox" role="switch" checked={server.auto_approve} onChange={(event) => onAutoApprove(event.target.checked)} />
               </label>
               <h3 className="detail-label">What it can do <span className="detail-count">{plural(tools.length, 'tool')}</span></h3>
               {omitted > 0 && <div className="lib-callout is-warn">{omitted === 1 ? 'One tool isn’t' : `${omitted} tools aren’t`} being sent to the AI, because too many are turned on across your connectors.</div>}
@@ -275,17 +274,9 @@ export default function ConnectorsPage({ confirm, intent }) {
   const taken = servers.map((server) => server.name);
 
   return (
-    <div className="pane lib-pane">
-      <div className="bar">
-        <div className={`bar-drag${desktop.isElectron ? ' draggable' : ''}`} />
-      </div>
-      <div className="lib-scroll">
+    <div className="lib-pane">
         <div className="lib">
           <header className="lib-head">
-            <div className="lib-head-text">
-              <h1>Connectors</h1>
-              <p>Connectors let the AI use other apps and services, like a folder of files, a web browser or GitHub. They’re built on MCP, an open standard, so most made for other AI apps work here too.</p>
-            </div>
             <div className="lib-head-actions">
               <button type="button" className="btn btn-primary" onClick={() => setDialog({ start: 'choose' })}>{PLUS}Add a connector</button>
             </div>
@@ -298,9 +289,8 @@ export default function ConnectorsPage({ confirm, intent }) {
 
           {data && servers.length === 0 && (
             <div className="lib-empty is-gallery">
-              <div className="lib-empty-icon">{PLUG}</div>
-              <h2>Connect the AI to more things</h2>
-              <p>Each connector gives the AI a new ability. Start with one of these, or set up your own.</p>
+              <h2>No connectors yet</h2>
+              <p>A connector gives the AI a new ability, like reading your files or searching a service. Start with one of these, or set up your own.</p>
               <Gallery onPick={(item) => setDialog({ start: `popular:${item.id}` })} />
               <button type="button" className="btn btn-ghost" onClick={() => setDialog({ start: 'choose' })}>Set up a different one</button>
             </div>
@@ -334,7 +324,6 @@ export default function ConnectorsPage({ confirm, intent }) {
             </ul>
           )}
         </div>
-      </div>
 
       {dialog && (
         <AddConnectorDialog

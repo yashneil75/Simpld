@@ -72,6 +72,11 @@ export const api = {
   openChat: (id) => post(`/api/conversations/${id}/open`),
   deleteChat: (id) => remove(`/api/conversations/${id}`),
   settings: (signal) => req('/api/settings', { signal }),
+  memory: (signal) => req('/api/memory', { signal }),
+  addMemory: (text) => post('/api/memory', { text }),
+  editMemory: (id, text) => put(`/api/memory/${id}`, { text }),
+  removeMemory: (id) => remove(`/api/memory/${id}`),
+  clearMemory: () => remove('/api/memory'),
   setSetting: (key, value) =>
     req(`/api/settings/${key}`, { method: 'PUT', body: JSON.stringify({ value }) }),
   library: (signal) => req('/api/models/library', { signal }),
@@ -91,13 +96,13 @@ export const api = {
  * POST to /api/chat/stream and invoke onToken for each SSE token.
  * Returns the full assembled reply. Abort via AbortController signal.
  */
-export async function streamChat(content, { onToken, onTool, onReset, onMeta, onApproval, onComposing, signal, revision, reasoningLevel = 'medium' } = {}) {
+export async function streamChat(content, { images = [], onToken, onTool, onReset, onMeta, onApproval, onComposing, signal, revision, reasoningLevel = 'medium' } = {}) {
   const now = new Date();
   const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const res = await fetch(url('/api/chat/stream'), {
     method: 'POST',
     headers: { ...jsonHeaders(), Accept: 'text/event-stream' },
-    body: JSON.stringify({ content, revision, reasoning_level: reasoningLevel, current_date: currentDate }),
+    body: JSON.stringify({ content, images, revision, reasoning_level: reasoningLevel, current_date: currentDate }),
     signal,
   });
   if (!res.ok) throw await responseError(res);

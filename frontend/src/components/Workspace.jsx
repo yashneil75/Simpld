@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import PanelResizer from './PanelResizer.jsx';
-import { api } from '../api.js';
-import { BACK, FILE, FOLDER } from './icons.jsx';
+import Popup, { PopupClose } from './Popup.jsx';
+import { api, desktop } from '../api.js';
+import { BACK, BROWSER, DIFF, FILE, FOLDER, TERMINAL } from './icons.jsx';
 
-/* Right-hand panel, one view at a time (picked from the top bar): programs
- * Simpld left running in the background, a file explorer for the current
- * project, or the changes this chat's file tools made, as diffs. */
+/* The workspace popup's views: programs Simpld left running in the
+ * background, a file explorer for the current project, and the changes this
+ * chat's file tools made, as diffs. */
 
 function elapsed(start, end) {
   const seconds = Math.max(0, Math.round((end ?? Date.now() / 1000) - start));
@@ -20,6 +20,30 @@ function size(bytes) {
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
+// A faint sketch of what will fill the tab, above a line saying when it will.
+const SKETCH = {
+  programs: [[0, 5, 2], [1, 7, 3], [2, 4, 2]],
+  changes: [[0, 6, 2], [1, 4, 3], [2, 7, 2]],
+};
+function Empty({ kind, title, text }) {
+  return (
+    <div className="empty">
+      <div className={`empty-sketch is-${kind}`} aria-hidden="true">
+        {kind === 'browser' ? (
+          <>
+            <div className="sketch-bar"><i /><i /><i /><b /></div>
+            <div className="sketch-page"><b style={{ width: '46%' }} /><b style={{ width: '72%' }} /><b style={{ width: '58%' }} /></div>
+          </>
+        ) : SKETCH[kind].map(([key, main, side]) => (
+          <div key={key} className="sketch-row"><i /><b style={{ flex: main }} /><b style={{ flex: side }} /></div>
+        ))}
+      </div>
+      <div className="empty-title">{title}</div>
+      <p>{text}</p>
+    </div>
+  );
 }
 
 const statusLabel = { running: 'Running', stopped: 'Stopped', exited: 'Finished' };
@@ -63,7 +87,7 @@ function Programs({ onError }) {
   }
 
   if (list === null) return <p className="panel-empty">Loading…</p>;
-  if (!list.length) return <p className="panel-empty">Nothing running. When Simpld starts a program that keeps going, like a website preview, it shows up here.</p>;
+  if (!list.length) return <Empty kind="programs" title="Nothing running" text="Programs Simpld leaves running, like a website preview, show up here." />;
   return (
     <ul className="proc-list">
       {list.map((item) => (
@@ -195,7 +219,7 @@ function Changes({ conversation, refreshKey, onError }) {
         <button type="button" className="crumb-refresh" title="Refresh" aria-label="Refresh changes" onClick={() => setReload((n) => n + 1)}>↻</button>
       </div>
       {files === null ? <p className="panel-empty">Loading…</p> : !files.length ? (
-        <p className="panel-empty">No file changes in this chat yet. Files Simpld writes or edits show up here.</p>
+        <Empty kind="changes" title="No changes yet" text="Files Simpld writes or edits in this chat show up here." />
       ) : (
         <ul className="change-list">
           {files.map((file) => (
@@ -218,18 +242,42 @@ function Changes({ conversation, refreshKey, onError }) {
   );
 }
 
-const titles = { programs: 'Running', files: 'Files', changes: 'Changes' };
+const TABS = [
+  { view: 'programs', icon: TERMINAL, label: 'Running' },
+  { view: 'files', icon: FOLDER, label: 'Files' },
+  { view: 'changes', icon: DIFF, label: 'Changes' },
+  // Only the desktop app can show web pages.
+  ...(desktop.isElectron ? [{ view: 'browser', icon: BROWSER, label: 'Browser' }] : []),
+];
 
-export default function SidePanel({ view, project, conversation, refreshKey, onError, width, onResize, onResetWidth }) {
+/* One popup for the chat's surroundings: programs it left running, the
+ * project's files, the changes this chat made, and its browser. The browser
+ * itself is rendered by App (its webview must never move in the DOM) and laid
+ * over this popup's body by CSS (.browser-panel.is-shown). */
+export default function WorkspacePopup({ view, onView, onClose, project, conversation, refreshKey }) {
+  // Errors show here: the app's own error line is hidden under the popup.
+  const [error, onError] = useState('');
+  useEffect(() => { onError(''); }, [view]);
   return (
-    <aside className={`side-panel is-${view}`} aria-label={titles[view]} style={width ? { width } : undefined}>
-      <PanelResizer label={`Resize the ${titles[view]} panel`} onResize={onResize} onReset={onResetWidth} />
-      <div className="panel-head">{titles[view]}</div>
-      <div className="panel-body">
+    <Popup label="Workspace" className="workspace-popup" onClose={onClose}>
+      <div className="workspace-head">
+        <div className="tabs" role="tablist" aria-label="Workspace">
+          {TABS.map((tab) => (
+            <button key={tab.view} type="button" role="tab" className="tab" aria-selected={view === tab.view}
+              onClick={() => onView(tab.view)}>
+              {tab.icon}<span>{tab.label}</span>
+            </button>
+          ))}
+        </div>
+        <PopupClose onClose={onClose} />
+      </div>
+      <div className="workspace-body" role="tabpanel" aria-label={TABS.find((tab) => tab.view === view)?.label}>
+        {error && <div className="error-bubble workspace-error" role="alert">{error}</div>}
         {view === 'programs' && <Programs onError={onError} />}
         {view === 'files' && <Files project={project} refreshKey={refreshKey} onError={onError} />}
         {view === 'changes' && <Changes conversation={conversation} refreshKey={refreshKey} onError={onError} />}
+        {view === 'browser' && conversation == null && <Empty kind="browser" title="No browser yet" text="Each chat has its own browser. Send a message and it opens here." />}
       </div>
-    </aside>
+    </Popup>
   );
 }
