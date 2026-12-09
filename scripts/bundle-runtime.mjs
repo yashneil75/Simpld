@@ -19,7 +19,7 @@ import { pipeline } from 'node:stream/promises';
 
 const repo = 'ggml-org/llama.cpp';
 // b12969 is the first build with Qwen4 support.
-const release = 'b12969';
+const release = 'b13084';
 const target = process.argv[2] || ({
   darwin: 'macos-metal', win32: 'windows-vulkan', linux: 'linux-vulkan',
 })[process.platform];
@@ -41,8 +41,8 @@ const assets = {
 if (!assets) throw new Error(`Unknown llama.cpp build: ${target}`);
 
 const bmoeRepo = 'Helldez/BigMoeOnEdge';
-// v0.52.0 is the first build with Qwen4 support.
-const bmoeRelease = 'v0.52.0';
+// v0.52.0 was the first build with Qwen4 support.
+const bmoeRelease = 'v0.53.0';
 // The command-line archive: bmoe-cli, bmoe-server with its web UI, and its CPU
 // and GPU backend libraries (a GPU one loads only where its driver is). CUDA
 // comes as a separate ~1 GB pack that bmoe-server installs into its data
