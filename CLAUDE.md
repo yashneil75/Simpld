@@ -61,7 +61,7 @@ prompt and the server keeps the conversation's KV cache. `_chat_stream` turns th
 `"bmoe": {"reset": true}` chunks, which resend a field whole. llama-server no longer runs with `--special`.
 Never put `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
 
-**Vision.** Every catalogue entry has an `mmproj` (its projector GGUF, downloaded beside the weights;
+**Vision.** A catalogue entry with an `mmproj` (its projector GGUF, downloaded beside the weights; Simpld Small has none, so it is text-only;
 `download.projector_path`, and weights from before projectors fetch only the projector). Both engines get
 `--mmproj` when the file is there; `hardware.settings` sizes memory with it (`extra_bytes`).
 `ModelManager.sees_images` says whether the loaded model has one. `model.with_images` turns a message's
@@ -71,16 +71,15 @@ turn (bmoe rejects images in tool messages), and a model that can't see gets a n
 ≤ 720) as JPEG; `read_file` returns images through it. A provider's images survive `Toolbox` size caps only
 when it sets `sends_images`.
 
-**Expert streaming (Simpld Large).** The catalogue is two models, labelled Simpld Small (id `Ornith-1.5-9B`, llama-server) and
+**Expert streaming (Simpld Large).** The catalogue is two models, labelled Simpld Small (id `MiniCPM5-15B-A2.5B-Q3_K_XL`, MiniCPM5 15B-A2.5B from maternion, bmoe-server, `--auto`) and
 Simpld Large (id `Qwen4-35B-A3B-IQ3_XXS`, Qwen 4 35B-A3B, ISTA-DASLab GSQ-RCO IQ3_XXS), whose ids name their weight folders.
-Large uses `engine: "bmoe"`. `backend/tests/extra_models.py` holds retired specs (Qwen 3.5 4B, Bonsai 27B) that the tests
+Both use `engine: "bmoe"`; llama-server stays for models in the catalogue that say `"llama"` (none now). `backend/tests/extra_models.py` holds retired specs (Ornith 1.5 9B, Qwen 3.5 4B, Bonsai 27B) that the tests
 patch into `config.MODELS` to cover split downloads and a second llama model. Large uses `--auto` only: bmoe's planner decides whether to stream experts (`--moe-stream`), row-stream the engram
 table (`--row-stream`) and draft with the MTP head (`spec mtp`, timed one load at a time) from the machine.
 Don't pass `--moe-stream` or `--row-stream` by hand: they clash with the planner's
 in-memory placements and bmoe-server then starts without a model (`/health` 503 `code: "no_model"`, which
-`_open_runtime` treats as a failed load). `bmoe_arguments` always adds `--cache-ceil-mb`
-(`model.BMOE_CACHE_CEIL_MB`, 7 GiB), a ceiling on the expert cache the plan sizes; the dense weights and
-context come on top, and bmoe has no whole-process memory cap. Preview a plan with
+`_open_runtime` treats as a failed load). `bmoe_arguments` passes no `--cache-ceil-mb`: the plan sizes the expert cache from free memory;
+the dense weights and context come on top, and bmoe has no whole-process memory cap. Preview a plan with
 `runtime/bmoe/bmoe-cli -m <first shard> -c 16384 --auto --plan`. `test_library.py` guards against lossy
 flags (`--drop-cold-experts`, `--expert-substitute`, `--n-expert-used`, `--route-ahead`). bmoe state lives in `~/.simpld/bmoe`
 (`--data-dir`), its log in `~/.simpld/bmoe-server.log`. The pinned versions are `release` (llama.cpp) and

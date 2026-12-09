@@ -29,6 +29,25 @@ EXTRA_MODELS = {
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
+    "Ornith-1.5-9B": {
+        "label": "Simpld Small",
+        "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
+        "file": "Ornith-1.5-9B-Q5_K_M.gguf",
+        "mmproj": "mmproj-Ornith-1.5-9B-BF16.gguf",
+        "ctx": 262144,
+        # The GGUF carries its MTP head: llama-server drafts with it (model.MTP_ARGS).
+        "mtp": True,
+        "reasoning": True,
+        "reasoning_levels": [],
+        "size_gb": 7.56,  # 6.64 GB model + 0.92 GB projector
+        "min_vram_gb": 8,
+        "min_ram_gb": 10,
+        "arch": "Qwen3.5",
+        "quant": "Q5_K_M",
+        "description": "Quick and capable for everyday writing, coding and questions. Runs well on a computer with a graphics card.",
+        "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
+                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+    },
     "Kintsugi-27b": {
         "label": "Bonsai 2.5 27B",
         "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",

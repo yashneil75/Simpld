@@ -43,17 +43,15 @@ Double-click either to open Simpld. The backend starts `llama-server` on a priva
 backend crashes). Launching again focuses the existing window.
 
 The installer includes llama.cpp and BigMoeOnEdge. New installs start on **Simpld Small**
-([Ornith 1.5 9B](https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF), Q5_K_M, ~7.6 GB with its vision projector), which downloads on the first message. After that, Simpld starts
+([MiniCPM5 15B-A2.5B](https://huggingface.co/maternion/MiniCPM5-15B-A2.5B-GGUF), Q3_K_XL, ~8.1 GB, text only), which downloads on the first message. After that, Simpld starts
 on whichever model was chosen last. Open **Settings → Models** to download
 **Simpld Large** ([Qwen 4 35B-A3B, ISTA-DASLab's GSQ-RCO IQ3_XXS](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), ~57 GB),
 or run this command. Simpld Large comes as two GGUF shards, which download into the same
 folder: the 15.5 GB model and the 41 GB BF16 n-gram table, which the repo keeps once
 in `ngram/` for every build and Simpld saves as the build's second shard.
-Simpld Small carries a multi-token-prediction (MTP) head, so llama-server drafts
-a few tokens with it and checks them in one pass (`--spec-type draft-mtp`): decoding
-is faster and the answer does not change.
+Simpld Small is a 15B mixture-of-experts model that uses 2.5B parameters per token.
 
-Simpld Large runs on [BigMoeOnEdge](https://github.com/Helldez/BigMoeOnEdge)'s
+Both models run on [BigMoeOnEdge](https://github.com/Helldez/BigMoeOnEdge)'s
 `bmoe-server` instead of llama-server, started with `--auto`: it measures the machine
 and, where the model does not fit in memory, streams only the experts each token is
 routed to from the SSD and keeps the most-used ones cached in RAM (and VRAM where it
@@ -63,13 +61,13 @@ declines streaming and holds it in memory. The first one to five loads time thes
 options, so they can be slower. Only lossless settings are
 used: the answers are the ones the whole model in memory would give. The plan also
 decides whether drafting with the model's own MTP head is faster on your machine. Its
-expert cache is capped at 7 GiB (`--cache-ceil-mb`), on top of which come the
-dense weights and the context. About 16 GB of RAM (or a 12 GB graphics card) is enough. bmoe-server's own state (settings,
+expert cache has no fixed ceiling: the plan sizes it from free memory, and the dense weights
+and the context come on top. About 16 GB of RAM (or a 12 GB graphics card) is enough. bmoe-server's own state (settings,
 routing records, measured plans, backend packs such as CUDA) lives in
-`.simpld/bmoe`, and its log is `bmoe-server.log`. Simpld Small stays on llama-server.
+`.simpld/bmoe`, and its log is `bmoe-server.log`.
 
 ```
-python -m backend.download Ornith-1.5-9B
+python -m backend.download MiniCPM5-15B-A2.5B-Q3_K_XL
 ```
 
 Simpld uses up to a 256K context for text chat with Q4 KV caching (Simpld Large's
@@ -78,8 +76,8 @@ GPUs it shortens the context to fit (never below 120K) before using the CPU.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
 chat template accepts, and remembers your choice. It passes the model's native
-`reasoning_effort` into the GGUF's own chat template: `medium` and `xhigh` for
-Simpld Small, and `low`, `high` (default) and `xhigh` for Simpld Large, which can also turn
+`reasoning_effort` into the GGUF's own chat template: none for
+Simpld Small (its template has no effort setting), and `low`, `high` (default) and `xhigh` for Simpld Large, which can also turn
 thinking off (`enable_thinking: false`, with Qwen 4's non-thinking sampling).
 Weights and chats live in
 `%USERPROFILE%\.simpld` on Windows and `~/.simpld` on macOS and Linux. When a model

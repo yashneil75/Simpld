@@ -192,7 +192,7 @@ Quick and capable for everyday writing,
 coding and questions. Runs well on a
 computer with a graphics card.
 
-Download:  7.6 GB
+Download:  8.1 GB
 Memory:    10 GB or more, or a graphics
            card with 8 GB" },
 

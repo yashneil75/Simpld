@@ -61,10 +61,6 @@ def _log_tail(name: str = LOG_NAME, lines: int = 6) -> str:
 # and the answer is the one the model would give anyway.
 MTP_ARGS = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
 
-# Most RAM bmoe-server's planner may give the expert cache, in MiB (7 GiB).
-# The dense weights, KV cache and compute buffers come on top of it.
-BMOE_CACHE_CEIL_MB = 7 * 1024
-
 
 def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | None = None,
                      projector: Path | None = None) -> list[str]:
@@ -102,9 +98,6 @@ def bmoe_arguments(path: Path, ctx: int, port: int, key_file: Path, data_dir: Pa
         "--parent-pid", str(os.getpid()),
         # n-predict 0: no output limit beyond the context, as with llama-server.
         "-c", str(ctx), "-n", "0",
-        # A ceiling on the cache --auto sizes, not a fixed size: on a smaller
-        # machine the plan still sizes it from the free RAM.
-        "--cache-ceil-mb", str(BMOE_CACHE_CEIL_MB),
         # bmoe pairs a projector beside the model on its own; name it anyway.
         *(["--mmproj", str(projector)] if projector else []),
         *spec.get("server_args", []),

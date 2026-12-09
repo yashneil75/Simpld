@@ -14,6 +14,9 @@ from backend import config, model, tool_chat
 from backend.model import ModelManager, Phase
 from backend.tests.extra_models import EXTRA_MODELS
 
+LLAMA = "Ornith-1.5-9B"  # a retired llama-server model, patched in for these tests
+BMOE_MODELS = {config.DEFAULT_MODEL, "Qwen4-35B-A3B-IQ3_XXS"}
+
 
 class FakeProcess:
     """Stands in for the llama-server Popen."""
@@ -51,6 +54,9 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.runtime = ModelManager()
+        # The default model runs on bmoe-server and is text-only; most tests here cover the
+        # llama-server path, so they start on a retired llama model (test-only extras).
+        self.runtime.name = LLAMA
         self.processes = []
         self.started = []
         self.requests = []
@@ -175,7 +181,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.runtime.phase = Phase.LOADING
         with self.assertRaises(RuntimeError):
             await self.runtime.select("Kintsugi-27b")
-        self.assertEqual(self.runtime.name, config.DEFAULT_MODEL)
+        self.assertEqual(self.runtime.name, LLAMA)
 
     async def test_crashed_server_is_reported_and_restarted(self):
         await self.load()
@@ -266,8 +272,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(flags["--host"], "127.0.0.1")
         self.assertEqual(flags["-c"], str(config.MODELS["Qwen4-35B-A3B-IQ3_XXS"]["ctx"]))
         self.assertEqual(flags["-n"], "0")  # no output limit
-        # The plan sizes the expert cache, up to 7 GiB; it decides MTP drafting itself.
-        self.assertEqual(flags["--cache-ceil-mb"], "7168")
+        # The plan sizes the expert cache itself, with no ceiling; it decides MTP drafting too.
+        self.assertNotIn("--cache-ceil-mb", arguments)
         self.assertNotIn("--mtp", arguments)
         # The plan decides streaming: --moe-stream by hand clashes with it.
         self.assertIn("--auto", arguments)
@@ -337,7 +343,21 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
 
     def test_other_models_stay_on_llama_server(self):
         self.assertTrue(all(spec.get("engine", "llama") == "llama"
-                            for name, spec in config.MODELS.items() if not name.startswith("Qwen4")))
+                            for name, spec in config.MODELS.items() if name not in BMOE_MODELS))
+
+    async def test_simpld_small_runs_on_bmoe_server_without_a_projector(self):
+        self.runtime.name = config.DEFAULT_MODEL
+        await self.load()
+        self.assertEqual(self.engines, ["bmoe"])
+        self.assertIn("--auto", self.started[0])
+        self.assertNotIn("--cache-ceil-mb", self.started[0])
+        self.assertNotIn("--mmproj", self.started[0])
+        self.assertFalse(self.runtime.sees_images)
+        await self.reply([{"role": "user", "content": "hello"}])
+        body = self.sent("/v1/chat/completions")[0]
+        self.assertEqual((body["temperature"], body["top_p"]), (1.0, 0.95))
+        self.assertEqual(body["repeat_penalty"], 1.05)
+        self.assertNotIn("reasoning_effort", body["chat_template_kwargs"])
 
     async def test_llama_server_gets_its_projector_and_no_special_tokens(self):
         await self.load()
@@ -346,7 +366,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("--special", self.started[0])
         self.assertFalse(self.runtime.sees_images)
         await self.runtime.close()
-        folder = config.MODEL_DIR / config.DEFAULT_MODEL
+        folder = config.MODEL_DIR / LLAMA
         folder.mkdir()
         weights = folder / "Ornith-1.5-9B-Q5_K_M.gguf"
         weights.write_bytes(b"GGUF")

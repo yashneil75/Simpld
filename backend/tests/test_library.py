@@ -12,6 +12,7 @@ from backend.tests.extra_models import EXTRA_MODELS
 
 MODEL = "Kintsugi-27b"
 QWEN4 = "Qwen4-35B-A3B-IQ3_XXS"
+SMALL = "MiniCPM5-15B-A2.5B-Q3_K_XL"
 
 
 class LibraryTest(unittest.TestCase):
@@ -30,7 +31,7 @@ class LibraryTest(unittest.TestCase):
 
     def test_catalogue_displays_exact_requested_artifact(self):
         self.extras.stop()
-        self.assertEqual(list(config.MODELS), ["Ornith-1.5-9B", QWEN4])
+        self.assertEqual(list(config.MODELS), [SMALL, QWEN4])
         spec = config.MODELS[QWEN4]
         self.assertEqual(spec["repo"], "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
         small, entry = download.library()
@@ -38,9 +39,13 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(entry["label"], "Simpld Large")
         self.assertFalse(entry["downloaded"])
         self.assertEqual(entry["quant"], "GSQ-RCO IQ3_XXS")
-        self.assertEqual(small["repo"], "ornith-ai/Ornith-1.5-9B-GGUF")
-        self.assertEqual(config.MODELS[small["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
-        self.assertEqual(small["quant"], "Q5_K_M")
+        self.assertEqual(small["repo"], "maternion/MiniCPM5-15B-A2.5B-GGUF")
+        self.assertEqual(config.MODELS[small["id"]]["file"], "MiniCPM5-15B-A2.5B-Q3_K_XL-4.33bpw.gguf")
+        self.assertEqual(small["quant"], "Q3_K_XL")
+        self.assertEqual(config.MODELS[small["id"]]["engine"], "bmoe")
+        self.assertEqual(config.MODELS[small["id"]]["sampling"]["repeat_penalty"], 1.05)
+        self.assertEqual(download.remote_files(SMALL), ["MiniCPM5-15B-A2.5B-Q3_K_XL-4.33bpw.gguf"])
+        self.assertNotIn("--cache-ceil-mb", config.MODELS[small["id"]]["server_args"])
         self.assertEqual(config.DEFAULT_MODEL, small["id"])
 
     @patch("backend.download.requests.get")
@@ -81,8 +86,11 @@ class LibraryTest(unittest.TestCase):
         lossy = {"--drop-cold-experts", "--expert-substitute", "--n-expert-used", "--route-ahead"}
         self.assertFalse(lossy & set(spec["server_args"]))
 
-    def test_every_model_sees_images(self):
+    def test_a_projector_is_saved_beside_the_weights_and_simpld_small_has_none(self):
+        self.assertIsNone(download.projector_path(SMALL, download.local_path(SMALL)))
         for name, spec in config.MODELS.items():
+            if not spec.get("mmproj"):
+                continue
             with self.subTest(name=name):
                 projector = download.projector_path(name, download.local_path(name))
                 self.assertTrue("mmproj" in projector.name)
@@ -110,8 +118,8 @@ class LibraryTest(unittest.TestCase):
                 self.assertTrue(new is None or new in config.MODELS)
         self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-Q6"], QWEN4)
         self.assertEqual(config.RETIRED_MODELS["Kintsugi-27b"], QWEN4)
-        self.assertEqual(config.RETIRED_MODELS["Qwen3.5-4B"], "Ornith-1.5-9B")
-        self.assertEqual(config.RETIRED_MODELS["LFM3-Omni-2B-Heretic"], "Ornith-1.5-9B")
+        for old in ("Qwen3.5-4B", "LFM3-Omni-2B-Heretic", "Ornith-1.5-9B", "MiniCPM5-15B-A2.5B"):
+            self.assertEqual(config.RETIRED_MODELS[old], SMALL)
 
     def test_reaper_deletes_only_retired_weights(self):
         old = config.MODEL_DIR / "Qwen4-35B-A3B-Q6"

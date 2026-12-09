@@ -11,8 +11,8 @@ WORKSPACE.mkdir(parents=True, exist_ok=True)
 
 PORT = int(os.environ.get("SIMPLD_PORT", "8000"))
 
-# New installs start on the small model.
-DEFAULT_MODEL = "Ornith-1.5-9B"
+# New installs start on the small model (Simpld Small).
+DEFAULT_MODEL = "MiniCPM5-15B-A2.5B-Q3_K_XL"
 
 # Native reasoning_effort values accepted by the GGUF's chat template, for
 # models that do not list their own.
@@ -21,24 +21,28 @@ REASONING_LEVELS = ("medium", "xhigh")
 ALL_REASONING_LEVELS = ("off", "low", "medium", "high", "xhigh")
 
 MODELS = {
-    "Ornith-1.5-9B": {
+    "MiniCPM5-15B-A2.5B-Q3_K_XL": {
         "label": "Simpld Small",
-        "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
-        "file": "Ornith-1.5-9B-Q5_K_M.gguf",
-        "mmproj": "mmproj-Ornith-1.5-9B-BF16.gguf",
+        "repo": "maternion/MiniCPM5-15B-A2.5B-GGUF",
+        "file": "MiniCPM5-15B-A2.5B-Q3_K_XL-4.33bpw.gguf",
+        # Runs on BigMoeOnEdge's bmoe-server like Simpld Large: a 15B MoE that
+        # only uses 2.5B parameters per token, so --auto streams its experts
+        # where the machine is short of memory. No vision projector in the repo.
+        "engine": "bmoe",
         "ctx": 262144,
-        # The GGUF carries its MTP head: llama-server drafts with it (model.MTP_ARGS).
-        "mtp": True,
         "reasoning": True,
+        # The chat template has no reasoning_effort setting.
         "reasoning_levels": [],
-        "size_gb": 7.56,  # 6.64 GB model + 0.92 GB projector
+        "size_gb": 8.12,
         "min_vram_gb": 8,
-        "min_ram_gb": 10,
-        "arch": "Qwen3.5",
-        "quant": "Q5_K_M",
-        "description": "Quick and capable for everyday writing, coding and questions. Runs well on a computer with a graphics card.",
-        "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
-                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+        "min_ram_gb": 12,
+        "arch": "MiniCPM5 MoE (2.5B active)",
+        "quant": "Q3_K_XL",
+        "description": "Quick and capable for everyday writing, coding and questions. It only uses a small part of itself for each word, so it stays fast.",
+        # MiniCPM5 card, thinking mode, with the repeat penalty nudged up.
+        "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 0,
+                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.05},
+        "server_args": ["--auto"],
     },
     "Qwen4-35B-A3B-IQ3_XXS": {
         "label": "Simpld Large",
@@ -92,19 +96,21 @@ MODELS = {
 # Models Simpld no longer offers, each with the model that replaces it (None:
 # no replacement). A person on one moves to its replacement, and its downloaded
 # weights are deleted at startup (download.reap_retired).
+SMALL = DEFAULT_MODEL
 RETIRED_MODELS = {
     "lite": None,
     "medium": None,
     "pro": None,
     "inkling-2-mini": None,
-    "Ornith 1.5 9B": "Ornith-1.5-9B",
+    "Ornith 1.5 9B": SMALL,
+    "Ornith-1.5-9B": SMALL,
     "Qwen 3.8 27B": None,
     "Nanbeige4.2-3B": None,
-    "MiniCPM5-15B-A2.5B": None,
+    "MiniCPM5-15B-A2.5B": SMALL,
     "Qwen4-35B-A3B-Q2": "Qwen4-35B-A3B-IQ3_XXS",
     "Qwen4-35B-A3B-Q4": "Qwen4-35B-A3B-IQ3_XXS",
     "Qwen4-35B-A3B-Q6": "Qwen4-35B-A3B-IQ3_XXS",
-    "LFM3-Omni-2B-Heretic": "Ornith-1.5-9B",
+    "LFM3-Omni-2B-Heretic": SMALL,
     "Kintsugi-27b": "Qwen4-35B-A3B-IQ3_XXS",
-    "Qwen3.5-4B": "Ornith-1.5-9B",
+    "Qwen3.5-4B": SMALL,
 }
