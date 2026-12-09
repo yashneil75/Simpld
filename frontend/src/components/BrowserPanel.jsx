@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { BACK } from './icons.jsx';
-import PanelResizer from './PanelResizer.jsx';
 
 /* One chat's browser, which the AI drives (electron/browser.cjs) and the person
- * can use too. Its session (partition) is the chat's own. It stays mounted
- * while hidden (another panel or chat on screen): the page keeps its place, and
- * the AI can keep working in it, out of sight. */
+ * can use too. Its session (partition) is the chat's own. It stays mounted in
+ * one place while hidden (popup closed, another tab or chat): the page keeps its
+ * place, and the AI can keep working in it, out of sight. Shown, CSS lays it
+ * over the workspace popup's body. */
 
 const START = 'about:blank';
 
@@ -18,7 +18,7 @@ function address(text) {
   return `https://duckduckgo.com/?q=${encodeURIComponent(value)}`;
 }
 
-export default function BrowserPanel({ hidden, partition, width, onResize, onResetWidth }) {
+export default function BrowserPanel({ hidden, partition }) {
   const view = useRef(null);
   const [url, setUrl] = useState('');
   const [typed, setTyped] = useState(null);
@@ -58,9 +58,7 @@ export default function BrowserPanel({ hidden, partition, width, onResize, onRes
   }
 
   return (
-    <aside className={`side-panel is-browser${hidden ? ' is-offstage' : ''}`} aria-label="Browser" aria-hidden={hidden}
-      style={width && !hidden ? { width } : undefined}>
-      {!hidden && <PanelResizer label="Resize the Browser panel" onResize={onResize} onReset={onResetWidth} />}
+    <section className={`browser-panel${hidden ? ' is-offstage' : ' is-shown'}`} aria-label="Browser" aria-hidden={hidden}>
       <form className="browser-bar" onSubmit={go}>
         <button type="button" className="side-icon" aria-label="Back" title="Back" disabled={!history.back} onClick={() => view.current?.goBack()}>{BACK}</button>
         <button type="button" className="side-icon browser-forward" aria-label="Forward" title="Forward" disabled={!history.forward} onClick={() => view.current?.goForward()}>{BACK}</button>
@@ -78,8 +76,8 @@ export default function BrowserPanel({ hidden, partition, width, onResize, onRes
       <div className="browser-page">
         {loading && <div className="browser-progress" aria-hidden="true" />}
         <webview ref={view} src={START} partition={partition} className="browser-view" />
-        {!url && !loading && <p className="browser-empty">This chat’s browser. Pages the AI opens show up here, and you can browse too. Its sign-ins and history stay with this chat.</p>}
+        {!url && !loading && <div className="browser-empty"><div><strong>This chat’s browser</strong><p>Pages the AI opens show up here. You can browse too; sign-ins stay with this chat.</p></div></div>}
       </div>
-    </aside>
+    </section>
   );
 }

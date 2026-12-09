@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, desktop } from '../api.js';
+import { api } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
 import { Markdown } from './ToolActivity.jsx';
 import Modal from './Modal.jsx';
 import AddSkillDialog from './AddSkillDialog.jsx';
 import { groupSkills, groupState, switchable } from './skillGroups.js';
-import { BIN, FILE, PLUS, SEARCH, SKILL } from './icons.jsx';
+import { BIN, FILE, PLUS, SEARCH } from './icons.jsx';
 
 export const scopeLabel = { project: 'This project', global: 'All projects' };
 // A skill's details list this many bundled files before "Show all".
@@ -27,7 +27,7 @@ function SkillRow({ skill, error, onOpen, onToggle }) {
         <span className="lib-row-text">
           <span className="lib-row-title">
             <span className="lib-row-name">{skill.name}</span>
-            <span className="lib-tag">{scopeLabel[skill.scope] ?? skill.scope}</span>
+            {skill.scope === 'project' && <span className="lib-tag">{scopeLabel.project}</span>}
           </span>
           {skill.problem
             ? <span className="lib-row-desc is-problem">Can’t be used: {skill.problem}</span>
@@ -39,7 +39,7 @@ function SkillRow({ skill, error, onOpen, onToggle }) {
       <span className="lib-row-side">
         {inactive
           ? <span className="lib-state">{skill.problem ? 'Needs fixing' : 'Not in use'}</span>
-          : <input className="settings-switch" type="checkbox" role="switch" aria-label={`Use the ${skill.name} skill`} title={skill.enabled ? 'On' : 'Off'}
+          : <input className="switch" type="checkbox" role="switch" aria-label={`Use the ${skill.name} skill`} title={skill.enabled ? 'On' : 'Off'}
               checked={skill.enabled} onChange={(event) => onToggle(skill, event.target.checked)} />}
       </span>
     </li>
@@ -70,7 +70,7 @@ function SkillGroup({ group, open, onOpenChange, error, rowErrors, onOpenSkill, 
           </span>
         </button>
         <span className="lib-row-side">
-          <input ref={switchRef} className="settings-switch" type="checkbox" role="switch"
+          <input ref={switchRef} className="switch" type="checkbox" role="switch"
             aria-label={`Use the ${group.label} skills`} title={state === 'off' ? 'Turn them all on' : 'Turn them all off'}
             checked={state !== 'off'} disabled={!switchable(group).length}
             onChange={() => onToggleGroup(group, state === 'off')} />
@@ -138,7 +138,7 @@ function SkillDetails({ skill, onClose, onToggle, onRemove, onUse }) {
         {usable && (
           <label className="sheet-switch">
             <span>{skill.enabled ? 'On' : 'Off'}</span>
-            <input className="settings-switch" type="checkbox" role="switch" aria-label={`Use the ${skill.name} skill`} checked={skill.enabled} onChange={(event) => onToggle(skill, event.target.checked)} />
+            <input className="switch" type="checkbox" role="switch" aria-label={`Use the ${skill.name} skill`} checked={skill.enabled} onChange={(event) => onToggle(skill, event.target.checked)} />
           </label>
         )}
         {usable && skill.enabled && (
@@ -297,17 +297,9 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
   const cliOk = data?.cli?.available;
 
   return (
-    <div className="pane lib-pane">
-      <div className="bar">
-        <div className={`bar-drag${desktop.isElectron ? ' draggable' : ''}`} />
-      </div>
-      <div className="lib-scroll">
+    <div className="lib-pane">
         <div className="lib">
           <header className="lib-head">
-            <div className="lib-head-text">
-              <h1>Skills</h1>
-              <p>Skills teach the AI to do particular jobs well, the way you like them done.</p>
-            </div>
             <div className="lib-head-actions">
               {skills.length > 0 && cliOk && (
                 <button type="button" className="btn btn-ghost" disabled={updating} onClick={checkUpdates}>
@@ -324,9 +316,8 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
 
           {data && skills.length === 0 && (
             <div className="lib-empty">
-              <div className="lib-empty-icon">{SKILL}</div>
-              <h2>Give the AI a new skill</h2>
-              <p>A skill is a short set of instructions the AI follows for one kind of job, like turning rough notes into a tidy report, or making spreadsheets the way your team likes them.</p>
+              <h2>No skills yet</h2>
+              <p>A skill is a short set of instructions the AI follows for one kind of job, like turning rough notes into a tidy report. Type <kbd>/</kbd> in a chat to use one yourself.</p>
               <div className="lib-empty-actions">
                 <button type="button" className="btn btn-primary" onClick={() => setAdding('browse')}>{SEARCH}Browse skills</button>
                 <button type="button" className="btn" onClick={() => setAdding('write')}>Write your own</button>
@@ -349,10 +340,8 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
               ))}
               {shown.length === 0 && <li className="lib-list-empty">No skills match “{filter.trim()}”.</li>}
             </ul>
-            <p className="lib-foot-tip">Tip: type <kbd>/</kbd> in a chat to pick a skill yourself. Otherwise the AI picks one when the job calls for it.</p>
           </>}
         </div>
-      </div>
 
       {open && (
         <SkillDetails skill={open} onClose={() => setOpenId(null)} onToggle={toggle} onRemove={remove}

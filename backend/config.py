@@ -1,4 +1,4 @@
-"""Shared paths and model catalogue for the Simpld backend."""
+﻿"""Shared paths and model catalogue for the Simpld backend."""
 
 import os
 from pathlib import Path
@@ -11,8 +11,8 @@ WORKSPACE.mkdir(parents=True, exist_ok=True)
 
 PORT = int(os.environ.get("SIMPLD_PORT", "8000"))
 
-# New installs start on the small model, which runs on most computers.
-DEFAULT_MODEL = "Qwen3.5-4B"
+# New installs start on the small model.
+DEFAULT_MODEL = "Ornith-1.5-9B"
 
 # Native reasoning_effort values accepted by the GGUF's chat template, for
 # models that do not list their own.
@@ -21,30 +21,8 @@ REASONING_LEVELS = ("medium", "xhigh")
 ALL_REASONING_LEVELS = ("off", "low", "medium", "high", "xhigh")
 
 MODELS = {
-    "Qwen3.5-4B": {
-        "label": "Qwen 3.5 4B Abliterated",
-        "repo": "mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF",
-        "file": "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf",
-        # The vision projector: lets the model see images (pictures it reads,
-        # browser screenshots). Downloaded with the weights, saved beside them.
-        # The imatrix repo has none, so it comes from the plain quant repo.
-        "mmproj_repo": "mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF",
-        "mmproj": "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
-        "ctx": 131072,
-        "reasoning": True,
-        "reasoning_levels": [],
-        "size_gb": 3.07,  # 2.71 GB model + 0.37 GB projector
-        "min_vram_gb": 4,
-        "min_ram_gb": 6,
-        "arch": "Qwen3.5",
-        "quant": "i1-Q4_K_M",
-        "description": "Small and quick, with no built-in refusals (huihui-ai's abliterated Qwen 3.5 4B). Runs on almost any computer, including laptops. The best place to start.",
-        # Qwen3.5 card, thinking mode for precise coding tasks.
-        "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
-                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
-    },
     "Ornith-1.5-9B": {
-        "label": "Ornith 1.5 9B",
+        "label": "Simpld Small",
         "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
         "file": "Ornith-1.5-9B-Q5_K_M.gguf",
         "mmproj": "mmproj-Ornith-1.5-9B-BF16.gguf",
@@ -58,30 +36,12 @@ MODELS = {
         "min_ram_gb": 10,
         "arch": "Qwen3.5",
         "quant": "Q5_K_M",
-        "description": "A step up from the small one: better at writing and coding, and still quick on a computer with a graphics card.",
+        "description": "Quick and capable for everyday writing, coding and questions. Runs well on a computer with a graphics card.",
         "sampling": {"temperature": 0.6, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
-    "Kintsugi-27b": {
-        "label": "Bonsai 2.5 27B",
-        "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
-        "file": "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf",
-        "mmproj": "Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf",
-        "ctx": 262144,
-        # The GGUF carries its MTP head: llama-server drafts with it (model.MTP_ARGS).
-        "mtp": True,
-        "reasoning": True,
-        "size_gb": 8.30,  # 7.67 GB model + 0.63 GB projector
-        "min_vram_gb": 8,
-        "min_ram_gb": 10,
-        "arch": "Hybrid attention (Qwen3.8)",
-        "quant": "Q2_0",
-        "description": "A big model squeezed into a small download. Good for tricky questions and longer jobs on a computer with a graphics card.",
-        "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
-                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
-    },
     "Qwen4-35B-A3B-IQ3_XXS": {
-        "label": "Qwen 4 35B",
+        "label": "Simpld Large",
         "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
         # Split GGUF: the engine loads the first shard and finds the rest. The
         # second shard is the n-gram (engram) table, which the repo keeps once in
@@ -110,7 +70,7 @@ MODELS = {
         "min_ram_gb": 16,
         "arch": "Qwen4 MoE (3B active)",
         "quant": "GSQ-RCO IQ3_XXS",
-        "description": "Qwen's newest large model at nearly full quality. It reads the parts it needs for each word from your SSD instead of holding everything in memory, so it runs on computers with far less memory than its download size.",
+        "description": "For tricky questions and long jobs. A big download, but it reads what it needs from your SSD, so 16 GB of memory is enough.",
         # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
@@ -126,7 +86,7 @@ MODELS = {
         # The build carries Qwen4's MTP head; the plan turns drafting on itself
         # (spec mtp) where it times faster, so it is not forced here.
         "server_args": ["--auto"],
-    }
+    },
 }
 
 # Models Simpld no longer offers, each with the model that replaces it (None:
@@ -144,5 +104,7 @@ RETIRED_MODELS = {
     "Qwen4-35B-A3B-Q2": "Qwen4-35B-A3B-IQ3_XXS",
     "Qwen4-35B-A3B-Q4": "Qwen4-35B-A3B-IQ3_XXS",
     "Qwen4-35B-A3B-Q6": "Qwen4-35B-A3B-IQ3_XXS",
-    "LFM3-Omni-2B-Heretic": "Qwen3.5-4B",
+    "LFM3-Omni-2B-Heretic": "Ornith-1.5-9B",
+    "Kintsugi-27b": "Qwen4-35B-A3B-IQ3_XXS",
+    "Qwen3.5-4B": "Ornith-1.5-9B",
 }

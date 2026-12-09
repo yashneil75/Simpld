@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BROWSER, EDIT, FILE, GLOBE, IDEA, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
+import { BROWSER, EDIT, FILE, GLOBE, IDEA, MEMORY, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -13,7 +13,9 @@ const ICONS = {
   shell: TERMINAL, background_output: TERMINAL, stop_background: TERMINAL,
   browser_navigate: BROWSER, browser_snapshot: BROWSER, browser_click: BROWSER, browser_type: BROWSER,
   browser_scroll: BROWSER, browser_screenshot: BROWSER,
+  add_memory: MEMORY, update_memory: MEMORY, delete_memory: MEMORY,
 };
+const isMemory = (run) => run.name?.endsWith('_memory');
 const isBrowser = (run) => run.name?.startsWith('browser_');
 
 // What a skill or connector call is, from the backend's `display` when it sent
@@ -61,6 +63,7 @@ function summaryIcon(steps) {
   if (has('search_web')) return SEARCH;
   if (has('web_fetch')) return GLOBE;
   if (steps.some(isBrowser)) return BROWSER;
+  if (steps.some(isMemory)) return MEMORY;
   if (steps.some((run) => extensionOf(run)?.kind === 'mcp')) return PLUG;
   if (steps.some((run) => extensionOf(run)?.kind === 'skill')) return SKILL;
   return IDEA;
@@ -90,6 +93,9 @@ function describe(run) {
     case 'web_fetch': return { verb: 'Read', target: host(args.url), title: args.url };
     case 'background_output': return { verb: 'Checked on', target: args.id ? `program #${args.id}` : 'running programs' };
     case 'stop_background': return { verb: 'Stopped', target: `program #${args.id}` };
+    case 'add_memory': return { verb: 'Remembered', target: clip(args.text, 120), title: args.text };
+    case 'update_memory': return { verb: 'Updated a memory:', target: clip(args.text, 120), title: args.text };
+    case 'delete_memory': return { verb: 'Forgot', target: run.result?.text ? clip(run.result.text, 120) : `memory ${args.id}` };
     case 'browser_navigate': return ['back', 'forward'].includes(args.url) ? { verb: 'Went', target: args.url } : { verb: 'Opened', target: host(args.url), title: args.url };
     case 'browser_snapshot': return { verb: 'Read', target: host(run.result?.url) || 'the page' };
     case 'browser_click': return { verb: 'Clicked', target: browserTarget(run) };
@@ -114,6 +120,9 @@ const LIVE = {
   background_output: () => 'Checking on a program',
   stop_background: () => 'Stopping a program',
   browser_navigate: (t) => (t && !['back', 'forward'].includes(t) ? `Opening ${host(t)}` : 'Browsing'),
+  add_memory: () => 'Saving to memory',
+  update_memory: () => 'Updating memory',
+  delete_memory: () => 'Updating memory',
   browser_snapshot: () => 'Reading the page',
   browser_click: () => 'Clicking on the page',
   browser_type: () => 'Typing on the page',
@@ -163,6 +172,7 @@ function summarize(steps, hasThinking) {
   const browsing = tools.filter(isBrowser).length;
   if (browsing) parts.push(browsing === 1 ? 'used the browser' : `used the browser ${browsing} times`);
   if (count('background_output', 'stop_background')) parts.push('checked on programs');
+  if (tools.some(isMemory)) parts.push('updated memory');
   const infos = tools.map(extensionOf).filter(Boolean);
   const skillNames = [...new Set(infos.filter((info) => info.kind === 'skill').map((info) => info.skill))];
   if (skillNames.length === 1) parts.push(`used the ${skillNames[0]} skill`);

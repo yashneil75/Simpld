@@ -41,6 +41,7 @@
     },
     "files": [
       "electron/",
+      "!electron/tests/**",
       "frontend/dist/",
       "package.json",
       "Logo.png"

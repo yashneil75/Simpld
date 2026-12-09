@@ -1,7 +1,8 @@
 """The tools one chat turn can use: Simpld's built-in tools plus pluggable providers.
 
-A provider (skills, MCP servers) is a per-turn snapshot with tools(), instructions(),
-prepare(), auto(), execute() and display(), and optionally invoked() and remember().
+A provider (skills, MCP servers, memory) is a per-turn snapshot with tools(), instructions(),
+prepare(), auto(), execute() and display(), and optionally invoked(), remember() and
+preamble() (text for the very start of the system message).
 The tool list is fixed when the Toolbox is built, so it stays the same for the whole
 turn and the model's prompt prefix (and its KV cache) does not shift under it.
 """
@@ -60,6 +61,7 @@ class Toolbox:
         self._providers = []
         names = set(local_tools.NAMES)
         notes = []
+        starts = []
         for provider in providers:
             try:
                 listed = list(provider.tools() or [])
@@ -86,7 +88,19 @@ class Toolbox:
                 self.tools.append(_defuse_schema(tool))
             if isinstance(text, str) and text.strip():
                 notes.append(defuse(text.strip()))
+            # Text a provider wants at the very start of the system message (memory):
+            # what changes least goes first, so the prompt's cached prefix lasts.
+            start = getattr(provider, "preamble", None)
+            if callable(start):
+                try:
+                    start = start()
+                except Exception:
+                    log.exception("A tool provider could not give its preamble; leaving it out of this turn.")
+                    start = ""
+                if isinstance(start, str) and start.strip():
+                    starts.append(defuse(start.strip()))
         self.instructions = "\n\n".join(notes)
+        self.preamble = "\n\n".join(starts)
 
     def _owner(self, name):
         provider = self._owners.get(name)

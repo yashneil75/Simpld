@@ -1,22 +1,19 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import Sidebar, { SidebarRail } from './components/Sidebar.jsx';
-import PanelResizer from './components/PanelResizer.jsx';
-import TopBar from './components/TopBar.jsx';
+import AppMenu from './components/AppMenu.jsx';
+import ChatsPopup from './components/ChatsPopup.jsx';
+import WorkspacePopup from './components/Workspace.jsx';
+import Wordmark from './components/Wordmark.jsx';
 import ProjectMenu from './components/ProjectMenu.jsx';
 import ModelMenu from './components/ModelMenu.jsx';
 import EffortMenu from './components/EffortMenu.jsx';
 import ChatThread from './components/ChatThread.jsx';
 import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
-import SettingsPage from './components/SettingsPage.jsx';
-import SidePanel from './components/SidePanel.jsx';
+import SettingsPopup from './components/SettingsPage.jsx';
 import BrowserPanel from './components/BrowserPanel.jsx';
-import SkillsPage from './components/SkillsPage.jsx';
-import ConnectorsPage from './components/ConnectorsPage.jsx';
-import ToolsMenu from './components/ToolsMenu.jsx';
-import PageBoundary from './components/PageBoundary.jsx';
 import { prettyArguments } from './components/ToolActivity.jsx';
-import { PLUG } from './components/icons.jsx';
+import { CARET, FOLDER, PEN } from './components/icons.jsx';
+import { compose, readFiles } from './attachments.js';
 import { api, desktop, streamChat } from './api.js';
 
 const idle = { phase: 'idle' };
@@ -43,7 +40,7 @@ function browserElement(tools, ref) {
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
 const permissionOptions = [
   { name: 'read_only', label: 'Ask before changes' },
-  { name: 'accept_edits', label: 'Can edit files' },
+  { name: 'accept_edits', label: 'Allow edits' },
   { name: 'allow_all', label: 'Full control', risky: true },
 ];
 // The connector-supplied title of an MCP tool, when it says something its real
@@ -98,13 +95,30 @@ export default function App() {
   const [update, setUpdate] = useState({ phase: 'idle' });
   const [ask, setAsk] = useState(null);
   const [menu, setMenu] = useState(null);
-  const [settingsTab, setSettingsTab] = useState(null);
-  // A full page in the main pane instead of the chat: { name: 'skills' |
-  // 'connectors', intent } where intent can ask it to open its add dialog.
-  const [page, setPage] = useState(null);
+  // The popup over the chat: { kind: 'chats' } | { kind: 'workspace', tab } |
+  // { kind: 'settings', tab, intent } where intent can ask Skills or
+  // Connectors to open its add dialog.
+  const [popup, setPopup] = useState(null);
+  const [workspaceTab, setWorkspaceTab] = useState(() => {
+    try {
+      const saved = localStorage.getItem('simpld.panel');
+      return ['programs', 'files', 'changes', ...(desktop.isElectron ? ['browser'] : [])].includes(saved) ? saved : 'files';
+    } catch { return 'files'; }
+  });
+  // The chat whose browser the AI opened while it wasn't on screen.
+  const [browserBusy, setBrowserBusy] = useState(null);
   const composerInput = useRef(null);
   const [focusComposer, setFocusComposer] = useState(0);
   const [input, setInput] = useState('');
+  // Files to send with the next message (attachments.js).
+  const [attachments, setAttachments] = useState([]);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  async function attach(files) {
+    const { added, errors } = await readFiles(files, attachmentsRef.current);
+    if (added.length) setAttachments((list) => [...list, ...added]);
+    setError(errors.join(' '));
+  }
   const [permissionMode, setPermissionMode] = useState('read_only');
   const [approval, setApproval] = useState(null);
   const [deciding, setDeciding] = useState(false);
@@ -129,20 +143,6 @@ export default function App() {
     }
   });
   const [reply, dispatchReply] = useReducer(replyReducer, idle);
-  // Which right-hand panel is showing: 'programs', 'files', 'changes', 'browser' or null.
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    try { return localStorage.getItem('simpld.sidebar') !== 'closed'; } catch { return true; }
-  });
-  // Each side panel's width, once the person has dragged it (else its CSS width).
-  const [panelWidths, setPanelWidths] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('simpld.panelWidths')) || {}; } catch { return {}; }
-  });
-  const [panel, setPanel] = useState(() => {
-    try {
-      const saved = localStorage.getItem('simpld.panel');
-      return ['programs', 'files', 'changes', ...(desktop.isElectron ? ['browser'] : [])].includes(saved) ? saved : null;
-    } catch { return null; }
-  });
   // Each chat has its own browser. The ones opened lately stay loaded behind
   // the scenes (most recent first), so their pages keep their place and the AI
   // can keep using them; an older one reloads its saved pages when it reopens.
@@ -154,6 +154,7 @@ export default function App() {
   const navigation = useRef(null);
   const navigationVersion = useRef(0);
   const askResolve = useRef(null);
+  const pickRef = useRef(() => {});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -185,7 +186,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!window.electron) document.documentElement.style.setProperty('--wco', '12px');
     if (!window.electron) return;
+    // Only Windows paints caption buttons over the top-right corner.
+    if (window.electron.platform !== 'win32') document.documentElement.style.setProperty('--wco', '12px');
     if (window.electron.platform === 'darwin') {
       document.documentElement.style.setProperty('--tl', '78px');
     }
@@ -204,24 +208,15 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    try { localStorage.setItem('simpld.sidebar', sidebarOpen ? 'open' : 'closed'); } catch { /* Storage may be unavailable. */ }
-  }, [sidebarOpen]);
-  useEffect(() => {
-    try { localStorage.setItem('simpld.panelWidths', JSON.stringify(panelWidths)); } catch { /* Storage may be unavailable. */ }
-  }, [panelWidths]);
-  const panelSize = (view) => ({
-    width: panelWidths[view],
-    onResize: (width) => setPanelWidths((current) => ({ ...current, [view]: width })),
-    onResetWidth: () => setPanelWidths(({ [view]: _, ...rest }) => rest),
-  });
-
-  // Ctrl+B (Cmd+B) opens and closes the sidebar.
+  // Ctrl/Cmd + N: new chat, K: chats, comma: settings.
   useEffect(() => {
     const onKey = (event) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'b') return;
-      event.preventDefault();
-      setSidebarOpen((open) => !open);
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (document.querySelector('dialog[open]')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'n') { event.preventDefault(); pickRef.current('new'); }
+      else if (key === 'k') { event.preventDefault(); pickRef.current('chats'); }
+      else if (key === ',') { event.preventDefault(); pickRef.current('settings'); }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -229,13 +224,11 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event) => {
-      if (event.key !== 'Escape') return;
-      setMenu(null);
-      if (!ask) setSettingsTab(null);
+      if (event.key === 'Escape') setMenu(null);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [ask]);
+  }, []);
 
   useEffect(() => () => stream.current?.abort(), []);
 
@@ -254,8 +247,8 @@ export default function App() {
     slashWanted.current = true;
     loadSlashSkills();
   }, [loadSlashSkills]);
-  // The Skills page may have added, removed or switched off skills.
-  const inChat = !settingsTab && !page;
+  // Settings may have added, removed or switched off skills.
+  const inChat = popup?.kind !== 'settings';
   useEffect(() => {
     if (inChat && slashWanted.current) loadSlashSkills();
   }, [inChat, loadSlashSkills]);
@@ -268,16 +261,22 @@ export default function App() {
     area.setSelectionRange(area.value.length, area.value.length);
   }, [focusComposer, inChat]);
 
-  function openPage(name, add) {
+  function openSettings(tab = 'General', add) {
     setMenu(null);
-    setSettingsTab(null);
-    setPage({ name, intent: add ? { add } : null });
+    setPopup({ kind: 'settings', tab, intent: add ? { add } : null });
+  }
+
+  function openWorkspace(tab) {
+    setMenu(null);
+    setWorkspaceTab(tab);
+    try { localStorage.setItem('simpld.panel', tab); } catch { /* Storage may be unavailable. */ }
+    setPopup({ kind: 'workspace' });
+    if (tab === 'browser') setBrowserBusy(null);
   }
 
   function startSkill(name) {
     setMenu(null);
-    setSettingsTab(null);
-    setPage(null);
+    setPopup(null);
     setInput(`/${name} `);
     slashSeen();
     setFocusComposer((count) => count + 1);
@@ -303,20 +302,9 @@ export default function App() {
     // shows if that chat is on screen; otherwise it works out of sight.
     return window.electron.onBrowserOpen?.((conversation) => {
       openBrowser(conversation);
-      if (conversation === currentChatRef.current) {
-        setPanel('browser');
-        try { localStorage.setItem('simpld.panel', 'browser'); } catch { /* Storage may be unavailable. */ }
-      }
+      if (conversation === currentChatRef.current) setBrowserBusy(conversation);
     });
   }, [openBrowser]);
-
-  const togglePanel = (view) => {
-    setPanel((open) => {
-      const next = open === view ? null : view;
-      try { localStorage.setItem('simpld.panel', next ?? ''); } catch { /* Storage may be unavailable. */ }
-      return next;
-    });
-  };
 
   const stopStream = () => {
     if (!stream.current) return;
@@ -333,17 +321,21 @@ export default function App() {
     let tokens = 0;
     let partial = '';
     let failure;
-    const prompt = { role: 'user', content: text };
+    const attached = attachments;
+    const { content, images } = compose(text, attached);
+    const prompt = { role: 'user', content, ...(images.length ? { images } : {}) };
 
     setError('');
     setSession((current) => ({ ...current, messages: [...current.messages, prompt] }));
     setInput('');
+    setAttachments([]);
     // The backend loads the model on the first message, which can take a
     // while; say so instead of showing an idle 0 tok/s counter.
     dispatchReply({ type: 'start', conversation: session.currentChat, project: session.currentProject, revision: session.revision, loadingModel: catalog?.phase === 'ready' ? false : catalog?.downloaded === false ? 'downloading' : 'loading' });
 
     try {
-      await streamChat(text, {
+      await streamChat(content, {
+        images,
         reasoningLevel: effort,
         revision: session.revision,
         signal: controller.signal,
@@ -351,7 +343,7 @@ export default function App() {
           if (stream.current === controller) dispatchReply({ type: 'tool', tool });
         },
         onApproval: (request) => {
-          if (stream.current === controller) { setApproval(request); setSettingsTab(null); setPage(null); }
+          if (stream.current === controller) { setApproval(request); setPopup(null); }
         },
         onMeta: (meta) => {
           if (stream.current !== controller) return;
@@ -400,6 +392,7 @@ export default function App() {
       setSession(snapshot);
       if (failure && snapshot.revision === session.revision && snapshot.messages.length === session.messages.length) {
         setInput((draft) => draft || text);
+        setAttachments((now) => (now.length ? now : attached));
       }
     } catch (err) {
       if (stream.current !== controller) return;
@@ -481,10 +474,11 @@ export default function App() {
     }
   }
 
-  // The chat on screen gets its browser when the Browser panel is open.
+  const showingBrowser = popup?.kind === 'workspace' && workspaceTab === 'browser';
+  // The chat on screen gets its browser when the Browser tab is open.
   useEffect(() => {
-    if (desktop.isElectron && panel === 'browser' && session.currentChat != null) openBrowser(session.currentChat);
-  }, [panel, session.currentChat, openBrowser]);
+    if (desktop.isElectron && showingBrowser && session.currentChat != null) openBrowser(session.currentChat);
+  }, [showingBrowser, session.currentChat, openBrowser]);
 
   // A deleted chat's browser goes with it: its pages, history and sign-ins.
   useEffect(() => {
@@ -560,77 +554,33 @@ export default function App() {
   const projectOpen = menu === 'project';
   const modelOpen = menu === 'model';
 
+  const chatTitle = chats.find((chat) => chat.id === currentChat)?.title;
+  const refreshKey = reply.phase === 'idle' ? messages.length : `busy-${reply.tools?.filter((tool) => tool.status === 'done').length ?? 0}`;
+  const busyBrowser = desktop.isElectron && browserBusy != null && browserBusy === currentChat && !showingBrowser;
+
+  function pick(key) {
+    setMenu(null);
+    if (key === 'new') { setPopup(null); Promise.resolve(navigate(api.newChat)).then(() => setFocusComposer((count) => count + 1)); }
+    else if (key === 'chats') setPopup((open) => (open?.kind === 'chats' ? null : { kind: 'chats' }));
+    else if (key === 'settings') openSettings('General');
+    else if (key === 'updates') openSettings('Updates');
+    else openWorkspace(key);
+  }
+  pickRef.current = pick;
+
   return (
     <div className="app" onClick={(event) => {
       if (!event.target.closest('.model, .project')) setMenu(null);
     }}>
-      {!settingsTab && !sidebarOpen && <SidebarRail
-        onOpen={() => setSidebarOpen(true)}
-        onNew={() => { setSettingsTab(null); setPage(null); navigate(api.newChat); }}
-        onOpenPage={openPage}
-        onOpenSettings={() => setSettingsTab('General')}
-        active={page?.name}
-      />}
-      {!settingsTab && sidebarOpen && <Sidebar
-        onClose={() => setSidebarOpen(false)}
-        chats={chats}
-        current={page ? null : currentChat}
-        projectList={projects}
-        active={page?.name}
-        onNew={() => { setSettingsTab(null); setPage(null); navigate(api.newChat); }}
-        onOpen={(id) => { setSettingsTab(null); setPage(null); navigate(() => api.openChat(id)); }}
-        onDelete={deleteChat}
-        onOpenSettings={() => setSettingsTab('General')}
-        onOpenPage={openPage}
-        onBrowse={browseForFolder}
-        update={update}
-      />}
-
-      {!settingsTab && page?.name === 'skills' ? (
-        <PageBoundary key="skills" what="skills">
-          <SkillsPage confirm={confirm} intent={page.intent} onUseSkill={startSkill} />
-        </PageBoundary>
-      ) : !settingsTab && page?.name === 'connectors' ? (
-        <PageBoundary key="connectors" what="connectors">
-          <ConnectorsPage confirm={confirm} intent={page.intent} />
-        </PageBoundary>
-      ) : settingsTab ? (
-        <SettingsPage
-          tab={settingsTab}
-          onTabChange={setSettingsTab}
-          onClose={() => setSettingsTab(null)}
-          confirm={confirm}
-          onUsed={setCatalog}
-          confirmDelete={confirmDelete}
-          onToggleConfirmDelete={saveConfirmDelete}
-          update={update}
-          error={error}
-          theme={theme}
-          onThemeChange={setTheme}
-          onOpenPage={openPage}
-        />
-      ) : (
-        <div className={`pane${isHero ? ' is-hero' : ''}`}>
-          <TopBar
-            projectName={projectName}
-            projectPath={currentProject}
-            menuOpen={projectOpen}
-            onToggleMenu={() => setMenu(projectOpen ? null : 'project')}
-            menu={
-              <ProjectMenu
-                open={projectOpen}
-                projects={projects}
-                current={currentProject}
-                workspace={workspace}
-                onOpen={(path) => navigate(() => api.openProject(path))}
-                onDelete={deleteProject}
-              />
-            }
-            panel={panel}
-            onTogglePanel={togglePanel}
-          />
-          <div className="pane-body">
-          <div className="pane-main">
+      <div className={`pane${isHero ? ' is-hero' : ''}`}>
+        <header className="bar">
+          <div className="bar-title" title={chatTitle}>{!isHero && chatTitle}</div>
+          <div className={`bar-drag${desktop.isElectron ? ' draggable' : ''}`} />
+          {busyBrowser && <button type="button" className="bar-pill" onClick={() => openWorkspace('browser')} title="Show the browser the AI is using"><span className="bar-pill-dot" />Browser</button>}
+          <button type="button" className="app-menu-trigger" aria-label="New chat" title="New chat" onClick={() => pick('new')}>{PEN}</button>
+          <AppMenu open={menu === 'app'} onToggle={() => setMenu(menu === 'app' ? null : 'app')} onPick={pick} update={update} busyBrowser={busyBrowser} />
+        </header>
+        <div className="pane-main">
           {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} composing={viewingReply ? reply.composing : null} streamStatus={reply.loadingModel === 'downloading' ? `Downloading ${model?.label ?? 'the AI'}… The first time can take a few minutes.` : reply.loadingModel ? `Getting ${model?.label ?? 'the AI'} ready…` : null} />}
           {error && (
             <div className="dock" style={{ paddingBottom: 0 }}>
@@ -639,9 +589,7 @@ export default function App() {
           )}
 
           <div className="dock">
-            {isHero && <div className="hero-head">
-              <h1 className="hero">What can I help with?</h1>
-            </div>}
+            {isHero && <div className="hero-head"><Wordmark /></div>}
             {approval && <section className="permission-card" role="region" aria-label="Permission request" aria-live="polite">
               <div className="permission-heading">{approval.display?.kind === 'mcp' ? <span>Simpld wants to use <code className="permission-tool">{approval.display.tool}</code> from {approval.display.server}</span> : approval.display?.kind === 'skill' ? `Simpld wants to load the ${approval.display.skill} skill` : approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
               {approval.display?.kind === 'mcp' && mcpTitle(approval.display) && <div className="permission-title">The connector calls this “{mcpTitle(approval.display)}”</div>}
@@ -649,7 +597,7 @@ export default function App() {
               {approval.display?.kind === 'browser'
                 ? <pre>{approval.name === 'browser_type' ? `Type “${approval.arguments.text}”${approval.arguments.submit?.toLowerCase() === 'true' ? ' and press Enter' : ''}\ninto ` : 'Click '}{browserElement(reply.tools, approval.arguments.ref) ?? approval.arguments.ref}</pre>
                 : <pre>{approval.display?.kind === 'mcp' ? prettyArguments(approval.arguments) : approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>}
-              {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. You can stop it from the Running panel at the top right.</div>}
+              {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. Stop it any time from Running in the menu.</div>}
               {approval.name === 'shell' && approval.arguments.background?.toLowerCase() !== 'true' && approval.arguments.timeout && <div className="permission-project">Stops after {approval.arguments.timeout} seconds if it isn’t done.</div>}
               {approval.display?.kind !== 'mcp' && approval.arguments.content != null && <pre className="permission-preview">{approval.arguments.content}</pre>}
               {approval.display?.kind !== 'mcp' && approval.arguments.old_text != null && <div className="permission-diff"><pre className="permission-old">{approval.arguments.old_text}</pre><pre className="permission-new">{approval.arguments.new_text}</pre></div>}
@@ -665,70 +613,77 @@ export default function App() {
               skills={slashSkills}
               onSlashSeen={slashSeen}
               inputRef={composerInput}
+              attachments={attachments}
+              onAttach={attach}
+              onDetach={(index) => setAttachments((list) => list.filter((_, at) => at !== index))}
+              toolbar={<>
+                <div className="model">
+                  <button type="button" className="model-trigger" aria-label={`AI model: ${model?.label || 'none chosen'}`} title="Choose which AI to use" aria-haspopup="menu" aria-expanded={modelOpen} disabled={reply.phase !== 'idle'} onClick={() => setMenu(modelOpen ? null : 'model')}>
+                    <span>{model?.label || 'Choose a model'}</span>{CARET}
+                  </button>
+                  {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} label="AI model" />}
+                </div>
+                {hasEffort && <div className="model">
+                  <button type="button" className="model-trigger is-quiet" aria-label={`How hard it thinks: ${effortLabel}`} title="How hard it thinks before answering" aria-haspopup="dialog" aria-expanded={menu === 'reasoning'} disabled={reply.phase !== 'idle'} onClick={() => setMenu(menu === 'reasoning' ? null : 'reasoning')}>
+                    <span>{effortLabel}</span>{CARET}
+                  </button>
+                  <EffortMenu open={menu === 'reasoning' && reply.phase === 'idle'} options={effortOptions} value={effort}
+                    onChange={(level) => {
+                      setReasoningLevel(level);
+                      try { localStorage.setItem('simpld.reasoningLevel', level); } catch { /* Storage may be unavailable. */ }
+                    }}
+                  />
+                </div>}
+              </>}
             />
             <div className="meta">
-              <div className="model">
-                <button type="button" className="model-trigger tools-trigger" aria-label="Skills and connectors" title="Skills and connectors the AI can use" aria-haspopup="menu" aria-expanded={menu === 'tools'} disabled={startup !== 'ready'} onClick={() => setMenu(menu === 'tools' ? null : 'tools')}>
-                  {PLUG}<span>Tools</span>
+              <div className="project">
+                <button type="button" className="meta-trigger" aria-haspopup="menu" aria-expanded={projectOpen} hidden={!projectName} title={currentProject} onClick={() => setMenu(projectOpen ? null : 'project')}>
+                  {FOLDER}<span>{projectName}</span>{CARET}
                 </button>
-                <ToolsMenu open={menu === 'tools'} onPickSkill={startSkill} onOpenPage={openPage} onSkillsChanged={loadSlashSkills} />
+                <ProjectMenu open={projectOpen} projects={projects} current={currentProject} workspace={workspace}
+                  onOpen={(path) => navigate(() => api.openProject(path))} onDelete={deleteProject} onBrowse={browseForFolder} />
               </div>
               <div className="model">
-                <button type="button" className={`model-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`What Simpld can do: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Choose what Simpld can do on its own" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
-                  <span>{permissionOptions.find((option) => option.name === permissionMode)?.label}</span>
+                <button type="button" className={`meta-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`What Simpld can do: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Choose what Simpld can do on its own" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
+                  <span>{permissionOptions.find((option) => option.name === permissionMode)?.label}</span>{CARET}
                 </button>
                 <ModelMenu open={menu === 'permissions'} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="What Simpld can do" />
               </div>
-              <div className="model">
-                <button
-                  type="button"
-                  className="model-trigger"
-                  aria-label={`AI model: ${model?.label || 'none chosen'}`}
-                  title="Choose which AI to use"
-                  aria-haspopup="menu"
-                  aria-expanded={modelOpen}
-                  disabled={reply.phase !== 'idle'}
-                  onClick={() => setMenu(modelOpen ? null : 'model')}
-                >
-                  <span>{model?.label || 'Choose AI'}</span>
-                </button>
-                {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} label="AI model" />}
-              </div>
-              {hasEffort && <div className="model">
-                <button
-                  type="button"
-                  className="model-trigger"
-                  aria-label={`How hard it thinks: ${effortLabel}`}
-                  title="How hard it thinks before answering"
-                  aria-haspopup="dialog"
-                  aria-expanded={menu === 'reasoning'}
-                  disabled={reply.phase !== 'idle'}
-                  onClick={() => setMenu(menu === 'reasoning' ? null : 'reasoning')}
-                >
-                  <span className="trigger-sub">{effortLabel}</span>
-                </button>
-                <EffortMenu open={menu === 'reasoning' && reply.phase === 'idle'} options={effortOptions} value={effort}
-                  onChange={(level) => {
-                    setReasoningLevel(level);
-                    try { localStorage.setItem('simpld.reasoningLevel', level); } catch { /* Storage may be unavailable. */ }
-                  }}
-                />
-              </div>}
             </div>
           </div>
-          </div>
-          {browserChats.map((id) => (
-            <BrowserPanel key={id} hidden={panel !== 'browser' || id !== currentChat} partition={`persist:simpld-chat-${id}`} {...panelSize('browser')} />
-          ))}
-          {panel === 'browser' && currentChat == null && (
-            <aside className="side-panel is-browser" aria-label="Browser" style={panelWidths.browser ? { width: panelWidths.browser } : undefined}>
-              <PanelResizer label="Resize the Browser panel" onResize={panelSize('browser').onResize} onReset={panelSize('browser').onResetWidth} />
-              <p className="browser-empty">Each chat has its own browser. Send a message, and this chat’s browser opens here.</p>
-            </aside>
-          )}
-          {panel && panel !== 'browser' && <SidePanel view={panel} project={currentProject} conversation={currentChat} refreshKey={reply.phase === 'idle' ? messages.length : `busy-${reply.tools?.filter((tool) => tool.status === 'done').length ?? 0}`} onError={setError} {...panelSize(panel)} />}
-          </div>
         </div>
+      </div>
+
+      {browserChats.map((id) => (
+        <BrowserPanel key={id} hidden={!showingBrowser || id !== currentChat} partition={`persist:simpld-chat-${id}`} />
+      ))}
+
+      {popup?.kind === 'chats' && (
+        <ChatsPopup chats={chats} projects={projects} current={currentChat} onClose={() => setPopup(null)}
+          onOpen={(id) => { setPopup(null); Promise.resolve(id === currentChat ? null : navigate(() => api.openChat(id))).then(() => setFocusComposer((count) => count + 1)); }}
+          onDelete={deleteChat}
+          onBrowse={() => { setPopup(null); browseForFolder(); }} />
+      )}
+      {popup?.kind === 'workspace' && (
+        <WorkspacePopup view={workspaceTab} onView={openWorkspace} onClose={() => setPopup(null)}
+          project={currentProject} conversation={currentChat} refreshKey={refreshKey} />
+      )}
+      {popup?.kind === 'settings' && (
+        <SettingsPopup
+          tab={popup.tab}
+          intent={popup.intent}
+          onTabChange={(tab) => setPopup({ kind: 'settings', tab, intent: null })}
+          onClose={() => setPopup(null)}
+          confirm={confirm}
+          onUsed={setCatalog}
+          confirmDelete={confirmDelete}
+          onToggleConfirmDelete={saveConfirmDelete}
+          update={update}
+          theme={theme}
+          onThemeChange={setTheme}
+          onUseSkill={startSkill}
+        />
       )}
 
       <ConfirmDialog ask={ask} onResolve={resolveAsk} />

@@ -30,7 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import browser, changes, config, download as download_mod, processes, skills
+from backend import browser, changes, config, download as download_mod, images as images_mod, memory, processes, skills
 from backend.mcp_servers import McpManager, router as mcp_router
 from backend.model import Phase, manager
 from backend.tool_chat import events as tool_events
@@ -134,6 +134,8 @@ class DeleteProjectBody(BaseModel):
 
 class ChatBody(BaseModel):
     content: str
+    # Pictures the person attached, as data: URLs (the app sends them at 720p).
+    images: list[str] = []
     revision: int | None = None
     reasoning_level: Literal["off", "low", "medium", "high", "xhigh"] = "medium"
     current_date: date | None = None
@@ -175,8 +177,15 @@ def _set_project(path: str) -> int | None:
 def _begin_chat(body: ChatBody) -> ChatRun:
     global _conversation, _active_chat
     text = body.content.strip()
-    if not text:
+    if not text and not body.images:
         raise HTTPException(status_code=400, detail="Empty message")
+    if len(body.images) > images_mod.MAX_IMAGES:
+        raise HTTPException(status_code=400, detail=f"Attach up to {images_mod.MAX_IMAGES} pictures to one message.")
+    try:
+        pictures = [images_mod.from_data_url(url) for url in body.images]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    prompt = {"role": "user", "content": text, **({"images": pictures} if pictures else {})}
     with _state_lock:
         if body.revision is not None and body.revision != _session_revision:
             raise HTTPException(status_code=409, detail="The chat changed before your message was sent. Please try again.")
@@ -184,7 +193,12 @@ def _begin_chat(body: ChatBody) -> ChatRun:
             raise HTTPException(status_code=409, detail="Simpld is still answering. Please wait for it to finish.")
         if _conversation is None:
             _conversation = store.new_conversation(_project)
-        store.append(_conversation, {"role": "user", "content": text})
+        # Notes changed since the model last knew them ride along on this message,
+        # so nothing earlier in the chat has to change.
+        note = memory.begin_turn(store, _conversation)
+        if note:
+            prompt = {**prompt, "memory_note": note}
+        store.append(_conversation, prompt)
         _active_chat = ChatRun(_conversation, store.load(_conversation), body.reasoning_level)
         _active_chat.project = _project
         _active_chat.permission_mode = _setting("permission_mode", "read_only")
@@ -200,7 +214,7 @@ async def _tool_providers(project: str, conversation: int | None = None) -> list
     # the event loop. The connectors' snapshot is taken on the loop that owns them.
     found = await asyncio.to_thread(skills.provider, store, project)
     # Each chat has its own browser, so the browser tools act on this chat's.
-    return [browser.provider(store, lambda: manager.sees_images, conversation), found,
+    return [memory.provider(store, conversation), browser.provider(store, lambda: manager.sees_images, conversation), found,
             mcp_manager.provider(MCP_TOOL_BUDGET)]
 
 
@@ -230,6 +244,11 @@ def _finish_chat(run: ChatRun, reply: str) -> None:
                         run.tool_history.append({"role": "tool", "tool_call_id": call["id"], "name": call["function"]["name"], "content": '{"error": "Tool run stopped before completion."}'})
                     message.update(tool_runs=run.tool_runs, tool_history=run.tool_history)
                 store.append(run.conversation, message)
+            if any(entry.get("name") in memory.NAMES and entry.get("status") == "done" for entry in run.tool_runs):
+                memory.mark_known(store, run.conversation)
+        except Exception:
+            log.exception("Could not finish saving the chat.")
+            raise
         finally:
             for decision in run.approvals.values():
                 if not decision.done():
@@ -255,6 +274,7 @@ def _projects() -> list[dict]:
 # --- routes ----------------------------------------------------------------
 
 app.include_router(skills.router(store, _get_project))
+app.include_router(memory.router(store))
 app.include_router(mcp_router(mcp_manager))
 
 
@@ -566,7 +586,7 @@ class ChatResponse(StreamingResponse):
 
 @app.post("/api/chat/stream")
 async def chat_stream(body: ChatBody):
-    if not body.content.strip():
+    if not body.content.strip() and not body.images:
         raise HTTPException(status_code=400, detail="Empty message")
 
     async def event_stream():

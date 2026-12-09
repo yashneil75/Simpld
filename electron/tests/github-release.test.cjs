@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { latestRelease } = require('./github-release.cjs');
+const { latestRelease } = require('../github-release.cjs');
 
 const release = (tag_name, extra = {}) => async () => ({
   ok: true, json: async () => ({ tag_name, ...extra }),

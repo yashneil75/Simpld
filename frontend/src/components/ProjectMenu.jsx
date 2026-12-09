@@ -1,4 +1,4 @@
-import { BIN, CHECK } from './icons.jsx';
+import { BIN, CHECK, PLUS } from './icons.jsx';
 import { useMenuKeys } from '../hooks/useMenuKeys.js';
 
 export default function ProjectMenu({
@@ -8,6 +8,7 @@ export default function ProjectMenu({
   workspace,
   onOpen,
   onDelete,
+  onBrowse,
 }) {
   const ref = useMenuKeys(open);
   if (!open) return null;
@@ -40,6 +41,10 @@ export default function ProjectMenu({
           )}
         </div>
       ))}
+      {onBrowse && <>
+        <div className="app-menu-sep" role="separator" />
+        <button type="button" role="menuitem" className="menu-option menu-add" onClick={onBrowse}>{PLUS}<span className="opt-name">Open a folder…</span></button>
+      </>}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import httpx
 
 from backend import config, model, tool_chat
 from backend.model import ModelManager, Phase
+from backend.tests.extra_models import EXTRA_MODELS
 
 
 class FakeProcess:
@@ -83,6 +84,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         real_client = httpx.AsyncClient
         patches = [
             patch.object(config, "MODEL_DIR", Path(directory.name)),
+            # Models Simpld no longer ships still exercise the bmoe engine and effort levels.
+            patch.dict(config.MODELS, EXTRA_MODELS),
             patch("backend.model.runtime.start", side_effect=start),
             patch("backend.model.httpx.AsyncClient",
                   side_effect=lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)),
@@ -131,7 +134,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
                     after = lambda flag: arguments[arguments.index(flag) + 1]
                     self.assertEqual(after("--spec-type"), "draft-mtp")
                     self.assertEqual(after("--spec-draft-n-max"), "3")
-            # Qwen 3.5 4B's GGUF has no MTP head.
+            # Qwen 3.5 4B (retired, test-only) has no MTP head.
             self.assertNotIn("--spec-type", args("Qwen3.5-4B"))
 
     async def test_failed_start_reports_log_and_can_retry(self):
@@ -160,9 +163,9 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_switch_stops_previous_server_then_loads_new_model(self):
         await self.load()
-        status = await self.runtime.select("Ornith-1.5-9B")
+        status = await self.runtime.select("Kintsugi-27b")
         self.assertTrue(self.processes[0].terminated)
-        self.assertEqual((status["current"], status["phase"]), ("Ornith-1.5-9B", Phase.UNLOADED))
+        self.assertEqual((status["current"], status["phase"]), ("Kintsugi-27b", Phase.UNLOADED))
         await self.load()
         self.assertEqual(len(self.started), 2)
 
@@ -171,7 +174,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             await self.runtime.select("unknown")
         self.runtime.phase = Phase.LOADING
         with self.assertRaises(RuntimeError):
-            await self.runtime.select("Ornith-1.5-9B")
+            await self.runtime.select("Kintsugi-27b")
         self.assertEqual(self.runtime.name, config.DEFAULT_MODEL)
 
     async def test_crashed_server_is_reported_and_restarted(self):
@@ -222,7 +225,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_qwen4_native_effort_levels(self):
         self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
-        self.assertEqual(self.runtime.status()["tiers"][-1]["reasoning_levels"], ["off", "low", "high", "xhigh"])
+        tier = next(item for item in self.runtime.status()["tiers"] if item["name"] == self.runtime.name)
+        self.assertEqual(tier["reasoning_levels"], ["off", "low", "high", "xhigh"])
         for level in ("low", "high", "xhigh"):
             self.requests.clear()
             await self.reply([{"role": "user", "content": "hi"}], reasoning_level=level)
@@ -342,15 +346,15 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("--special", self.started[0])
         self.assertFalse(self.runtime.sees_images)
         await self.runtime.close()
-        folder = config.MODEL_DIR / "Qwen3.5-4B"
+        folder = config.MODEL_DIR / config.DEFAULT_MODEL
         folder.mkdir()
-        weights = folder / "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf"
+        weights = folder / "Ornith-1.5-9B-Q5_K_M.gguf"
         weights.write_bytes(b"GGUF")
-        (folder / "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf").write_bytes(b"GGUF")
+        (folder / "mmproj-Ornith-1.5-9B-BF16.gguf").write_bytes(b"GGUF")
         with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=weights)):
             await self.load()
         arguments = self.started[-1]
-        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf").resolve()))
+        self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "mmproj-Ornith-1.5-9B-BF16.gguf").resolve()))
         self.assertTrue(self.runtime.sees_images)
 
     async def test_bmoe_server_gets_its_projector(self):

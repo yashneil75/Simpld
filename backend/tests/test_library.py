@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from backend import config
 from backend import download
+from backend.tests.extra_models import EXTRA_MODELS
 
 MODEL = "Kintsugi-27b"
 QWEN4 = "Qwen4-35B-A3B-IQ3_XXS"
@@ -21,24 +22,29 @@ class LibraryTest(unittest.TestCase):
         patcher = patch.object(config, "MODEL_DIR", Path(directory.name))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Models Simpld no longer ships (Qwen 3.5 4B, Bonsai 27B) keep the generic
+        # download cases covered; the catalogue test stops this to see the real one.
+        self.extras = patch.dict(config.MODELS, EXTRA_MODELS)
+        self.extras.start()
+        self.addCleanup(self.extras.stop)
 
     def test_catalogue_displays_exact_requested_artifact(self):
-        self.assertEqual(list(config.MODELS), ["Qwen3.5-4B", "Ornith-1.5-9B", MODEL, QWEN4])
-        spec = config.MODELS[MODEL]
-        self.assertEqual(spec["repo"], "prism-ml/Ternary-Bonsai-2.5-27B-GGUF")
-        self.assertEqual(spec["file"], "Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf")
-        qwen, ornith, entry, _qwen4 = download.library()
-        self.assertEqual(entry["label"], "Bonsai 2.5 27B")
+        self.extras.stop()
+        self.assertEqual(list(config.MODELS), ["Ornith-1.5-9B", QWEN4])
+        spec = config.MODELS[QWEN4]
+        self.assertEqual(spec["repo"], "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
+        small, entry = download.library()
+        self.assertEqual(small["label"], "Simpld Small")
+        self.assertEqual(entry["label"], "Simpld Large")
         self.assertFalse(entry["downloaded"])
-        self.assertEqual(config.MODELS[ornith["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
-        self.assertEqual(ornith["repo"], "ornith-ai/Ornith-1.5-9B-GGUF")
-        self.assertEqual(ornith["quant"], "Q5_K_M")
-        self.assertEqual(qwen["repo"], "mradermacher/Huihui-Qwen3.5-4B-abliterated-i1-GGUF")
-        self.assertEqual(config.MODELS[qwen["id"]]["file"], "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf")
-        self.assertEqual(qwen["quant"], "i1-Q4_K_M")
+        self.assertEqual(entry["quant"], "GSQ-RCO IQ3_XXS")
+        self.assertEqual(small["repo"], "ornith-ai/Ornith-1.5-9B-GGUF")
+        self.assertEqual(config.MODELS[small["id"]]["file"], "Ornith-1.5-9B-Q5_K_M.gguf")
+        self.assertEqual(small["quant"], "Q5_K_M")
+        self.assertEqual(config.DEFAULT_MODEL, small["id"])
 
     @patch("backend.download.requests.get")
-    def test_qwen35_takes_its_projector_from_the_plain_quant_repo(self, get):
+    def test_projector_can_come_from_another_repo(self, get):
         self.assertEqual(download.remote_files("Qwen3.5-4B"), [
             "Huihui-Qwen3.5-4B-abliterated.i1-Q4_K_M.gguf",
             "Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
@@ -97,12 +103,15 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(first.read_bytes(), b"GGUFweights")
 
     def test_retired_models_move_to_a_current_one(self):
+        self.extras.stop()
         for old, new in config.RETIRED_MODELS.items():
             with self.subTest(old=old):
                 self.assertNotIn(old, config.MODELS)
                 self.assertTrue(new is None or new in config.MODELS)
         self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-Q6"], QWEN4)
-        self.assertEqual(config.RETIRED_MODELS["LFM3-Omni-2B-Heretic"], "Qwen3.5-4B")
+        self.assertEqual(config.RETIRED_MODELS["Kintsugi-27b"], QWEN4)
+        self.assertEqual(config.RETIRED_MODELS["Qwen3.5-4B"], "Ornith-1.5-9B")
+        self.assertEqual(config.RETIRED_MODELS["LFM3-Omni-2B-Heretic"], "Ornith-1.5-9B")
 
     def test_reaper_deletes_only_retired_weights(self):
         old = config.MODEL_DIR / "Qwen4-35B-A3B-Q6"

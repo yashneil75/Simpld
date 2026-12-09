@@ -186,10 +186,39 @@
     windows: { lang: "text", code: "1. Click Download.\n2. Open the file you downloaded.\n3. If a blue warning shows up, click\n   \"More info\", then \"Run anyway\".\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
     macos: { lang: "text", code: "1. Click Download.\n2. Open the file and drag Simpld\n   into Applications.\n3. The first time, right-click Simpld\n   and choose \"Open\".\n4. Type a message and press Enter.\n\nNeeds a Mac with an Apple chip (M1 or newer)." },
     linux: { lang: "text", code: "1. Click Download.\n2. Right-click the file → Properties,\n   and allow it to run as a program.\n3. Double-click it to open Simpld.\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
-    qwen: { lang: "text", code: "Qwen 3.5 4B Abliterated  (where everyone starts)\n\nSmall and quick. Runs on almost any\ncomputer, including laptops.\n\nDownload:  3.1 GB\nMemory:    6 GB or more" },
-    ornith: { lang: "text", code: "Ornith 1.5 9B\n\nA step up from the small one: better\nat writing and coding, and still quick\non a computer with a graphics card.\n\nDownload:  6.6 GB\nMemory:    10 GB or more" },
-    bonsai: { lang: "text", code: "Bonsai 2.5 27B\n\nA big model squeezed into a small\ndownload. Good for tricky questions\nand longer jobs.\n\nDownload:  7.7 GB\nMemory:    10 GB or more, plus a\n           graphics card with 8 GB" },
-    qwen4: { lang: "text", code: "Qwen 4 35B  (the smartest)\n\nQwen's newest large model. It only\nwakes a small part of itself for each\nword, so it is faster than its size.\nIts word table stays on your SSD.\n\nDownload:  56.5 GB\nMemory:    16 GB or more, or a\n           graphics card with 12 GB" }
+    qwen: { lang: "text", code: "Simpld Small  (where everyone starts)
+
+Quick and capable for everyday writing,
+coding and questions. Runs well on a
+computer with a graphics card.
+
+Download:  7.6 GB
+Memory:    10 GB or more, or a graphics
+           card with 8 GB" },
+
+Quick and light. Runs on almost any
+computer, including laptops.
+
+Download:  3.1 GB
+Memory:    6 GB or more" },
+    large: { lang: "text", code: "Simpld Large  (the smartest)
+
+For tricky questions and long jobs. It
+reads what it needs from your SSD, so
+it runs on far less memory than its
+download size.
+
+Download:  57.4 GB
+Memory:    16 GB or more, or a graphics
+           card with 12 GB" },
+
+A much bigger model in a small download.
+Better at tricky questions and longer
+jobs.
+
+Download:  8.3 GB
+Memory:    10 GB or more, plus a
+           graphics card with 8 GB" },
   };
 
   var snippet = document.getElementById("snippet");

@@ -9,6 +9,8 @@ export default function ConfirmDialog({ ask, onResolve }) {
       if (never.current) never.current.checked = false;
       ref.current.returnValue = '';
       if (!ref.current.open) ref.current.showModal();
+      // autoFocus only applies on mount; the dialog stays mounted.
+      ref.current.querySelector('button[value="cancel"]')?.focus();
     } else {
       ref.current?.close();
     }
