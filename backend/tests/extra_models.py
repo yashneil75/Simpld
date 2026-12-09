@@ -1,5 +1,5 @@
 """Catalogue entries Simpld no longer ships, kept so the tests still cover what they
-exercised: the bmoe engine, split (sharded) downloads and per-model reasoning levels.
+exercised: split (sharded) downloads, MTP drafting, a projector in another repo and per-model reasoning levels.
 Tests patch them into config.MODELS (see with_extra_models)."""
 
 from unittest.mock import patch

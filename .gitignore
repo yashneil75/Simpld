@@ -8,5 +8,5 @@ release/
 *.db
 simpld-backend.spec
 .impeccable
-# llama.cpp and BigMoeOnEdge runtimes from npm run runtime:bundle
+# llama.cpp runtime from npm run runtime:bundle
 runtime/

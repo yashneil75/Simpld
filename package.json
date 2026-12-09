@@ -65,10 +65,6 @@
       {
         "from": "runtime/llama/",
         "to": "backend/llama"
-      },
-      {
-        "from": "runtime/bmoe/",
-        "to": "backend/bmoe"
       }
     ],
     "win": {

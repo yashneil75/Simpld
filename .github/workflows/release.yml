@@ -61,8 +61,7 @@ jobs:
       - name: Build backend
         run: npm run backend:build
 
-      # llama.cpp's own build for this target (llama-server and its libraries),
-      # and BigMoeOnEdge's bmoe-server for the streamed Qwen 4.
+      # llama.cpp's own build for this target (llama-server and its libraries).
       - name: Bundle inference runtimes
         run: node scripts/bundle-runtime.mjs ${{ matrix.artifact }}
 

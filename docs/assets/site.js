@@ -203,14 +203,14 @@ Download:  3.1 GB
 Memory:    6 GB or more" },
     large: { lang: "text", code: "Simpld Large  (the smartest)
 
-For tricky questions and long jobs. It
-reads what it needs from your SSD, so
-it runs on far less memory than its
-download size.
+For tricky questions and long jobs. Its
+word table stays on your SSD, so it runs
+on far less memory than its download
+size.
 
-Download:  57.4 GB
-Memory:    16 GB or more, or a graphics
-           card with 12 GB" },
+Download:  38.2 GB
+Memory:    20 GB or more, or a graphics
+           card with 18 GB" },
 
 A much bigger model in a small download.
 Better at tricky questions and longer

@@ -1,15 +1,8 @@
-"""Find and start Simpld's inference servers.
+"""Find and start Simpld's inference server, llama.cpp's llama-server.
 
-Two engines, each an OpenAI/llama.cpp-compatible HTTP server:
-
-- "llama": llama.cpp's llama-server, for every model by default.
-- "bmoe": BigMoeOnEdge's bmoe-server, for MoE models whose experts stream
-  from the SSD (a model spec with "engine": "bmoe").
-
-Search order per engine: its environment variable (SIMPLD_LLAMA_SERVER or
-SIMPLD_BMOE_SERVER), the copy shipped beside the frozen backend
-(resources/backend/<engine>), runtime/<engine> in a source checkout (filled by
-`npm run runtime:bundle`), then the program on PATH.
+Search order: SIMPLD_LLAMA_SERVER, the copy shipped beside the frozen backend
+(resources/backend/llama), runtime/llama in a source checkout (filled by
+`npm run runtime:bundle`), then llama-server on PATH.
 """
 
 from __future__ import annotations
@@ -22,25 +15,17 @@ import sys
 from pathlib import Path
 
 _EXE = ".exe" if os.name == "nt" else ""
-ENGINES = {
-    "llama": {"program": "llama-server", "env": "SIMPLD_LLAMA_SERVER", "folder": "llama",
-              "label": "llama-server"},
-    "bmoe": {"program": "bmoe-server", "env": "SIMPLD_BMOE_SERVER", "folder": "bmoe",
-             "label": "BigMoeOnEdge's bmoe-server"},
-}
 NAME = "llama-server" + _EXE
 
 
-def executable(engine: str = "llama") -> Path | None:
-    info = ENGINES[engine]
-    name = info["program"] + _EXE
+def executable() -> Path | None:
     candidates = []
-    if configured := os.environ.get(info["env"]):
+    if configured := os.environ.get("SIMPLD_LLAMA_SERVER"):
         candidates.append(Path(configured))
     if getattr(sys, "frozen", False):
-        candidates.append(Path(sys.executable).parent / info["folder"] / name)
-    candidates.append(Path(__file__).resolve().parents[1] / "runtime" / info["folder"] / name)
-    if found := shutil.which(info["program"]):
+        candidates.append(Path(sys.executable).parent / "llama" / NAME)
+    candidates.append(Path(__file__).resolve().parents[1] / "runtime" / "llama" / NAME)
+    if found := shutil.which("llama-server"):
         candidates.append(Path(found))
     return next((path.resolve() for path in candidates if path.is_file()), None)
 
@@ -108,10 +93,10 @@ def _windows_job():
     return _job
 
 
-def start(arguments: list[str], log_path: Path, engine: str = "llama") -> subprocess.Popen:
-    path = executable(engine)
+def start(arguments: list[str], log_path: Path) -> subprocess.Popen:
+    path = executable()
     if path is None:
-        raise RuntimeError(f"Simpld's AI engine ({ENGINES[engine]['label']}) is missing. Reinstall Simpld, "
+        raise RuntimeError("Simpld's AI engine (llama-server) is missing. Reinstall Simpld, "
                            "or run `npm run runtime:bundle` in a source checkout.")
     with log_path.open("wb") as log:
         process = subprocess.Popen(

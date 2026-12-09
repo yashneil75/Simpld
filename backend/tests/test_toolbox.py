@@ -442,7 +442,7 @@ class ParsingTest(unittest.TestCase):
         built_in = text.replace("mcp__x__run", "shell").replace("code", "command")
         self.assertEqual(tool_chat.parse_calls(built_in)[0]["arguments"], {"command": "indented"})
 
-    def test_bmoe_json_arguments_round_trip(self):
+    def test_json_arguments_round_trip(self):
         values = {"count": 3, "flag": True, "nested": {"a": [1, "</parameter>"]}, "text": "line 1\nline 2",
                   "tricky": "a</parameter>b", "dash-name": None}
         call = tool_chat.parse_calls(_qwen_call(ECHO, json.dumps(values)))[0]

@@ -1,14 +1,13 @@
 # Simpld Desktop
 
 Desktop chat app. React (Vite) frontend, Python (FastAPI) backend that runs models
-through a managed llama.cpp server (`llama-server`), or BigMoeOnEdge's `bmoe-server`
-for Simpld Large, whose experts stream from the SSD. Electron frameless shell.
+through a managed llama.cpp server (`llama-server`). Electron frameless shell.
 
 ```
 Simpld-Desktop/
   backend/          Python API: app.py (FastAPI), config.py, store.py,
                     model.py (server lifecycle), runtime.py (finds and starts
-                    llama-server or bmoe-server), hardware.py,
+                    llama-server), hardware.py,
                     download.py, requirements.txt,
                     tool_chat.py + toolbox.py (agent loop and its tools),
                     skills.py (Agent Skills), mcp_servers.py (MCP connectors)
@@ -17,7 +16,6 @@ Simpld-Desktop/
   frontend/         React + Vite app (src/, public/fonts/, dist/ after build)
   electron/         main.cjs (window + backend sidecar), preload.cjs (bridge)
   runtime/llama/    llama-server and its libraries (npm run runtime:bundle, not in git)
-  runtime/bmoe/     bmoe-server, its UI and libraries (npm run runtime:bundle, not in git)
   dist-backend/     Frozen backend (build artifact, not in git)
   release/          Installer + portable exe (build artifact, not in git)
 ```
@@ -29,9 +27,8 @@ npm run dist
 ```
 
 This builds the frontend, freezes the Python backend, downloads the pinned
-llama.cpp and BigMoeOnEdge builds (`npm run runtime:bundle`), and packages the app
-into `release/`. They ship beside the backend as `resources/backend/llama` and
-`resources/backend/bmoe`.
+llama.cpp build (`npm run runtime:bundle`), and packages the app
+into `release/`. It ships beside the backend as `resources/backend/llama`.
 Release builds use llama.cpp's own CUDA 12.4 (Windows), CUDA 12.8 (Linux),
 Vulkan, or Metal (macOS) build; CUDA builds include llama.cpp's CUDA runtime.
 
@@ -42,36 +39,28 @@ Double-click either to open Simpld. The backend starts `llama-server` on a priva
 127.0.0.1 port with a random API key, and stops it when the app quits (or if the
 backend crashes). Launching again focuses the existing window.
 
-The installer includes llama.cpp and BigMoeOnEdge. New installs start on **Simpld Small**
+The installer includes llama.cpp. New installs start on **Simpld Small**
 ([MiniCPM5 15B-A2.5B](https://huggingface.co/maternion/MiniCPM5-15B-A2.5B-GGUF), Q3_K_XL, ~8.1 GB, text only), which downloads on the first message. After that, Simpld starts
 on whichever model was chosen last. Open **Settings → Models** to download
-**Simpld Large** ([Qwen 4 35B-A3B, ISTA-DASLab's GSQ-RCO IQ3_XXS](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), ~57 GB),
+**Simpld Large** ([Qwen 4 35B-A3B, ISTA-DASLab's GSQ-RCO IQ3_XXS](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), ~38 GB),
 or run this command. Simpld Large comes as two GGUF shards, which download into the same
-folder: the 15.5 GB model and the 41 GB BF16 n-gram table, which the repo keeps once
+folder: the 15.5 GB model and the 21.8 GB Q8_0 n-gram table, which the repo keeps once
 in `ngram/` for every build and Simpld saves as the build's second shard.
 Simpld Small is a 15B mixture-of-experts model that uses 2.5B parameters per token.
 
-Both models run on [BigMoeOnEdge](https://github.com/Helldez/BigMoeOnEdge)'s
-`bmoe-server` instead of llama-server, started with `--auto`: it measures the machine
-and, where the model does not fit in memory, streams only the experts each token is
-routed to from the SSD and keeps the most-used ones cached in RAM (and VRAM where it
-measures that this helps). Its n-gram (engram) table, the second shard, is then
-served row by row from the SSD. On a machine with room for the whole model the plan
-declines streaming and holds it in memory. The first one to five loads time these
-options, so they can be slower. Only lossless settings are
-used: the answers are the ones the whole model in memory would give. The plan also
-decides whether drafting with the model's own MTP head is faster on your machine. Its
-expert cache has no fixed ceiling: the plan sizes it from free memory, and the dense weights
-and the context come on top. About 16 GB of RAM (or a 12 GB graphics card) is enough. bmoe-server's own state (settings,
-routing records, measured plans, backend packs such as CUDA) lives in
-`.simpld/bmoe`, and its log is `bmoe-server.log`.
+Both models run on llama-server with `--fit`, which puts as many layers on the GPU as
+fit and leaves the rest, the MoE experts first, in RAM. Simpld Large's n-gram (engram)
+table, the second shard, never takes GPU memory or much RAM: the weights are
+memory-mapped (`--load-mode mmap`) and `--lazy-mode on` reads the table's rows from
+the SSD on demand. Only the 15.5 GB first shard, the projector and the context have to
+fit, so about 20 GB of RAM (or an 18 GB graphics card) is enough. A fast NVMe SSD
+matters: each token reads a few rows of the table from it.
 
 ```
 python -m backend.download MiniCPM5-15B-A2.5B-Q3_K_XL
 ```
 
-Simpld uses up to a 256K context for text chat with Q4 KV caching (Simpld Large's
-KV cache is q8_0 and shares RAM with its expert cache). On smaller
+Simpld uses up to a 256K context for text chat with Q4 KV caching. On smaller
 GPUs it shortens the context to fit (never below 120K) before using the CPU.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
@@ -132,27 +121,21 @@ npm run runtime:bundle
 ```
 
 `runtime:bundle` fetches the builds pinned in `scripts/bundle-runtime.mjs` into
-`runtime/llama` (Vulkan on Windows and Linux, Metal on macOS) and `runtime/bmoe`
-(BigMoeOnEdge's command-line archive: CPU and Vulkan on Windows and Linux, Metal
-on Apple silicon; its CUDA pack is not bundled). Pass a target for another build,
-for example `node scripts/bundle-runtime.mjs windows-cuda`. To use a server you
-built yourself, set `SIMPLD_LLAMA_SERVER` or `SIMPLD_BMOE_SERVER` to its path.
-To support a new model architecture, raise `release` (llama.cpp) or `bmoeRelease`
-(BigMoeOnEdge) in that script to a build that has it. Install `pyinstaller` to build the desktop bundle.
+`runtime/llama` (Vulkan on Windows and Linux, Metal on macOS). Pass a target for
+another build, for example `node scripts/bundle-runtime.mjs windows-cuda`. To use a
+server you built yourself, set `SIMPLD_LLAMA_SERVER` to its path.
+To support a new model architecture, raise `release` in that script to a llama.cpp
+build that has it. Install `pyinstaller` to build the desktop bundle.
 
 Run `npm ci` and `npm --prefix frontend ci` to install the Node dependencies,
 then run `npm run dev` to open Electron. Electron starts its Python sidecar.
-Each model runs in its own server process: `llama-server` with flash attention, Q4
-KV caching, and `--fit` placing as many layers on the GPU as fit, or `bmoe-server`
-for a model whose spec in `backend/config.py` says `"engine": "bmoe"`. On llama-server,
-each reply renders the model's chat template with `/apply-template` and streams raw
-text from `/completion`, so tool calls and reasoning reach the backend as the model
-wrote them. On bmoe-server, replies stream from `/v1/chat/completions`, which keeps
-the conversation's KV cache between turns (its `/completion` starts from an empty
-context each time), and the backend rebuilds the same raw text from its reasoning,
-answer and tool-call deltas. Either way only a new message is prefilled, not the
-whole conversation.
-The server's log is `llama-server.log` (or `bmoe-server.log`) in the model folder.
+Each model runs in its own `llama-server` process with flash attention, Q4
+KV caching, and `--fit` placing as many layers on the GPU as fit. Each reply streams
+from `/v1/chat/completions`, which renders the model's own chat template and keeps the
+conversation's KV cache between turns, so only a new message is prefilled. The backend
+rebuilds the raw text tool calls and reasoning need (`<think>`, the answer, Qwen-XML
+tool calls) from the reasoning, answer and tool-call deltas.
+The server's log is `llama-server.log` in the model folder.
 
 For browser-only development, run `npm run backend` and
 `npm run frontend:dev` in separate terminals.

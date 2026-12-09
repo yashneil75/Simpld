@@ -1,8 +1,7 @@
-"""Local inference through a managed server: llama.cpp's llama-server, or
-BigMoeOnEdge's bmoe-server for MoE models whose experts stream from the SSD.
+"""Local inference through a managed llama.cpp llama-server.
 
 Simpld starts one server per loaded model on a private 127.0.0.1 port with a
-random API key. Both speak the OpenAI chat API: each reply streams from
+random API key. Each reply streams from the OpenAI chat route,
 /v1/chat/completions, and _chat_stream turns its reasoning, answer and tool-call
 deltas back into the raw text tool_chat.py parses (<think>...</think>, the
 answer, then Qwen-XML tool calls). A model loaded with its vision projector
@@ -13,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import secrets
 import socket
 import subprocess
@@ -28,10 +26,6 @@ from backend import config, download, hardware, runtime
 # Loading a large model from a slow disk can take minutes.
 LOAD_TIMEOUT = 600
 LOG_NAME = "llama-server.log"
-BMOE_LOG_NAME = "bmoe-server.log"
-# bmoe-server's own state (settings, routing records, measured plans, backend
-# packs such as CUDA) lives here.
-BMOE_DATA = "bmoe"
 
 
 class Phase(StrEnum):
@@ -48,9 +42,9 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _log_tail(name: str = LOG_NAME, lines: int = 6) -> str:
+def _log_tail(lines: int = 6) -> str:
     try:
-        text = (config.MODEL_DIR / name).read_text(encoding="utf-8", errors="replace")
+        text = (config.MODEL_DIR / LOG_NAME).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
     return "\n".join(text.strip().splitlines()[-lines:])
@@ -84,32 +78,6 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | Non
         *(MTP_ARGS if spec.get("mtp") else []),
         *spec.get("server_args", []),
     ]
-
-
-def bmoe_arguments(path: Path, ctx: int, port: int, key_file: Path, data_dir: Path,
-                   spec: dict | None = None, projector: Path | None = None) -> list[str]:
-    """bmoe-server's command line. It plans memory, threads and devices itself."""
-    spec = spec or {}
-    return [
-        "-m", str(path), "--host", "127.0.0.1", "--port", str(port),
-        # A key on the command line shows in the process list; a file does not.
-        "--api-key-file", str(key_file), "--data-dir", str(data_dir),
-        # Stop with the backend, however it exits.
-        "--parent-pid", str(os.getpid()),
-        # n-predict 0: no output limit beyond the context, as with llama-server.
-        "-c", str(ctx), "-n", "0",
-        # bmoe pairs a projector beside the model on its own; name it anyway.
-        *(["--mmproj", str(projector)] if projector else []),
-        *spec.get("server_args", []),
-    ]
-
-
-def _write_key(path: Path, key: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.unlink(missing_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-        file.write(key)
 
 
 class ModelManager:
@@ -168,22 +136,13 @@ class ModelManager:
     async def _open_runtime(self, path: Path) -> None:
         port, key = _free_port(), secrets.token_urlsafe(32)
         spec = config.MODELS[self.name]
-        engine = spec.get("engine", "llama")
         projector = download.projector_path(self.name, path.resolve())
         if projector is not None and not projector.is_file():
             projector = None
         self._projector = projector is not None
-        if engine == "bmoe":
-            log_name = BMOE_LOG_NAME
-            data_dir = config.MODEL_DIR / BMOE_DATA
-            key_file = data_dir / "simpld-api-key"
-            await asyncio.to_thread(_write_key, key_file, key)
-            arguments = bmoe_arguments(path.resolve(), spec["ctx"], port, key_file, data_dir, spec, projector)
-        else:
-            log_name = LOG_NAME
-            arguments = await asyncio.to_thread(
-                server_arguments, path.resolve(), spec["ctx"], port, key, spec, projector)
-        self._process = runtime.start(arguments, config.MODEL_DIR / log_name, engine)
+        arguments = await asyncio.to_thread(
+            server_arguments, path.resolve(), spec["ctx"], port, key, spec, projector)
+        self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",
             headers={"Authorization": f"Bearer {key}"},
@@ -196,11 +155,8 @@ class ModelManager:
                     health = await self._client.get("/health", timeout=2)
                     if health.status_code == 200:
                         return
-                    # bmoe-server keeps running with no model when its load is refused.
-                    if health.json().get("code") == "no_model":
-                        break
                 await asyncio.sleep(0.25)
-        detail = _log_tail(log_name)
+        detail = _log_tail()
         raise RuntimeError("The AI model could not start. Try restarting Simpld, or pick a smaller model in Settings."
                            + (f"\n\n{detail}" if detail else ""))
 
@@ -259,7 +215,7 @@ class ModelManager:
                         arguments = json.loads(arguments)
                     if not isinstance(arguments, dict):
                         raise ValueError("Tool call arguments must be a JSON object.")
-                    # The servers take OpenAI-style calls: arguments as a JSON string.
+                    # llama-server takes OpenAI-style calls: arguments as a JSON string.
                     function["arguments"] = json.dumps(arguments)
                     calls.append({**call, "function": function})
                 message["tool_calls"] = calls
@@ -283,8 +239,8 @@ class ModelManager:
             if levels and thinking:
                 template_options["reasoning_effort"] = reasoning_level
             sampling = spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))
-            # Both servers' chat routes render the model's own template, keep the
-            # conversation's KV cache and prefill only what is new, and take images.
+            # The chat route renders the model's own template, keeps the
+            # conversation's KV cache and prefills only what is new, and takes images.
             async for text in _chat_stream(self._client, {
                 "messages": with_images(history, self._projector),
                 "chat_template_kwargs": template_options, "stream": True,
@@ -329,23 +285,8 @@ class ModelManager:
         self.phase, self.error = Phase.UNLOADED, None
 
 
-def _new_part(full: str, sent: str) -> str:
-    """What `full` adds to the text already sent. A bmoe "reset" chunk resends a
-    field whole; text already sent cannot be taken back, so keep only what follows
-    the part both agree on."""
-    if full.startswith(sent):
-        return full[len(sent):]
-    common = 0
-    for a, b in zip(full, sent):
-        if a != b:
-            break
-        common += 1
-    return full[max(common, len(sent)):]
-
-
 def _qwen_call(name: str, arguments: str) -> str:
-    """A finished tool call, written as Qwen's XML so tool_chat parses it as it
-    parses llama-server's raw text."""
+    """A finished tool call, written as Qwen's XML so tool_chat can parse it."""
     try:
         values = json.loads(arguments or "{}")
     except ValueError:
@@ -364,12 +305,12 @@ NO_VISION_NOTE = "[image not shown: this AI model cannot see images]"
 
 
 def with_images(history: list[dict], sees_images: bool) -> list[dict]:
-    """The history as the servers take it, with images in user turns.
+    """The history as llama-server takes it, with images in user turns.
 
-    A message's "images" are data: URLs. Neither server takes an image in a tool
-    message (bmoe-server rejects it), so the images a run of tool results carries
-    follow it in one user message, labelled as coming from the tools. A model
-    without its projector gets a short note in place of each image.
+    A message's "images" are data: URLs. An image does not go in a tool message,
+    so the images a run of tool results carries follow it in one user message,
+    labelled as coming from the tools. A model without its projector gets a short
+    note in place of each image.
     """
     result: list[dict] = []
     pending: list[tuple[str, list[str]]] = []
@@ -404,9 +345,7 @@ def with_images(history: list[dict], sees_images: bool) -> list[dict]:
 
 async def _chat_stream(client: httpx.AsyncClient, body: dict):
     """Stream /v1/chat/completions as raw model text: <think>reasoning</think>,
-    the answer, then tool calls as Qwen XML, as tool_chat parses it. bmoe-server
-    may send a "reset" chunk that resends a field whole."""
-    sent = {"reasoning_content": "", "content": ""}
+    the answer, then tool calls as Qwen XML, as tool_chat parses it."""
     calls: dict[int, dict] = {}
     thinking = closed = False
     async with client.stream("POST", "/v1/chat/completions", json=body,
@@ -425,16 +364,8 @@ async def _chat_stream(client: httpx.AsyncClient, body: dict):
                 raise RuntimeError(_error_text(chunk["error"]))
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
-                reset = (chunk.get("bmoe") or {}).get("reset")
                 for field in ("reasoning_content", "content"):
                     piece = delta.get(field)
-                    if not piece:
-                        continue
-                    if reset:
-                        piece = _new_part(piece, sent[field])
-                        sent[field] = delta[field]
-                    else:
-                        sent[field] += piece
                     if not piece:
                         continue
                     if field == "reasoning_content" and not closed:

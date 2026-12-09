@@ -15,7 +15,6 @@ from backend.model import ModelManager, Phase
 from backend.tests.extra_models import EXTRA_MODELS
 
 LLAMA = "Ornith-1.5-9B"  # a retired llama-server model, patched in for these tests
-BMOE_MODELS = {config.DEFAULT_MODEL, "Qwen4-35B-A3B-IQ3_XXS"}
 
 
 class FakeProcess:
@@ -40,10 +39,9 @@ class FakeProcess:
         return self.returncode
 
 
-def chat_sse(*deltas, finish="stop", reset_at=()):
+def chat_sse(*deltas, finish="stop"):
     """A /v1/chat/completions stream: one delta per chunk, then [DONE]."""
-    chunks = [{"choices": [{"index": 0, "delta": delta}], **({"bmoe": {"reset": True}} if i in reset_at else {})}
-              for i, delta in enumerate(deltas)]
+    chunks = [{"choices": [{"index": 0, "delta": delta}]} for delta in deltas]
     chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]})
     return (": ping\n\n" + "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
             + "data: [DONE]\n\n").encode()
@@ -54,8 +52,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.runtime = ModelManager()
-        # The default model runs on bmoe-server and is text-only; most tests here cover the
-        # llama-server path, so they start on a retired llama model (test-only extras).
+        # Most tests start on a retired model with a projector and an MTP head (test-only extras).
         self.runtime.name = LLAMA
         self.processes = []
         self.started = []
@@ -63,11 +60,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.healthy_after = 0
         self.chat = chat_sse({"reasoning_content": "reason"}, {"content": "reply"}, finish="stop")
 
-        self.engines = []
-
-        def start(arguments, log_path, engine="llama"):
+        def start(arguments, log_path):
             self.started.append(arguments)
-            self.engines.append(engine)
             process = FakeProcess()
             self.processes.append(process)
             return process
@@ -77,8 +71,6 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             if request.url.path == "/health":
                 if self.healthy_after > 0:
                     self.healthy_after -= 1
-                    if getattr(self, "no_model", False):
-                        return httpx.Response(503, json={"error": "no model", "code": "no_model"})
                     return httpx.Response(503, json={"error": {"message": "Loading model"}})
                 return httpx.Response(200, json={"status": "ok"})
             if request.url.path == "/v1/chat/completions":
@@ -90,7 +82,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         real_client = httpx.AsyncClient
         patches = [
             patch.object(config, "MODEL_DIR", Path(directory.name)),
-            # Models Simpld no longer ships still exercise the bmoe engine and effort levels.
+            # Models Simpld no longer ships still exercise MTP drafting, a projector and effort levels.
             patch.dict(config.MODELS, EXTRA_MODELS),
             patch("backend.model.runtime.start", side_effect=start),
             patch("backend.model.httpx.AsyncClient",
@@ -144,7 +136,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("--spec-type", args("Qwen3.5-4B"))
 
     async def test_failed_start_reports_log_and_can_retry(self):
-        def exits(arguments, log_path, engine="llama"):
+        def exits(arguments, log_path):
             log_path.write_text("loading model\nerror: unknown model architecture: 'newarch'\n")
             process = FakeProcess()
             process.returncode = 1
@@ -262,34 +254,31 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.reply([], reasoning_level="max")
 
-    async def test_qwen4_streams_experts_on_bmoe_server(self):
+    def test_qwen4_keeps_its_engram_table_on_the_ssd_and_offloads_to_ram(self):
+        spec = config.MODELS["Qwen4-35B-A3B-IQ3_XXS"]
+        with tempfile.TemporaryDirectory() as folder, patch("backend.model.hardware.settings") as settings:
+            settings.return_value = {"n_ctx": 4096, "n_batch": 2048, "n_ubatch": 512,
+                                     "n_threads": 4, "n_threads_batch": 4}
+            first = Path(folder) / "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+            arguments = model.server_arguments(first, spec["ctx"], 1, "k", spec)
+            # Only the first shard is sized against the GPU: the table is never loaded there.
+            self.assertEqual(settings.call_args.args[:3], (first, spec["ctx"], True))
+        flags = dict(zip(arguments, arguments[1:]))
+        # --fit leaves what does not fit on the GPU in RAM; the table is read from the SSD on demand.
+        self.assertEqual(flags["--fit"], "on")
+        self.assertEqual(flags["--load-mode"], "mmap")
+        self.assertEqual(flags["--lazy-mode"], "on")
+        self.assertNotIn("--override-tensor", arguments)  # --lazy-mode needs no tensor name
+        self.assertNotIn("--no-mmap", arguments)
+        # Drafts with the build's MTP head.
+        self.assertEqual(flags["--spec-type"], "draft-mtp")
+        self.assertEqual(flags["--ctx-size"], "4096")
+
+    async def test_qwen4_runs_on_llama_server_and_chats_through_its_chat_route(self):
         self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
         await self.load()
-        self.assertEqual(self.engines, ["bmoe"])
         arguments = self.started[0]
-        flags = dict(zip(arguments, arguments[1:]))
-        self.assertEqual(flags["-m"], str(Path("model.gguf").resolve()))
-        self.assertEqual(flags["--host"], "127.0.0.1")
-        self.assertEqual(flags["-c"], str(config.MODELS["Qwen4-35B-A3B-IQ3_XXS"]["ctx"]))
-        self.assertEqual(flags["-n"], "0")  # no output limit
-        # The plan sizes the expert cache itself, with no ceiling; it decides MTP drafting too.
-        self.assertNotIn("--cache-ceil-mb", arguments)
-        self.assertNotIn("--mtp", arguments)
-        # The plan decides streaming: --moe-stream by hand clashes with it.
-        self.assertIn("--auto", arguments)
-        self.assertNotIn("--moe-stream", arguments)
-        # llama-server's own flags are not passed to bmoe-server.
-        self.assertNotIn("--fit", arguments)
-        self.assertNotIn("--api-key", arguments)
-        # The key goes through a file, never the process list.
-        key = Path(flags["--api-key-file"]).read_text()
-        self.assertGreater(len(key), 20)
-        self.assertNotIn(key, arguments)
-        self.assertTrue(all(request.headers["Authorization"] == f"Bearer {key}" for request in self.requests))
-        self.assertEqual(flags["--data-dir"], str(config.MODEL_DIR / "bmoe"))
-        self.assertIn("--parent-pid", arguments)
-        # Chat goes through bmoe's chat route, which keeps the conversation's KV
-        # cache, never /completion, which starts from an empty context.
+        self.assertIn("--api-key", arguments)
         reply = await self.reply([{"role": "user", "content": "hi"},
                                   {"role": "assistant", "content": "<think>\nr</think>ok"},
                                   {"role": "user", "content": "more"}], reasoning_level="low")
@@ -299,11 +288,10 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(body["stream"])
         self.assertEqual(body["temperature"], 1.0)
         self.assertNotIn("max_tokens", body)  # no output limit beyond the context
-        # Earlier reasoning goes back as reasoning_content, as llama-server is sent it.
+        # Earlier reasoning goes back as reasoning_content.
         self.assertEqual(body["messages"][1], {"role": "assistant", "content": "ok", "reasoning_content": "r"})
 
-    async def test_bmoe_chat_rebuilds_raw_text(self):
-        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
+    async def test_chat_stream_rebuilds_raw_text(self):
         await self.load()
         # Tool calls stream as OpenAI deltas and come back as Qwen XML that tool_chat parses.
         self.chat = chat_sse(
@@ -320,9 +308,6 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         calls = tool_chat.parse_calls(text)
         self.assertEqual([(call["function"]["name"], call["arguments"]) for call in calls],
                          [("search_web", {"query": "paris"}), ("write_file", {"path": "a", "content": " x\n"})])
-        # A reset chunk resends a field whole: only what is new is passed on.
-        self.chat = chat_sse({"content": "Hel"}, {"content": "Hello"}, {"content": " there"}, reset_at=(1,))
-        self.assertEqual("".join(await self.reply([], reasoning_level="off")), "Hello there")
         # An error inside the stream, and a stream cut short, are reported.
         self.chat = b'data: {"error": {"message": "context full", "code": "context_full"}}\n\n'
         with self.assertRaisesRegex(RuntimeError, "context full"):
@@ -331,27 +316,15 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "partway"):
             await self.reply([])
 
-    async def test_bmoe_without_a_model_fails_at_once(self):
-        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
-        (config.MODEL_DIR / model.BMOE_LOG_NAME).write_text("warning: not loading the model at start: clash\n")
-        self.healthy_after = 10**6
-        self.no_model = True
-        self.runtime.load_in_background()
-        await asyncio.wait_for(self.runtime._load_task, 5)
-        self.assertEqual(self.runtime.phase, Phase.FAILED)
-        self.assertIn("not loading the model", self.runtime.error)
+    async def test_every_model_runs_on_llama_server(self):
+        self.assertTrue(all("engine" not in spec for spec in config.MODELS.values()))
 
-    def test_other_models_stay_on_llama_server(self):
-        self.assertTrue(all(spec.get("engine", "llama") == "llama"
-                            for name, spec in config.MODELS.items() if name not in BMOE_MODELS))
-
-    async def test_simpld_small_runs_on_bmoe_server_without_a_projector(self):
+    async def test_simpld_small_runs_on_llama_server_without_a_projector(self):
         self.runtime.name = config.DEFAULT_MODEL
         await self.load()
-        self.assertEqual(self.engines, ["bmoe"])
-        self.assertIn("--auto", self.started[0])
-        self.assertNotIn("--cache-ceil-mb", self.started[0])
+        self.assertIn("--fit", self.started[0])
         self.assertNotIn("--mmproj", self.started[0])
+        self.assertNotIn("--spec-type", self.started[0])
         self.assertFalse(self.runtime.sees_images)
         await self.reply([{"role": "user", "content": "hello"}])
         body = self.sent("/v1/chat/completions")[0]
@@ -377,7 +350,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(arguments[arguments.index("--mmproj") + 1], str((folder / "mmproj-Ornith-1.5-9B-BF16.gguf").resolve()))
         self.assertTrue(self.runtime.sees_images)
 
-    async def test_bmoe_server_gets_its_projector(self):
+    async def test_qwen4_gets_its_projector(self):
         name = "Qwen4-35B-A3B-IQ3_XXS"
         self.runtime.name = name
         folder = config.MODEL_DIR / name

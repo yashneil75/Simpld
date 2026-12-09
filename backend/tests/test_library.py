@@ -42,10 +42,9 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(small["repo"], "maternion/MiniCPM5-15B-A2.5B-GGUF")
         self.assertEqual(config.MODELS[small["id"]]["file"], "MiniCPM5-15B-A2.5B-Q3_K_XL-4.33bpw.gguf")
         self.assertEqual(small["quant"], "Q3_K_XL")
-        self.assertEqual(config.MODELS[small["id"]]["engine"], "bmoe")
         self.assertEqual(config.MODELS[small["id"]]["sampling"]["repeat_penalty"], 1.05)
         self.assertEqual(download.remote_files(SMALL), ["MiniCPM5-15B-A2.5B-Q3_K_XL-4.33bpw.gguf"])
-        self.assertNotIn("--cache-ceil-mb", config.MODELS[small["id"]]["server_args"])
+        self.assertNotIn("server_args", config.MODELS[small["id"]])
         self.assertEqual(config.DEFAULT_MODEL, small["id"])
 
     @patch("backend.download.requests.get")
@@ -67,12 +66,11 @@ class LibraryTest(unittest.TestCase):
         spec = config.MODELS[QWEN4]
         self.assertEqual(spec["repo"], "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
         self.assertEqual(spec["quant"], "GSQ-RCO IQ3_XXS")
-        self.assertEqual(spec["engine"], "bmoe")
         # The second shard is the repo's shared n-gram table, saved under the
-        # build's shard name so the engine finds it next to the first.
+        # build's shard name so llama-server finds it next to the first.
         self.assertEqual(download.remote_files(QWEN4), [
             "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
-            "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
+            "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
             "mmproj-Qwen4-35B-A3B-BF16.gguf",
         ])
         self.assertEqual([path.name for path in download.shard_paths(QWEN4, download.local_path(QWEN4))], [
@@ -82,9 +80,11 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(download.local_path(QWEN4).parent, config.MODEL_DIR / QWEN4)
         self.assertEqual(download.projector_path(QWEN4, download.local_path(QWEN4)).name,
                          "mmproj-Qwen4-35B-A3B-BF16.gguf")
-        # Lossless streaming only: no flag that changes what the model computes.
-        lossy = {"--drop-cold-experts", "--expert-substitute", "--n-expert-used", "--route-ahead"}
-        self.assertFalse(lossy & set(spec["server_args"]))
+        # The table stays on the SSD: mapped, read lazily, never placed on the GPU.
+        self.assertTrue(spec["engram_on_disk"])
+        self.assertEqual(spec["server_args"][:4], ["--load-mode", "mmap", "--lazy-mode", "on"])
+        # Nothing that changes what the model computes.
+        self.assertFalse({"--n-expert-used", "--override-kv"} & set(spec["server_args"]))
 
     def test_a_projector_is_saved_beside_the_weights_and_simpld_small_has_none(self):
         self.assertIsNone(download.projector_path(SMALL, download.local_path(SMALL)))
@@ -181,7 +181,7 @@ class LibraryTest(unittest.TestCase):
         urls = [call.args[0] for call in get.call_args_list]
         repo = "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/"
         self.assertEqual(urls, [repo + "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
-                                repo + "ngram/Qwen4-35B-A3B-ngram-BF16.gguf",
+                                repo + "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
                                 repo + "mmproj-Qwen4-35B-A3B-BF16.gguf"])
         self.assertTrue(all(file.read_bytes() == b"GGUFok!" for file in download.file_paths(name, path)))
         self.assertEqual(download.download_progress()[name]["downloaded"], 21)
@@ -208,7 +208,7 @@ class LibraryTest(unittest.TestCase):
         result.iter_content.side_effect = [iter([b"GGUFtwo"]), iter([b"GGUFprj"])]
         self.assertEqual(download.download(name), first)
         self.assertEqual(get.call_count, 2)
-        self.assertTrue(get.call_args_list[0].args[0].endswith("/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"))
+        self.assertTrue(get.call_args_list[0].args[0].endswith("/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"))
         self.assertEqual(second.read_bytes(), b"GGUFtwo")
         self.assertEqual(download.download_progress()[name]["downloaded"], 21)
 

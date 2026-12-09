@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Simpld Desktop: a local-LLM chat app. Electron shell → Python FastAPI backend (sidecar) → one inference
-server per loaded model (llama.cpp's `llama-server`, or BigMoeOnEdge's `bmoe-server` for streamed MoEs).
+server per loaded model (llama.cpp's `llama-server`).
 The React (Vite) frontend talks only to the FastAPI backend.
 
 ## Commands
@@ -11,7 +11,7 @@ The React (Vite) frontend talks only to the FastAPI backend.
 ```powershell
 python -m pip install -r backend/requirements.txt   # Python 3.11
 npm ci; npm --prefix frontend ci
-npm run runtime:bundle            # fetch pinned llama-server + bmoe-server into runtime/ (not in git)
+npm run runtime:bundle            # fetch the pinned llama-server into runtime/ (not in git)
 npm run dev                       # Vite + Electron; Electron starts the Python sidecar
 npm run backend                   # backend alone on :8000 (pair with npm run frontend:dev)
 npm run dist                      # frontend build + PyInstaller backend + runtimes + electron-builder → release/
@@ -22,7 +22,7 @@ Tests are `unittest` classes, run with pytest from the repo root:
 ```powershell
 python -m pytest backend/tests -q
 python -m pytest backend/tests/test_model.py -q
-python -m pytest "backend/tests/test_model.py::ModelTest::test_qwen4_streams_experts_on_bmoe_server"
+python -m pytest "backend/tests/test_model.py::ModelTest::test_qwen4_keeps_its_engram_table_on_the_ssd_and_offloads_to_ram"
 node --test electron/tests/github-release.test.cjs
 ```
 
@@ -34,56 +34,50 @@ There is no linter or formatter configured.
 `python -m backend.app` in dev) on `SIMPLD_PORT` (default 8000) and polls its health. The backend
 (`backend/model.py` `ModelManager`) in turn starts the inference server for the selected model on a
 random 127.0.0.1 port with a random API key, and kills it on shutdown (Windows job object / Linux
-`PR_SET_PDEATHSIG` in `backend/runtime.py`; bmoe-server also gets `--parent-pid`).
+`PR_SET_PDEATHSIG` in `backend/runtime.py`).
 
 **Model catalogue drives everything.** `backend/config.py` `MODELS` is the single source of truth: HF repo
 and file(s) (a `files` list = split GGUF; the first shard is what's loaded; a `{"path", "save_as"}` entry
 saves a repo file under another name),
 `mmproj_repo` (when the projector is in another HF repo than the weights), `mtp` (the GGUF has an MTP head: llama-server gets `model.MTP_ARGS`, `--spec-type draft-mtp`), context, sampling (and
 `sampling_off` for thinking-off), native `reasoning_levels` the GGUF chat template accepts, memory
-minimums shown in the UI, extra `server_args`, and `engine` (`"llama"` default, or `"bmoe"`). Adding or
+minimums shown in the UI, extra `server_args`, and `engram_on_disk` (size only the first shard). Adding or
 removing a model means updating `config.py`, `backend/tests/test_library.py` (asserts the exact catalogue order),
 `docs/index.html`'s model table (and `docs/assets/site.js`), and the README. A removed id goes into
 `config.RETIRED_MODELS` with its replacement (or None): `backend/app.py` moves a `last_model` on it to the
 replacement, and `download.reap_retired()` (a thread started in `app.main()`, so never in tests) deletes the
 `.gguf`/`.gguf.part` files in `~/.simpld/<retired id>/` and the folder once it is empty.
 
-**Two engines, one protocol.** `runtime.py` locates each engine's binary (`SIMPLD_LLAMA_SERVER` /
-`SIMPLD_BMOE_SERVER`, then `resources/backend/<engine>` when frozen, then `runtime/<engine>`, then PATH).
-`model.py` builds the command line per engine (`server_arguments` for llama-server, sized by
-`hardware.settings`; `bmoe_arguments` for bmoe-server, which plans memory/devices itself via `--auto`
-and takes its key via `--api-key-file`). `tokens()` yields the same raw text from either engine, which is the
+**One engine.** `runtime.py` locates `llama-server` (`SIMPLD_LLAMA_SERVER`, then `resources/backend/llama` when
+frozen, then `runtime/llama`, then PATH). `model.py` `server_arguments` builds its command line, sized by
+`hardware.settings`. `tokens()` yields raw text, which is the
 contract `tool_chat.py` relies on: `<think>…</think>`, the answer, then Qwen-XML tool calls.
-Both engines are driven through `POST /v1/chat/completions` (streamed, with `tools` and
+The server is driven through `POST /v1/chat/completions` (streamed, with `tools` and
 `chat_template_kwargs`: `enable_thinking`, `reasoning_effort`), so the model's own chat template renders the
 prompt and the server keeps the conversation's KV cache. `_chat_stream` turns the streamed
-`reasoning_content` / `content` / `tool_calls` deltas back into the raw text above, and handles bmoe's
-`"bmoe": {"reset": true}` chunks, which resend a field whole. llama-server no longer runs with `--special`.
-Never put `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
+`reasoning_content` / `content` / `tool_calls` deltas back into the raw text above. llama-server does not run
+with `--special`. Never put `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
 
 **Vision.** A catalogue entry with an `mmproj` (its projector GGUF, downloaded beside the weights; Simpld Small has none, so it is text-only;
-`download.projector_path`, and weights from before projectors fetch only the projector). Both engines get
+`download.projector_path`, and weights from before projectors fetch only the projector). llama-server gets
 `--mmproj` when the file is there; `hardware.settings` sizes memory with it (`extra_bytes`).
 `ModelManager.sees_images` says whether the loaded model has one. `model.with_images` turns a message's
 `images` (data URLs only) into OpenAI image parts; images a tool returned go in a user message after the tool
-turn (bmoe rejects images in tool messages), and a model that can't see gets a note instead.
+turn (an image does not go in a tool message), and a model that can't see gets a note instead.
 `backend/images.py` decodes, EXIF-rotates and downscales pictures to 720p (long side ≤ 1280, short side
 ≤ 720) as JPEG; `read_file` returns images through it. A provider's images survive `Toolbox` size caps only
 when it sets `sends_images`.
 
-**Expert streaming (Simpld Large).** The catalogue is two models, labelled Simpld Small (id `MiniCPM5-15B-A2.5B-Q3_K_XL`, MiniCPM5 15B-A2.5B from maternion, bmoe-server, `--auto`) and
+**RAM offload and the engram table (Simpld Large).** The catalogue is two models, labelled Simpld Small (id `MiniCPM5-15B-A2.5B-Q3_K_XL`, MiniCPM5 15B-A2.5B from maternion) and
 Simpld Large (id `Qwen4-35B-A3B-IQ3_XXS`, Qwen 4 35B-A3B, ISTA-DASLab GSQ-RCO IQ3_XXS), whose ids name their weight folders.
-Both use `engine: "bmoe"`; llama-server stays for models in the catalogue that say `"llama"` (none now). `backend/tests/extra_models.py` holds retired specs (Ornith 1.5 9B, Qwen 3.5 4B, Bonsai 27B) that the tests
-patch into `config.MODELS` to cover split downloads and a second llama model. Large uses `--auto` only: bmoe's planner decides whether to stream experts (`--moe-stream`), row-stream the engram
-table (`--row-stream`) and draft with the MTP head (`spec mtp`, timed one load at a time) from the machine.
-Don't pass `--moe-stream` or `--row-stream` by hand: they clash with the planner's
-in-memory placements and bmoe-server then starts without a model (`/health` 503 `code: "no_model"`, which
-`_open_runtime` treats as a failed load). `bmoe_arguments` passes no `--cache-ceil-mb`: the plan sizes the expert cache from free memory;
-the dense weights and context come on top, and bmoe has no whole-process memory cap. Preview a plan with
-`runtime/bmoe/bmoe-cli -m <first shard> -c 16384 --auto --plan`. `test_library.py` guards against lossy
-flags (`--drop-cold-experts`, `--expert-substitute`, `--n-expert-used`, `--route-ahead`). bmoe state lives in `~/.simpld/bmoe`
-(`--data-dir`), its log in `~/.simpld/bmoe-server.log`. The pinned versions are `release` (llama.cpp) and
-`bmoeRelease` (BigMoeOnEdge) in `scripts/bundle-runtime.mjs`; raise them for new architectures.
+Both run on llama-server with `--fit on`, which keeps on the GPU what fits and leaves the rest (MoE experts first) in RAM.
+Large's second shard is the n-gram (engram) table (Q8_0, 21.8 GB, saved under the build's shard name): its spec sets
+`engram_on_disk` (so `hardware.settings` sizes only the first shard) and `server_args`
+`--load-mode mmap --lazy-mode on`: the table is memory-mapped and `--lazy-mode on` reads its rows
+from the SSD on demand instead of keeping it resident (it needs mmap), so it never takes GPU memory and needs no
+tensor name. Large drafts with its MTP head (`"mtp": True`, `model.MTP_ARGS`). `backend/tests/extra_models.py` holds retired specs (Ornith 1.5 9B, Qwen 3.5 4B,
+Bonsai 27B) that the tests patch into `config.MODELS` to cover split downloads, MTP and a second model.
+The pinned llama.cpp build is `release` in `scripts/bundle-runtime.mjs`; raise it for new architectures.
 
 **Tool use.** `backend/tool_chat.py` runs the agent loop: parses Qwen-Coder-XML tool calls
 (`<tool_call><function=…><parameter=…>`) from the streamed text, executes them (`web_tools.py`:
@@ -165,7 +159,7 @@ renders the per-model reasoning levels from `/api/models` `tiers`; model fit lab
 
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
 `macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; electron-builder copies
-`dist-backend/simpld-backend/`, `runtime/llama/` and `runtime/bmoe/` into `resources/backend/`.
+`dist-backend/simpld-backend/`, `runtime/llama/` into `resources/backend/`.
 The `skills` CLI is a root dependency unpacked from the asar (`build.asarUnpack`, which must list its
 whole dependency set) and needs Electron's RunAsNode fuse left on. Electron >= 39 is required for it
 (Node 22+); CI builds on Node 24.
