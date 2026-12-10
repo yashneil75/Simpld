@@ -153,7 +153,7 @@
       typeTimer = setTimeout(step, 380);
     };
 
-    var show = function (mode) {
+    var showMode = function (mode) {
       current = mode;
       var d = DEMO[mode];
       modeTabs.forEach(function (t) { t.setAttribute("aria-selected", String(t.dataset.mode === mode)); });
@@ -169,15 +169,15 @@
       if (reduce || touched) return;
       cycleTimer = setTimeout(function () {
         var order = ["ask", "code", "offline"];
-        show(order[(order.indexOf(current) + 1) % order.length]);
+        showMode(order[(order.indexOf(current) + 1) % order.length]);
         cycle();
       }, 7500);
     };
 
     modeTabs.forEach(function (t) {
-      t.addEventListener("click", function () { touched = true; clearTimeout(cycleTimer); show(t.dataset.mode); });
+      t.addEventListener("click", function () { touched = true; clearTimeout(cycleTimer); showMode(t.dataset.mode); });
     });
-    show("ask");
+    showMode("ask");
     cycle();
   }
 
