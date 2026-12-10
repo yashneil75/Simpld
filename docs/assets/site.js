@@ -186,39 +186,8 @@
     windows: { lang: "text", code: "1. Click Download.\n2. Open the file you downloaded.\n3. If a blue warning shows up, click\n   \"More info\", then \"Run anyway\".\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
     macos: { lang: "text", code: "1. Click Download.\n2. Open the file and drag Simpld\n   into Applications.\n3. The first time, right-click Simpld\n   and choose \"Open\".\n4. Type a message and press Enter.\n\nNeeds a Mac with an Apple chip (M1 or newer)." },
     linux: { lang: "text", code: "1. Click Download.\n2. Right-click the file → Properties,\n   and allow it to run as a program.\n3. Double-click it to open Simpld.\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
-    qwen: { lang: "text", code: "Simpld Small  (where everyone starts)
-
-Quick and capable for everyday writing,
-coding and questions. Runs well on a
-computer with a graphics card.
-
-Download:  8.1 GB
-Memory:    10 GB or more, or a graphics
-           card with 8 GB" },
-
-Quick and light. Runs on almost any
-computer, including laptops.
-
-Download:  3.1 GB
-Memory:    6 GB or more" },
-    large: { lang: "text", code: "Simpld Large  (the smartest)
-
-For tricky questions and long jobs. Its
-word table stays on your SSD, so it runs
-on far less memory than its download
-size.
-
-Download:  38.2 GB
-Memory:    20 GB or more, or a graphics
-           card with 18 GB" },
-
-A much bigger model in a small download.
-Better at tricky questions and longer
-jobs.
-
-Download:  8.3 GB
-Memory:    10 GB or more, plus a
-           graphics card with 8 GB" },
+    qwen: { lang: "text", code: "Simpld Small  (where everyone starts)\n\nQuick and capable for everyday writing,\ncoding and questions. Runs well on a\ncomputer with a graphics card.\n\nDownload:  8.1 GB\nMemory:    10 GB or more, or a graphics\n           card with 8 GB" },
+    large: { lang: "text", code: "Simpld Large  (the smartest)\n\nFor tricky questions and long jobs. Its\nword table stays on your SSD, so it runs\non far less memory than its download\nsize.\n\nDownload:  38.2 GB\nMemory:    20 GB or more, or a graphics\n           card with 18 GB" },
   };
 
   var snippet = document.getElementById("snippet");
