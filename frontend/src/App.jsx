@@ -12,7 +12,7 @@ import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPopup from './components/SettingsPage.jsx';
 import BrowserPanel from './components/BrowserPanel.jsx';
 import { prettyArguments } from './components/ToolActivity.jsx';
-import { CARET, FOLDER, PEN } from './components/icons.jsx';
+import { CARET, FOLDER, PLUS } from './components/icons.jsx';
 import { compose, readFiles } from './attachments.js';
 import { api, desktop, streamChat } from './api.js';
 
@@ -574,11 +574,11 @@ export default function App() {
     }}>
       <div className={`pane${isHero ? ' is-hero' : ''}`}>
         <header className="bar">
-          <div className="bar-title" title={chatTitle}>{!isHero && chatTitle}</div>
+          <AppMenu open={menu === 'app'} onToggle={() => setMenu(menu === 'app' ? null : 'app')} onPick={pick} update={update} busyBrowser={busyBrowser} />
+          <div className="bar-title" title={isHero ? 'New chat' : chatTitle}>{isHero ? 'New chat' : chatTitle || 'Chat'}</div>
+          <button type="button" className="app-menu-trigger" aria-label="New chat" title="New chat" onClick={() => pick('new')}>{PLUS}</button>
           <div className={`bar-drag${desktop.isElectron ? ' draggable' : ''}`} />
           {busyBrowser && <button type="button" className="bar-pill" onClick={() => openWorkspace('browser')} title="Show the browser the AI is using"><span className="bar-pill-dot" />Browser</button>}
-          <button type="button" className="app-menu-trigger" aria-label="New chat" title="New chat" onClick={() => pick('new')}>{PEN}</button>
-          <AppMenu open={menu === 'app'} onToggle={() => setMenu(menu === 'app' ? null : 'app')} onPick={pick} update={update} busyBrowser={busyBrowser} />
         </header>
         <div className="pane-main">
           {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} composing={viewingReply ? reply.composing : null} streamStatus={reply.loadingModel === 'downloading' ? `Downloading ${model?.label ?? 'the AI'}… The first time can take a few minutes.` : reply.loadingModel ? `Getting ${model?.label ?? 'the AI'} ready…` : null} />}

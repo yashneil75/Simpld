@@ -119,7 +119,7 @@ function titleBarOverlay() {
 
 function applyTheme() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#131313' : '#f7f7f7');
+  mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0d0d0d' : '#ececec');
   if (process.platform === 'win32') mainWindow.setTitleBarOverlay(titleBarOverlay());
 }
 
@@ -146,7 +146,7 @@ function createWindow(port) {
     // native strip blends into the pane instead of reading as a separate bar.
     titleBarStyle: 'hidden',
     ...(process.platform === 'win32' ? { titleBarOverlay: titleBarOverlay() } : {}),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#131313' : '#f7f7f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d0d' : '#ececec',
     icon: path.join(__dirname, '..', 'Logo.png'),
     show: false, // show when ready, no white flash
     webPreferences: {
