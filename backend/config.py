@@ -44,16 +44,19 @@ MODELS = {
     },
     "Qwen4-35B-A3B-IQ3_XXS": {
         "label": "Simpld Large",
-        "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+        "repo": "ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF",
         # Split GGUF: llama-server loads the first shard and finds the rest. The
-        # second shard is the n-gram (engram) table, which the repo keeps once in
-        # ngram/ for every build: it is saved under the build's shard name.
+        # weights come from the Swift repo; the second shard is the n-gram (engram)
+        # table, which stays in ISTA-DASLab's repo (shared by every build in ngram/):
+        # it is saved under the weights' shard name.
         "files": [
-            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+            "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
             {"path": "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
-             "save_as": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"},
+             "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+             "save_as": "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"},
         ],
         "mmproj": "mmproj-Qwen4-35B-A3B-BF16.gguf",
+        "mmproj_repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
         # 256K of the model's 1M trained context. Only one layer in four is full
         # attention (the rest are linear), so the q4_0 KV cache is about 1.6 GB at 256K.
         "ctx": 262144,

@@ -42,7 +42,7 @@ backend crashes). Launching again focuses the existing window.
 The installer includes llama.cpp. New installs start on **Simpld Small**
 ([MiniCPM5 15B-A2.5B](https://huggingface.co/maternion/MiniCPM5-15B-A2.5B-GGUF), Q3_K_XL, ~8.1 GB, text only), which downloads on the first message. After that, Simpld starts
 on whichever model was chosen last. Open **Settings → Models** to download
-**Simpld Large** ([Qwen 4 35B-A3B, ISTA-DASLab's GSQ-RCO IQ3_XXS](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), ~38 GB),
+**Simpld Large** ([Qwen 4 35B-A3B, Swift GSQ-RCO IQ3_XXS](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF), ~38 GB),
 or run this command. Simpld Large comes as two GGUF shards, which download into the same
 folder: the 15.5 GB model and the 21.8 GB Q8_0 n-gram table, which the repo keeps once
 in `ngram/` for every build and Simpld saves as the build's second shard.

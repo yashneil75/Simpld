@@ -272,6 +272,7 @@ def _worker(name: str, entry: dict) -> None:
     spec = spec_for(name)
     first = local_path(name)
     temporary: list[Path] = []
+    file_repos = {f["path"]: f["repo"] for f in spec.get("files", []) if isinstance(f, dict) and f.get("repo")}
     try:
         with _changed:
             _check_cancelled(entry)
@@ -290,8 +291,9 @@ def _worker(name: str, entry: dict) -> None:
                 continue
             tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
             temporary.append(tmp)
-            # The projector may live in another repo than the weights.
-            repo = spec.get("mmproj_repo", spec["repo"]) if file == spec.get("mmproj") else spec["repo"]
+            # The projector, or a file entry with its own "repo", may live in another repo than the weights.
+            repo = file_repos.get(file) or (
+                spec.get("mmproj_repo", spec["repo"]) if file == spec.get("mmproj") else spec["repo"])
             url = f"https://huggingface.co/{quote(repo)}/resolve/main/{quote(file)}"
             done += _fetch(url, tmp, entry, done)
             with _changed:

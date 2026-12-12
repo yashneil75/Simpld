@@ -33,7 +33,7 @@ class LibraryTest(unittest.TestCase):
         self.extras.stop()
         self.assertEqual(list(config.MODELS), [SMALL, QWEN4])
         spec = config.MODELS[QWEN4]
-        self.assertEqual(spec["repo"], "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
+        self.assertEqual(spec["repo"], "ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF")
         small, entry = download.library()
         self.assertEqual(small["label"], "Simpld Small")
         self.assertEqual(entry["label"], "Simpld Large")
@@ -64,18 +64,18 @@ class LibraryTest(unittest.TestCase):
 
     def test_qwen4_is_the_gsq_rco_iq3_xxs(self):
         spec = config.MODELS[QWEN4]
-        self.assertEqual(spec["repo"], "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
+        self.assertEqual(spec["repo"], "ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF")
         self.assertEqual(spec["quant"], "GSQ-RCO IQ3_XXS")
         # The second shard is the repo's shared n-gram table, saved under the
         # build's shard name so llama-server finds it next to the first.
         self.assertEqual(download.remote_files(QWEN4), [
-            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+            "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
             "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
             "mmproj-Qwen4-35B-A3B-BF16.gguf",
         ])
         self.assertEqual([path.name for path in download.shard_paths(QWEN4, download.local_path(QWEN4))], [
-            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
-            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
+            "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+            "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
         ])
         self.assertEqual(download.local_path(QWEN4).parent, config.MODEL_DIR / QWEN4)
         self.assertEqual(download.projector_path(QWEN4, download.local_path(QWEN4)).name,
@@ -179,8 +179,9 @@ class LibraryTest(unittest.TestCase):
         path = download.download(name)
         self.assertEqual(path, download.local_path(name))
         urls = [call.args[0] for call in get.call_args_list]
+        swift = "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/"
         repo = "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/"
-        self.assertEqual(urls, [repo + "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+        self.assertEqual(urls, [swift + "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
                                 repo + "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
                                 repo + "mmproj-Qwen4-35B-A3B-BF16.gguf"])
         self.assertTrue(all(file.read_bytes() == b"GGUFok!" for file in download.file_paths(name, path)))

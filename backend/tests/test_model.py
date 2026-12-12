@@ -259,7 +259,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as folder, patch("backend.model.hardware.settings") as settings:
             settings.return_value = {"n_ctx": 4096, "n_batch": 2048, "n_ubatch": 512,
                                      "n_threads": 4, "n_threads_batch": 4}
-            first = Path(folder) / "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+            first = Path(folder) / "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
             arguments = model.server_arguments(first, spec["ctx"], 1, "k", spec)
             # Only the first shard is sized against the GPU: the table is never loaded there.
             self.assertEqual(settings.call_args.args[:3], (first, spec["ctx"], True))
@@ -355,7 +355,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.runtime.name = name
         folder = config.MODEL_DIR / name
         folder.mkdir()
-        first = folder / "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        first = folder / "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
         first.write_bytes(b"GGUF")
         (folder / "mmproj-Qwen4-35B-A3B-BF16.gguf").write_bytes(b"GGUF")
         with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=first)):
