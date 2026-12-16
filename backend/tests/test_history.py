@@ -89,6 +89,32 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["currentProject"], "second")
         self.assertEqual(snapshot["messages"], [])
 
+    async def test_draft_folder_can_change_until_the_first_message(self):
+        previous = backend.store.new_conversation("second")
+        backend.store.append(previous, {"role": "user", "content": "Earlier chat"})
+        chosen = await self.client.post("/api/projects/open", json={"path": "second", "draft_revision": 0})
+        self.assertEqual(chosen.status_code, 200)
+        self.assertEqual(chosen.json(), {"current": "second", "conversation": None})
+        snapshot = (await self.client.get("/api/session")).json()
+        self.assertEqual(snapshot["messages"], [])
+
+        async def tokens(_history, **_options):
+            yield "reply"
+
+        with patch.object(backend.manager, "tokens", tokens):
+            sent = await self.client.post("/api/chat", json={"content": "First message", "revision": snapshot["revision"]})
+        self.assertEqual(sent.status_code, 200)
+        rejected = await self.client.post("/api/projects/open", json={"path": "third", "draft_revision": snapshot["revision"]})
+        self.assertEqual(rejected.status_code, 409)
+        self.assertEqual(backend.store.project_of(sent.json()["conversation"]), "second")
+
+        await self.client.post("/api/conversations/new")
+        stale = await self.client.post("/api/projects/open", json={"path": "third", "draft_revision": snapshot["revision"]})
+        self.assertEqual(stale.status_code, 409)
+        draft = (await self.client.get("/api/session")).json()
+        chosen = await self.client.post("/api/projects/open", json={"path": "third", "draft_revision": draft["revision"]})
+        self.assertEqual(chosen.status_code, 200)
+
     async def test_stream_close_saves_partial_and_releases_generation(self):
         async def tokens(_history, **_options):
             yield "partial"

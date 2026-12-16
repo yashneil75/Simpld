@@ -39,25 +39,24 @@ Double-click either to open Simpld. The backend starts `llama-server` on a priva
 127.0.0.1 port with a random API key, and stops it when the app quits (or if the
 backend crashes). Launching again focuses the existing window.
 
-The installer includes llama.cpp. New installs start on **Simpld Small**
-([MiniCPM5 15B-A2.5B](https://huggingface.co/maternion/MiniCPM5-15B-A2.5B-GGUF), Q3_K_XL, ~8.1 GB, text only), which downloads on the first message. After that, Simpld starts
-on whichever model was chosen last. Open **Settings → Models** to download
-**Simpld Large** ([Qwen 4 35B-A3B, Swift GSQ-RCO IQ3_XXS](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF), ~38 GB),
-or run this command. Simpld Large comes as two GGUF shards, which download into the same
-folder: the 15.5 GB model and the 21.8 GB Q8_0 n-gram table, which the repo keeps once
-in `ngram/` for every build and Simpld saves as the build's second shard.
-Simpld Small is a 15B mixture-of-experts model that uses 2.5B parameters per token.
+The installer includes llama.cpp. New installs and users moving from Simpld Small
+start on **Simpld Large Eco** ([Qwen 4 35B-A3B, UD-IQ1_S](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), ~22.6 GB).
+Open **Settings → Models** to switch to **Simpld Large**
+([Qwen 4 35B-A3B, Swift GSQ-RCO IQ3_XXS](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF), ~38.6 GB).
+Both models use the same [DFlash 2 draft](https://huggingface.co/foobarbif/Qwen4-35B-A3B-DFlash2-GGUF),
+which Simpld downloads once and reuses when switching models. Existing large model
+downloads reuse their weights and fetch the shared draft when needed.
 
 Both models run on llama-server with `--fit`, which puts as many layers on the GPU as
-fit and leaves the rest, the MoE experts first, in RAM. Simpld Large's n-gram (engram)
-table, the second shard, never takes GPU memory or much RAM: the weights are
+fit and leaves the rest, the MoE experts first, in RAM. Each model's second shard
+holds its n-gram table, which stays on disk. The weights are
 memory-mapped (`--load-mode mmap`) and `--lazy-mode on` reads the table's rows from
-the SSD on demand. Only the 15.5 GB first shard, the projector and the context have to
-fit, so about 20 GB of RAM (or an 18 GB graphics card) is enough. A fast NVMe SSD
-matters: each token reads a few rows of the table from it.
+the SSD on demand. Large Eco targets about 14 GB RAM or 12 GB VRAM.
+Large targets about 20 GB RAM or 18 GB VRAM. A fast NVMe SSD helps with reads from the table.
 
 ```
-python -m backend.download MiniCPM5-15B-A2.5B-Q3_K_XL
+python -m backend.download Qwen4-35B-A3B-UD-IQ1_S
+python -m backend.download Qwen4-35B-A3B-IQ3_XXS
 ```
 
 Simpld uses up to a 256K context for text chat with Q4 KV caching. On smaller
@@ -65,9 +64,9 @@ GPUs it shortens the context to fit (never below 120K) before using the CPU.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
 chat template accepts, and remembers your choice. It passes the model's native
-`reasoning_effort` into the GGUF's own chat template: none for
-Simpld Small (its template has no effort setting), and `low`, `high` (default) and `xhigh` for Simpld Large, which can also turn
-thinking off (`enable_thinking: false`, with Qwen 4's non-thinking sampling).
+`reasoning_effort` into the GGUF's own chat template. Both models offer `low`,
+`high` (default), `xhigh`, and an option to turn thinking off
+(`enable_thinking: false`, with Qwen 4's non-thinking sampling).
 Weights and chats live in
 `%USERPROFILE%\.simpld` on Windows and `~/.simpld` on macOS and Linux. When a model
 leaves the catalogue, Simpld deletes its downloaded weights at the next start (only

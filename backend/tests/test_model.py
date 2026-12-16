@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from backend import config, model, tool_chat
+from backend import config, download, model, tool_chat
 from backend.model import ModelManager, Phase
 from backend.tests.extra_models import EXTRA_MODELS
 
@@ -94,6 +94,9 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         for patcher in patches:
             patcher.start()
             self.addCleanup(patcher.stop)
+        draft = download.draft_path(config.DEFAULT_MODEL)
+        draft.parent.mkdir(parents=True)
+        draft.write_bytes(b"GGUFdraft")
         self.addAsyncCleanup(self.runtime.close)
 
     async def load(self):
@@ -260,9 +263,10 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             settings.return_value = {"n_ctx": 4096, "n_batch": 2048, "n_ubatch": 512,
                                      "n_threads": 4, "n_threads_batch": 4}
             first = Path(folder) / "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-            arguments = model.server_arguments(first, spec["ctx"], 1, "k", spec)
+            draft = download.draft_path("Qwen4-35B-A3B-IQ3_XXS")
+            arguments = model.server_arguments(first, spec["ctx"], 1, "k", spec, draft=draft)
             # Only the first shard is sized against the GPU: the table is never loaded there.
-            self.assertEqual(settings.call_args.args[:3], (first, spec["ctx"], True))
+            self.assertEqual(settings.call_args.args, (first, spec["ctx"], True, draft.stat().st_size))
         flags = dict(zip(arguments, arguments[1:]))
         # --fit leaves what does not fit on the GPU in RAM; the table is read from the SSD on demand.
         self.assertEqual(flags["--fit"], "on")
@@ -270,8 +274,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(flags["--lazy-mode"], "on")
         self.assertNotIn("--override-tensor", arguments)  # --lazy-mode needs no tensor name
         self.assertNotIn("--no-mmap", arguments)
-        # Drafts with the build's MTP head.
-        self.assertEqual(flags["--spec-type"], "draft-mtp")
+        self.assertEqual(flags["--spec-type"], "draft-dflash2")
+        self.assertEqual(flags["--model-draft"], str(draft))
         self.assertEqual(flags["--ctx-size"], "4096")
 
     async def test_qwen4_runs_on_llama_server_and_chats_through_its_chat_route(self):
@@ -319,18 +323,14 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
     async def test_every_model_runs_on_llama_server(self):
         self.assertTrue(all("engine" not in spec for spec in config.MODELS.values()))
 
-    async def test_simpld_small_runs_on_llama_server_without_a_projector(self):
+    async def test_simpld_large_eco_uses_the_shared_dflash2_draft(self):
         self.runtime.name = config.DEFAULT_MODEL
         await self.load()
-        self.assertIn("--fit", self.started[0])
-        self.assertNotIn("--mmproj", self.started[0])
-        self.assertNotIn("--spec-type", self.started[0])
-        self.assertFalse(self.runtime.sees_images)
-        await self.reply([{"role": "user", "content": "hello"}])
-        body = self.sent("/v1/chat/completions")[0]
-        self.assertEqual((body["temperature"], body["top_p"]), (1.0, 0.95))
-        self.assertEqual(body["repeat_penalty"], 1.05)
-        self.assertNotIn("reasoning_effort", body["chat_template_kwargs"])
+        arguments = self.started[0]
+        flags = dict(zip(arguments, arguments[1:]))
+        self.assertEqual(flags["--spec-type"], "draft-dflash2")
+        self.assertEqual(flags["--model-draft"], str(download.draft_path(self.runtime.name)))
+        self.assertEqual(flags["--lazy-mode"], "on")
 
     async def test_llama_server_gets_its_projector_and_no_special_tokens(self):
         await self.load()

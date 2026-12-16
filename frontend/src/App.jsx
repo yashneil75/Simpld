@@ -5,7 +5,6 @@ import WorkspacePopup from './components/Workspace.jsx';
 import Wordmark from './components/Wordmark.jsx';
 import ProjectMenu from './components/ProjectMenu.jsx';
 import ModelMenu from './components/ModelMenu.jsx';
-import EffortMenu from './components/EffortMenu.jsx';
 import ChatThread from './components/ChatThread.jsx';
 import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
@@ -464,11 +463,19 @@ export default function App() {
     resolve?.(ok);
   }
 
-  async function browseForFolder() {
+  function chooseChatFolder(path) {
+    if (folderLocked || stream.current || navigation.current || path === session.currentProject) return;
+    return navigate(() => api.openProject(path, session.revision), { clearDraft: false });
+  }
+
+  async function browseForFolder(forDraft = false) {
     setMenu(null);
     try {
       const path = await desktop.openFolder();
-      if (path) navigate(() => api.openProject(path));
+      if (path) {
+        if (forDraft) chooseChatFolder(path);
+        else navigate(() => api.openProject(path));
+      }
     } catch (err) {
       setError(err.message);
     }
@@ -515,6 +522,12 @@ export default function App() {
     }
   }
 
+  function selectEffort(level) {
+    setMenu(null);
+    setReasoningLevel(level);
+    try { localStorage.setItem('simpld.reasoningLevel', level); } catch { /* Storage may be unavailable. */ }
+  }
+
   async function changePermissionMode(value) {
     setMenu(null);
     try {
@@ -551,8 +564,12 @@ export default function App() {
   const projectName = projects.find((project) => project.path === currentProject)?.name ?? currentProject;
   const viewingReply = reply.phase !== 'idle' && reply.project === currentProject && (reply.conversation != null ? reply.conversation === currentChat : reply.revision === session.revision);
   const isHero = messages.length === 0 && !viewingReply;
-  const projectOpen = menu === 'project';
+  const folderLocked = currentChat != null || !isHero;
+  const projectOpen = menu === 'project' && !folderLocked;
   const modelOpen = menu === 'model';
+  const permissionsOpen = menu === 'permissions';
+  const permissionLabel = permissionOptions.find((option) => option.name === permissionMode)?.label;
+  const selectorsDisabled = reply.phase !== 'idle' || startup !== 'ready' || navigating;
 
   const chatTitle = chats.find((chat) => chat.id === currentChat)?.title;
   const refreshKey = reply.phase === 'idle' ? messages.length : `busy-${reply.tools?.filter((tool) => tool.status === 'done').length ?? 0}`;
@@ -575,6 +592,18 @@ export default function App() {
       <div className={`pane${isHero ? ' is-hero' : ''}`}>
         <header className="bar">
           <AppMenu open={menu === 'app'} onToggle={() => setMenu(menu === 'app' ? null : 'app')} onPick={pick} update={update} busyBrowser={busyBrowser} />
+          {projectName && <div className="project header-project">
+            <button type="button" className="folder-trigger" disabled={folderLocked || navigating}
+              aria-label={`Chat folder: ${projectName}${folderLocked ? ' (locked)' : ''}`}
+              aria-haspopup={folderLocked ? undefined : 'menu'} aria-expanded={folderLocked ? undefined : projectOpen}
+              title={folderLocked ? `${currentProject}\nFolder is locked for this chat` : currentProject}
+              onClick={() => setMenu(projectOpen ? null : 'project')}>
+              {FOLDER}<span>{projectName}</span>{!folderLocked && CARET}
+            </button>
+            <ProjectMenu open={projectOpen} projects={projects} current={currentProject} workspace={workspace}
+              onOpen={(path) => { setMenu(null); chooseChatFolder(path); }} onDelete={deleteProject}
+              onBrowse={() => browseForFolder(true)} />
+          </div>}
           <div className="bar-title" title={isHero ? 'New chat' : chatTitle}>{isHero ? 'New chat' : chatTitle || 'Chat'}</div>
           <button type="button" className="app-menu-trigger" aria-label="New chat" title="New chat" onClick={() => pick('new')}>{PLUS}</button>
           <div className={`bar-drag${desktop.isElectron ? ' draggable' : ''}`} />
@@ -616,41 +645,25 @@ export default function App() {
               attachments={attachments}
               onAttach={attach}
               onDetach={(index) => setAttachments((list) => list.filter((_, at) => at !== index))}
-              toolbar={<>
+              toolbar={<div className="composer-settings">
                 <div className="model">
-                  <button type="button" className="model-trigger" aria-label={`AI model: ${model?.label || 'none chosen'}`} title="Choose which AI to use" aria-haspopup="menu" aria-expanded={modelOpen} disabled={reply.phase !== 'idle'} onClick={() => setMenu(modelOpen ? null : 'model')}>
-                    <span>{model?.label || 'Choose a model'}</span>{CARET}
+                  <button type="button" className="model-trigger" aria-label={`AI model: ${model?.label || 'none chosen'}${hasEffort && model ? `, effort: ${effortLabel}` : ''}`} title="Choose model and reasoning effort" aria-haspopup="menu" aria-expanded={modelOpen} disabled={selectorsDisabled || !model} onClick={() => setMenu(modelOpen ? null : 'model')}>
+                    <span>{model?.label || 'Choose a model'}</span>
+                    {hasEffort && model && <span className="trigger-effort">{effortLabel}</span>}{CARET}
                   </button>
-                  {model && <ModelMenu open={modelOpen} tiers={catalog.tiers} current={model.name} onSelect={selectModel} label="AI model" />}
+                  {model && modelOpen && <ModelMenu open tiers={catalog.tiers} current={model.name} onSelect={selectModel} label="Model"
+                    effortOptions={effortOptions} effort={effort} effortLabel={effortLabel} onSelectEffort={selectEffort} />}
                 </div>
-                {hasEffort && <div className="model">
-                  <button type="button" className="model-trigger is-quiet" aria-label={`How hard it thinks: ${effortLabel}`} title="How hard it thinks before answering" aria-haspopup="dialog" aria-expanded={menu === 'reasoning'} disabled={reply.phase !== 'idle'} onClick={() => setMenu(menu === 'reasoning' ? null : 'reasoning')}>
-                    <span>{effortLabel}</span>{CARET}
+                <div className="model">
+                  <button type="button" className={`model-trigger permission-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`}
+                    aria-label={`What Simpld can do: ${permissionLabel}`} title="Choose what Simpld can do on its own"
+                    aria-haspopup="menu" aria-expanded={permissionsOpen} disabled={selectorsDisabled} onClick={() => setMenu(permissionsOpen ? null : 'permissions')}>
+                    <span>{permissionLabel}</span>{CARET}
                   </button>
-                  <EffortMenu open={menu === 'reasoning' && reply.phase === 'idle'} options={effortOptions} value={effort}
-                    onChange={(level) => {
-                      setReasoningLevel(level);
-                      try { localStorage.setItem('simpld.reasoningLevel', level); } catch { /* Storage may be unavailable. */ }
-                    }}
-                  />
-                </div>}
-              </>}
+                  <ModelMenu open={permissionsOpen} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="What Simpld can do" />
+                </div>
+              </div>}
             />
-            <div className="meta">
-              <div className="project">
-                <button type="button" className="meta-trigger" aria-haspopup="menu" aria-expanded={projectOpen} hidden={!projectName} title={currentProject} onClick={() => setMenu(projectOpen ? null : 'project')}>
-                  {FOLDER}<span>{projectName}</span>{CARET}
-                </button>
-                <ProjectMenu open={projectOpen} projects={projects} current={currentProject} workspace={workspace}
-                  onOpen={(path) => navigate(() => api.openProject(path))} onDelete={deleteProject} onBrowse={browseForFolder} />
-              </div>
-              <div className="model">
-                <button type="button" className={`meta-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`} aria-label={`What Simpld can do: ${permissionOptions.find((option) => option.name === permissionMode)?.label}`} title="Choose what Simpld can do on its own" aria-haspopup="menu" aria-expanded={menu === 'permissions'} disabled={reply.phase !== 'idle' || startup !== 'ready'} onClick={() => setMenu(menu === 'permissions' ? null : 'permissions')}>
-                  <span>{permissionOptions.find((option) => option.name === permissionMode)?.label}</span>{CARET}
-                </button>
-                <ModelMenu open={menu === 'permissions'} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="What Simpld can do" />
-              </div>
-            </div>
           </div>
         </div>
       </div>

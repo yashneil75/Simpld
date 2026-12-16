@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAutosize } from '../hooks/useAutosize.js';
+import ComposerAvatar from './ComposerAvatar.jsx';
 import { CLOSE, FILE, PLUS } from './icons.jsx';
 
 const clip = (text = '', size = 90) => (text.length > size ? `${text.slice(0, size - 1)}…` : text);
@@ -95,6 +96,7 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
         onSend(value.trim());
       }}
     >
+      <ComposerAvatar />
       {open && (
         <ul className="slash-menu" id={menuId} role="listbox" aria-label="Skills">
           {items.map((skill, index) => (

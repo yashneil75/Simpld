@@ -65,7 +65,7 @@ export const api = {
   importMcp: (json, overwrite = false) => post('/api/mcp/import', { json, overwrite }),
   models: (signal) => req('/api/models', { signal }),
   selectModel: (name) => post('/api/models/select', { name }),
-  openProject: (path) => post('/api/projects/open', { path }),
+  openProject: (path, draftRevision) => post('/api/projects/open', { path, draft_revision: draftRevision }),
   deleteProject: (path) => post('/api/projects/delete', { path }),
   session: (signal, settled = false) => req(settled ? '/api/session?settled=true' : '/api/session', { signal }),
   newChat: () => post('/api/conversations/new'),

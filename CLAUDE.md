@@ -39,7 +39,8 @@ random 127.0.0.1 port with a random API key, and kills it on shutdown (Windows j
 **Model catalogue drives everything.** `backend/config.py` `MODELS` is the single source of truth: HF repo
 and file(s) (a `files` list = split GGUF; the first shard is what's loaded; a `{"path", "save_as"}` entry
 saves a repo file under another name),
-`mmproj_repo` (when the projector is in another HF repo than the weights), `mtp` (the GGUF has an MTP head: llama-server gets `model.MTP_ARGS`, `--spec-type draft-mtp`), context, sampling (and
+`mmproj_repo` (when the projector lives in another HF repo), `dflash2` (the repo and filename of a shared draft),
+`mtp` (the GGUF has an MTP head), context, sampling (and
 `sampling_off` for thinking-off), native `reasoning_levels` the GGUF chat template accepts, memory
 minimums shown in the UI, extra `server_args`, and `engram_on_disk` (size only the first shard). Adding or
 removing a model means updating `config.py`, `backend/tests/test_library.py` (asserts the exact catalogue order),
@@ -58,7 +59,7 @@ prompt and the server keeps the conversation's KV cache. `_chat_stream` turns th
 `reasoning_content` / `content` / `tool_calls` deltas back into the raw text above. llama-server does not run
 with `--special`. Never put `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
 
-**Vision.** A catalogue entry with an `mmproj` (its projector GGUF, downloaded beside the weights; Simpld Small has none, so it is text-only;
+**Vision.** A catalogue entry with an `mmproj` (its projector GGUF, downloaded beside the weights;
 `download.projector_path`, and weights from before projectors fetch only the projector). llama-server gets
 `--mmproj` when the file is there; `hardware.settings` sizes memory with it (`extra_bytes`).
 `ModelManager.sees_images` says whether the loaded model has one. `model.with_images` turns a message's
@@ -68,14 +69,15 @@ turn (an image does not go in a tool message), and a model that can't see gets a
 ≤ 720) as JPEG; `read_file` returns images through it. A provider's images survive `Toolbox` size caps only
 when it sets `sends_images`.
 
-**RAM offload and the engram table (Simpld Large).** The catalogue is two models, labelled Simpld Small (id `MiniCPM5-15B-A2.5B-Q3_K_XL`, MiniCPM5 15B-A2.5B from maternion) and
-Simpld Large (id `Qwen4-35B-A3B-IQ3_XXS`, Qwen 4 35B-A3B, ISTA-DASLab GSQ-RCO IQ3_XXS), whose ids name their weight folders.
+**RAM offload and the engram table.** Simpld Large (`Qwen4-35B-A3B-IQ3_XXS`) and
+Simpld Large Eco (`Qwen4-35B-A3B-UD-IQ1_S`) are two quantizations of Qwen4 35B-A3B.
 Both run on llama-server with `--fit on`, which keeps on the GPU what fits and leaves the rest (MoE experts first) in RAM.
 Large's second shard is the n-gram (engram) table (Q8_0, 21.8 GB, saved under the build's shard name): its spec sets
 `engram_on_disk` (so `hardware.settings` sizes only the first shard) and `server_args`
 `--load-mode mmap --lazy-mode on`: the table is memory-mapped and `--lazy-mode on` reads its rows
 from the SSD on demand instead of keeping it resident (it needs mmap), so it never takes GPU memory and needs no
-tensor name. Large drafts with its MTP head (`"mtp": True`, `model.MTP_ARGS`). `backend/tests/extra_models.py` holds retired specs (Ornith 1.5 9B, Qwen 3.5 4B,
+tensor name. Both models launch with `--spec-type draft-dflash2` and use the same draft
+GGUF in `~/.simpld/.cache/drafts/`. `backend/tests/extra_models.py` holds retired specs (Ornith 1.5 9B, Qwen 3.5 4B,
 Bonsai 27B) that the tests patch into `config.MODELS` to cover split downloads, MTP and a second model.
 The pinned llama.cpp build is `release` in `scripts/bundle-runtime.mjs`; raise it for new architectures.
 

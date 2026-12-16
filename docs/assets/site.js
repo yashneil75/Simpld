@@ -186,8 +186,8 @@
     windows: { lang: "text", code: "1. Click Download.\n2. Open the file you downloaded.\n3. If a blue warning shows up, click\n   \"More info\", then \"Run anyway\".\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
     macos: { lang: "text", code: "1. Click Download.\n2. Open the file and drag Simpld\n   into Applications.\n3. The first time, right-click Simpld\n   and choose \"Open\".\n4. Type a message and press Enter.\n\nNeeds a Mac with an Apple chip (M1 or newer)." },
     linux: { lang: "text", code: "1. Click Download.\n2. Right-click the file → Properties,\n   and allow it to run as a program.\n3. Double-click it to open Simpld.\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
-    qwen: { lang: "text", code: "Simpld Small  (where everyone starts)\n\nQuick and capable for everyday writing,\ncoding and questions. Runs well on a\ncomputer with a graphics card.\n\nDownload:  8.1 GB\nMemory:    10 GB or more, or a graphics\n           card with 8 GB" },
-    large: { lang: "text", code: "Simpld Large  (the smartest)\n\nFor tricky questions and long jobs. Its\nword table stays on your SSD, so it runs\non far less memory than its download\nsize.\n\nDownload:  38.2 GB\nMemory:    20 GB or more, or a graphics\n           card with 18 GB" },
+    eco: { lang: "text", code: "Simpld Large Eco\n\nA more compact version of Simpld Large.\n\nDownload:  22.6 GB\nMemory:    14 GB RAM or 12 GB VRAM" },
+    large: { lang: "text", code: "Simpld Large\n\nFor tricky questions and long jobs. Its\nword table stays on your SSD.\n\nDownload:  38.6 GB\nMemory:    20 GB RAM or 18 GB VRAM" },
   };
 
   var snippet = document.getElementById("snippet");

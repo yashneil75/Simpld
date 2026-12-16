@@ -455,14 +455,6 @@ code, pre, kbd { font-family: var(--mono); }
 .slash-name { flex: none; color: var(--ink); font-size: 13.5px; font-weight: 500; }
 .slash-desc { min-width: 0; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 
-.meta {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 0 0;
-}
-
 /* ===== Permission request ===== */
 
 .permission-card {
@@ -641,35 +633,25 @@ code, pre, kbd { font-family: var(--mono); }
 .selector-model-list .menu-option { padding: 7px 8px; }
 .selector-model-list .opt-name { font-size: 13px; }
 
-.effort-panel { padding: 12px 12px 12px 14px; }
-.effort-row { display: flex; align-items: center; gap: 8px; }
-.effort-row .effort-slider { flex: 1; }
-.effort-reset {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r);
-  background: var(--surface);
-  color: var(--muted);
-  cursor: pointer;
+.selector-heading { padding: 6px 8px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.selector-rule { margin: 4px 8px; border-top: 1px solid var(--line-strong); }
+.selector-effort-value { color: var(--muted); font-size: 13px; }
+.selector-effort[aria-expanded="false"] .caret { rotate: -90deg; }
+.selector-effort-list {
+  position: absolute; right: calc(100% + 6px); bottom: 0; width: 160px; padding: 4px;
+  max-height: min(340px, 50vh); overflow-y: auto; border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-pop);
 }
-.effort-reset:hover { border-color: var(--ink); color: var(--ink); }
-.effort-reset svg { width: 14px; height: 14px; }
-.effort-slider {
-  position: relative;
-  height: 22px;
-  border-radius: var(--r);
-  background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--effort-fill), var(--surface-2) var(--effort-fill), var(--surface-2) 100%);
-  box-shadow: inset 0 0 0 1px var(--line);
+.model-menu.has-effort { overflow: visible; }
+.selector-effort-list .menu-option { padding: 7px 8px; }
+@media (max-width: 720px) {
+  .model-menu.has-effort { max-height: min(340px, 50vh); overflow-y: auto; }
+  .model-menu.has-effort .selector-model-list { max-height: none; overflow: visible; }
+  .selector-effort-list {
+    position: static; width: auto; max-height: none; margin: 0 4px 4px 12px; padding: 0 0 0 6px;
+    border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none;
+  }
 }
-.effort-ticks { position: absolute; inset: 0 11px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
-.effort-ticks span { width: 4px; height: 4px; border-radius: 50%; background: var(--line-strong); mix-blend-mode: multiply; }
-.effort-slider input { appearance: none; position: relative; display: block; width: 100%; height: 22px; margin: 0; background: transparent; cursor: pointer; }
-.effort-slider input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border: 1px solid var(--ink); border-radius: var(--r); background: var(--surface); box-shadow: 0 1px 3px #0000001f; }
-.effort-slider input::-moz-range-thumb { width: 22px; height: 22px; border: 1px solid var(--ink); border-radius: var(--r); background: var(--surface); }
 
 .menu-row { position: relative; display: flex; }
 .menu-row .menu-option { flex: 1; padding-right: 36px; }
@@ -1650,6 +1632,42 @@ a.md-image-link { color: var(--accent-ink); }
 }
 .composer:focus-within { border-color: var(--faint); }
 .composer textarea { align-self: stretch; padding: 2px 6px 2px 0; font-size: 14.5px; }
+:root { --composer-avatar-ink: #000; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --composer-avatar-ink: #fff; }
+}
+:root[data-theme="dark"] { --composer-avatar-ink: #fff; }
+.composer-avatar-spot, .composer-avatar-floating {
+  display: block;
+  width: 32px;
+  height: 22px;
+  color: var(--composer-avatar-ink);
+}
+.composer-avatar-spot {
+  position: absolute;
+  bottom: calc(100% - 1px);
+  left: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.composer-avatar-spot:active { cursor: grabbing; }
+.composer-avatar-floating {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 50;
+  pointer-events: none;
+}
+.composer-avatar-sprite { position: relative; display: block; width: 100%; height: 100%; }
+.composer-avatar-pixels { position: absolute; inset: 0 auto auto 0; width: 2px; height: 2px; }
+.composer-avatar-exhaust { animation: composer-avatar-flicker 130ms steps(2, jump-none) infinite alternate; }
+@keyframes composer-avatar-flicker {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
 .composer-bar { display: flex; align-items: center; gap: 6px; margin-left: -6px; }
 .composer-tools { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; }
 .composer-bar > button svg { width: 16px; height: 16px; }
@@ -1699,27 +1717,16 @@ a.md-image-link { color: var(--accent-ink); }
 .tool-button { width: 30px; padding: 0; color: var(--muted); }
 .tool-button svg { width: 17px; height: 17px; }
 .composer .model-trigger { padding: 0 6px 0 8px; font-weight: 400; }
-.composer .model-trigger.is-quiet { color: var(--muted); }
 .tool-button:hover:not(:disabled), .tool-button[aria-expanded="true"],
 .composer .model-trigger:hover:not(:disabled), .composer .model-trigger[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
 .tool-button:disabled, .composer .model-trigger:disabled { opacity: .5; cursor: default; }
 .caret { flex: none; width: 14px; height: 14px; color: var(--faint); }
-.composer-tools .selector-popover { left: 0; right: auto; bottom: calc(100% + 12px); }
-
-.meta { justify-content: space-between; gap: 8px; padding: 8px 2px 0; }
-.meta-trigger {
-  display: inline-flex; align-items: center; gap: 6px; max-width: 22rem; height: 28px; padding: 0 8px;
-  border: 0; border-radius: var(--r); background: none; color: var(--muted);
-  font: 13px var(--sans); white-space: nowrap; cursor: pointer;
-}
-.meta-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.meta-trigger > svg:first-child { flex: none; width: 15px; height: 15px; }
-.meta-trigger[hidden] { display: none; }
-.meta-trigger:hover:not(:disabled), .meta-trigger[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
-.meta-trigger:disabled { opacity: .5; cursor: default; }
-.meta-trigger.is-risky { color: var(--warn); }
-.pane:not(.is-hero) .project-menu { top: auto; bottom: calc(100% + 6px); }
-.pane.is-hero .meta .selector-popover { top: calc(100% + 6px); bottom: auto; }
+.composer-settings { position: relative; display: flex; min-width: 0; gap: 2px; margin-left: auto; }
+.composer-settings .model { position: static; min-width: 0; }
+.composer-settings .model-trigger { max-width: 100%; }
+.composer-settings .model-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.composer-settings .model-trigger > .trigger-effort { flex: none; }
+.composer-settings .selector-popover { max-width: calc(100vw - 78px); bottom: calc(100% + 10px); }
 .menu { border: 0; border-radius: 10px; box-shadow: var(--shadow-pop); }
 .menu-option { border-radius: 6px; }
 .menu-add { color: var(--body); }
@@ -1968,8 +1975,6 @@ a.md-image-link { color: var(--accent-ink); }
 .btn-danger:hover:not(:disabled) { border-color: var(--danger-border); }
 .btn-small { height: 28px; }
 .mini-switch, .mini-switch::before, .lib-tag, .ask-pill, .topic { border-radius: 999px; }
-.effort-slider input::-webkit-slider-thumb { border-radius: 50%; }
-.effort-slider input::-moz-range-thumb { border-radius: 50%; }
 .sheet-head h2, .ask h2 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
 .sheet, .ask { border: 0; }
 .sheet-tab[aria-selected="true"] { border-bottom-color: var(--ink); }
@@ -2130,7 +2135,6 @@ html, .app, .pane { background: var(--frame); }
 .composer-bar { margin-left: -8px; }
 .tool-button { color: var(--body); }
 .composer .model-trigger { gap: 6px; padding: 0 8px; color: var(--ink-2); font-size: 13.5px; }
-.composer .model-trigger.is-quiet { color: var(--body); }
 .composer .model-trigger:hover:not(:disabled), .composer .model-trigger[aria-expanded="true"],
 .tool-button:hover:not(:disabled), .tool-button[aria-expanded="true"] { background: var(--surface-3); color: var(--ink); }
 .composer .caret { color: var(--muted); }
@@ -2140,20 +2144,31 @@ html, .app, .pane { background: var(--frame); }
 .composer-bar > .send:disabled { background: color-mix(in srgb, var(--ink) 42%, var(--surface)); color: var(--surface); opacity: 1; }
 .composer-bar > .stop { border-color: var(--line-strong); background: var(--surface-2); }
 
-/* Under the composer: folder left, permission right, both quiet. */
-.meta { padding: 8px 8px 0; }
-.meta-trigger { padding: 0 6px; color: var(--body); font-size: 13px; }
-.meta-trigger > svg:first-child { color: var(--muted); }
-.meta .model .meta-trigger:not(.is-risky) { color: var(--muted); }
+.composer .trigger-effort, .composer .permission-trigger { color: var(--muted); }
+.composer .permission-trigger.is-risky { color: var(--warn); }
 
 /* User messages: a gray bubble instead of an inverted one. */
 .msg.user { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
 
-/* Title bar: menu, the chat's title as plain text, and a + for a new chat;
+/* Title bar: menu, folder, chat title, and a + for a new chat;
    the rest is drag space. */
 .bar { gap: 4px; padding-left: max(var(--tl), 10px); }
 .bar .app-menu { left: 0; right: auto; transform-origin: top left; }
 .bar-title { max-width: 30vw; padding: 0 4px 0 6px; color: var(--body); font-size: 13px; }
+.header-project { min-width: 0; max-width: min(34vw, 17rem); -webkit-app-region: no-drag; }
+.folder-trigger {
+  display: flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 7px;
+  border: 0; border-radius: var(--r); background: transparent; color: var(--ink-2);
+  font: 13px var(--sans); white-space: nowrap; cursor: pointer;
+}
+.folder-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.folder-trigger > svg { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.folder-trigger:hover:not(:disabled), .folder-trigger[aria-expanded="true"] { background: var(--surface-2); }
+.folder-trigger:disabled { color: var(--muted); cursor: default; }
+.header-project .project-menu {
+  min-width: min(18rem, calc(100vw - 7.5rem)); max-width: min(24rem, calc(100vw - 7.5rem));
+  max-height: calc(100vh - var(--bar-h) - 12px); overflow: auto;
+}
 
 /* Raised surfaces, as in OpenCode: each card's top edge catches a little
    light (a brighter top border and a faint inner highlight) and it casts a

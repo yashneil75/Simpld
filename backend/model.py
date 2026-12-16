@@ -57,14 +57,16 @@ MTP_ARGS = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
 
 
 def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | None = None,
-                     projector: Path | None = None) -> list[str]:
+                     projector: Path | None = None, draft: Path | None = None) -> list[str]:
     """llama-server's command line."""
     spec = spec or {}
     # An engram table kept on disk never needs GPU memory: size only the first shard.
     first_shard_only = bool(spec.get("engram_on_disk"))
-    # The projector sits in memory beside the weights.
-    extra = projector.stat().st_size if projector else 0
+    extra = sum(file.stat().st_size for file in (projector, draft) if file is not None)
     tuned = hardware.settings(path, ctx, first_shard_only, extra)
+    speculative = MTP_ARGS if spec.get("mtp") else []
+    if draft is not None:
+        speculative = ["--model-draft", str(draft), "--spec-type", "draft-dflash2", "--spec-draft-n-max", "3"]
     return [
         "--model", str(path), "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
         "--ctx-size", str(tuned["n_ctx"]), "--batch-size", str(tuned["n_batch"]),
@@ -75,7 +77,7 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | Non
         "--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
         "--no-webui", "--offline",
         *(["--mmproj", str(projector)] if projector else []),
-        *(MTP_ARGS if spec.get("mtp") else []),
+        *speculative,
         *spec.get("server_args", []),
     ]
 
@@ -136,12 +138,13 @@ class ModelManager:
     async def _open_runtime(self, path: Path) -> None:
         port, key = _free_port(), secrets.token_urlsafe(32)
         spec = config.MODELS[self.name]
-        projector = download.projector_path(self.name, path.resolve())
+        path = path.resolve()
+        projector = download.projector_path(self.name, path)
         if projector is not None and not projector.is_file():
             projector = None
         self._projector = projector is not None
         arguments = await asyncio.to_thread(
-            server_arguments, path.resolve(), spec["ctx"], port, key, spec, projector)
+            server_arguments, path, spec["ctx"], port, key, spec, projector, download.draft_path(self.name))
         self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",

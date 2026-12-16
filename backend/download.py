@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import threading
+from contextlib import contextmanager, nullcontext
 from enum import StrEnum
 from pathlib import Path
 from urllib.parse import quote
@@ -28,6 +29,7 @@ class Phase(StrEnum):
 
 _ACTIVE = {Phase.QUEUED, Phase.DOWNLOADING, Phase.CANCELLING}
 _changed = threading.Condition()
+_draft_lock = threading.Lock()
 _progress: dict[str, dict] = {}
 
 
@@ -55,14 +57,17 @@ def _shards(name: str) -> list[tuple[str, str]]:
 
 
 def _files(name: str) -> list[tuple[str, str]]:
-    """Every file the model needs: its shards, then its vision projector, if any."""
+    """The model's own files: its shards and, if present, its vision projector."""
     projector = spec_for(name).get("mmproj")
     return _shards(name) + ([(projector, Path(projector).name)] if projector else [])
 
 
 def remote_files(name: str) -> list[str]:
-    """Repo paths of every file to download: each shard, then the projector."""
-    return [path for path, _saved in _files(name)]
+    """Repo paths of every file to download, including a shared draft."""
+    files = [path for path, _saved in _files(name)]
+    if draft := spec_for(name).get("dflash2"):
+        files.append(draft["file"])
+    return files
 
 
 def local_path(name: str) -> Path:
@@ -81,8 +86,15 @@ def projector_path(name: str, first: Path) -> Path | None:
     return first.with_name(Path(projector).name) if projector else None
 
 
+def draft_path(name: str) -> Path | None:
+    """The DFlash 2 sidecar shared between compatible models."""
+    if draft := spec_for(name).get("dflash2"):
+        return config.MODEL_DIR / ".cache" / "drafts" / Path(draft["file"]).name
+    return None
+
+
 def file_paths(name: str, first: Path) -> list[Path]:
-    """Every file of the model: shards and projector."""
+    """The shards and projector stored beside the first shard."""
     return [first.with_name(saved) for _path, saved in _files(name)]
 
 
@@ -93,6 +105,13 @@ def _complete(name: str, first: Path) -> bool:
 def find_local(name: str) -> Path | None:
     if name not in config.MODELS:
         return None
+    draft = draft_path(name)
+    if draft is not None and not draft.is_file():
+        return None
+    return _find_model_files(name)
+
+
+def _find_model_files(name: str) -> Path | None:
     canonical = local_path(name)
     if _complete(name, canonical):
         return canonical
@@ -103,7 +122,10 @@ def find_local(name: str) -> Path | None:
 
 
 def _size(name: str, first: Path) -> int:
-    return sum(path.stat().st_size for path in file_paths(name, first))
+    paths = file_paths(name, first)
+    if draft := draft_path(name):
+        paths.append(draft)
+    return sum(path.stat().st_size for path in paths)
 
 
 def is_downloaded(name: str) -> bool:
@@ -138,7 +160,7 @@ def library() -> list[dict]:
 
 def delete(name: str) -> bool:
     with _changed:
-        path = find_local(name)
+        path = _find_model_files(name)
         # Also clear files kept from an unfinished download.
         partial = [shard for shard in file_paths(name, local_path(name)) if shard.is_file()]
         if path is None and not partial:
@@ -237,6 +259,18 @@ def _check_cancelled(entry: dict) -> None:
         raise _Cancelled
 
 
+@contextmanager
+def _download_draft(entry: dict):
+    # Allow the waiting job to cancel while another model fetches the draft.
+    while not _draft_lock.acquire(timeout=0.25):
+        with _changed:
+            _check_cancelled(entry)
+    try:
+        yield
+    finally:
+        _draft_lock.release()
+
+
 def _fetch(url: str, tmp: Path, entry: dict, before: int) -> int:
     """Stream one file to tmp; progress counts the files already done."""
     with requests.get(
@@ -270,41 +304,46 @@ def _fetch(url: str, tmp: Path, entry: dict, before: int) -> int:
 
 def _worker(name: str, entry: dict) -> None:
     spec = spec_for(name)
-    first = local_path(name)
     temporary: list[Path] = []
-    file_repos = {f["path"]: f["repo"] for f in spec.get("files", []) if isinstance(f, dict) and f.get("repo")}
     try:
+        first = _find_model_files(name) or local_path(name)
+        files = [(file, first.with_name(saved)) for file, saved in _files(name)]
+        draft = draft_path(name)
+        file_repos = {f["path"]: f["repo"] for f in spec.get("files", []) if isinstance(f, dict) and f.get("repo")}
+        if projector := spec.get("mmproj"):
+            file_repos.setdefault(projector, spec.get("mmproj_repo", spec["repo"]))
+        if draft is not None:
+            file = spec["dflash2"]["file"]
+            files.append((file, draft))
+            file_repos[file] = spec["dflash2"]["repo"]
         with _changed:
             _check_cancelled(entry)
             entry["status"] = Phase.DOWNLOADING
             # Total of every file, so progress covers the whole model.
-            entry["total"] = int(spec["size_gb"] * 1e9) if len(remote_files(name)) > 1 else None
-        first.parent.mkdir(parents=True, exist_ok=True)
+            entry["total"] = int(spec["size_gb"] * 1e9) if len(files) > 1 else None
         done = 0
-        for file, dest in zip(remote_files(name), file_paths(name, first)):
-            if dest.is_file():
-                # Kept from an earlier attempt that stopped on a later file, or
-                # weights downloaded before the model gained its projector.
-                done += dest.stat().st_size
+        for file, dest in files:
+            with _download_draft(entry) if dest == draft else nullcontext():
                 with _changed:
-                    entry["downloaded"] = done
-                continue
-            tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
-            temporary.append(tmp)
-            # The projector, or a file entry with its own "repo", may live in another repo than the weights.
-            repo = file_repos.get(file) or (
-                spec.get("mmproj_repo", spec["repo"]) if file == spec.get("mmproj") else spec["repo"])
-            url = f"https://huggingface.co/{quote(repo)}/resolve/main/{quote(file)}"
-            done += _fetch(url, tmp, entry, done)
-            with _changed:
-                _check_cancelled(entry)
-                # Each verified shard goes into place at once, so a retry after a
-                # failure on a later shard does not download it again. The model
-                # only counts as downloaded once every shard is there.
+                    _check_cancelled(entry)
                 if dest.is_file():
-                    tmp.unlink()
-                else:
-                    tmp.replace(dest)
+                    done += dest.stat().st_size
+                    with _changed:
+                        entry["downloaded"] = done
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
+                temporary.append(tmp)
+                repo = file_repos.get(file, spec["repo"])
+                url = f"https://huggingface.co/{quote(repo)}/resolve/main/{quote(file)}"
+                done += _fetch(url, tmp, entry, done)
+                with _changed:
+                    _check_cancelled(entry)
+                    # Keep verified files so retries only fetch missing ones.
+                    if dest.is_file():
+                        tmp.unlink()
+                    else:
+                        tmp.replace(dest)
         with _changed:
             _check_cancelled(entry)
             entry.update(status=Phase.DONE, total=done, downloaded=done)

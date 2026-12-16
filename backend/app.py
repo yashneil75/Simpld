@@ -126,6 +126,7 @@ _session_revision = 0
 
 class OpenProjectBody(BaseModel):
     path: str
+    draft_revision: int | None = None
 
 
 class DeleteProjectBody(BaseModel):
@@ -166,10 +167,10 @@ def _get_conversation() -> int | None:
         return _conversation
 
 
-def _set_project(path: str) -> int | None:
+def _set_project(path: str, *, resume: bool = True) -> int | None:
     global _project, _conversation, _session_revision
     store.ensure_project(path)
-    _project, _conversation = path, store.newest(path)
+    _project, _conversation = path, store.newest(path) if resume else None
     _session_revision += 1
     return _conversation
 
@@ -386,7 +387,10 @@ def get_projects() -> dict:
 @app.post("/api/projects/open")
 def open_project(body: OpenProjectBody) -> dict:
     with _state_lock:
-        conv = _set_project(body.path)
+        draft = body.draft_revision is not None
+        if draft and (_conversation is not None or body.draft_revision != _session_revision):
+            raise HTTPException(status_code=409, detail="The folder is set once the chat has started.")
+        conv = _set_project(body.path, resume=not draft)
     return {"current": body.path, "conversation": conv}
 
 
