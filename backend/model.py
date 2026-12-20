@@ -27,7 +27,7 @@ from backend import config, download, hardware, runtime
 # Loading a large model from a slow disk can take minutes.
 LOAD_TIMEOUT = 600
 LOG_NAME = "llama-server.log"
-START_ERROR = "The AI model could not start. Try restarting Simpld or changing its speed mode in Settings."
+START_ERROR = "The AI model could not start. Try restarting Simpld."
 
 
 class Phase(StrEnum):
