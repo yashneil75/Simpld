@@ -48,6 +48,7 @@
     ],
     "asarUnpack": [
       "node_modules/skills/**",
+      "node_modules/chrome-devtools-mcp/**",
       "node_modules/nostics/**",
       "node_modules/yaml/**",
       "node_modules/tar/**",
@@ -95,8 +96,10 @@
     "portable": {}
   },
   "dependencies": {
+    "chrome-devtools-mcp": "1.17.0",
     "electron-updater": "^6.8.11",
     "semver": "^7.8.6",
-    "skills": "1.10.1"
+    "skills": "1.10.1",
+    "ws": "8.18.3"
   }
 }

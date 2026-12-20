@@ -95,6 +95,13 @@ function startBackend(port) {
     env.SIMPLD_SKILLS_CLI = skillsCli;
     env.SIMPLD_NODE = process.execPath;
   }
+  // chrome-devtools-mcp, the browser tools (see browser.cjs), run the same way.
+  const browserTools = path.join(isDev ? projectRoot : path.join(process.resourcesPath, 'app.asar.unpacked'),
+    'node_modules', 'chrome-devtools-mcp', 'out', 'Default', 'gen', 'src', 'bin', 'chrome-devtools-mcp.js');
+  if (fs.existsSync(browserTools)) {
+    env.SIMPLD_BROWSER_MCP = browserTools;
+    env.SIMPLD_NODE = process.execPath;
+  }
   const bin = backendBin();
   const command = bin || (process.platform === 'win32' ? 'python' : 'python3');
   const args = bin ? [] : ['-m', 'backend.app'];

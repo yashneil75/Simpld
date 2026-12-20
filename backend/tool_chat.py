@@ -8,6 +8,7 @@ from uuid import uuid4
 from datetime import date
 
 from backend import config, images, local_tools
+from backend.prompt import system_prompt
 from backend.toolbox import Toolbox, defuse
 
 log = logging.getLogger("simpld.tool_chat")
@@ -280,6 +281,10 @@ async def events(manager, messages, reasoning_level, activity, tool_history, cur
     # survives the date and per-chat lines that follow it.
     if toolbox.preamble:
         date_context = toolbox.preamble + "\n\n" + date_context
+    # Who Simpld is and how it works leads everything: it never changes in a chat,
+    # so it stays in the cached prompt prefix too.
+    label = config.MODELS.get(getattr(manager, "name", None), {}).get("label")
+    date_context = system_prompt(label) + "\n\n" + date_context
     if history and history[0]['role'] == 'system':
         history[0] = {**history[0], 'content': history[0]['content'] + '\n' + date_context}
     else:

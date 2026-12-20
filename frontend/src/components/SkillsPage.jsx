@@ -5,7 +5,8 @@ import { Markdown } from './ToolActivity.jsx';
 import Modal from './Modal.jsx';
 import AddSkillDialog from './AddSkillDialog.jsx';
 import { groupSkills, groupState, switchable } from './skillGroups.js';
-import { BIN, FILE, PLUS, SEARCH } from './icons.jsx';
+import { HeaderActions, MoreMenu } from './SettingsBits.jsx';
+import { BIN, CHEVRON, FILE, PLUS, SEARCH } from './icons.jsx';
 
 export const scopeLabel = { project: 'This project', global: 'All projects' };
 // A skill's details list this many bundled files before "Show all".
@@ -22,23 +23,24 @@ function lastLines(text = '') {
 function SkillRow({ skill, error, onOpen, onToggle }) {
   const inactive = skill.problem || skill.shadowed;
   return (
-    <li className={`lib-row${inactive ? ' is-inactive' : ''}`}>
-      <button type="button" className="lib-row-main" onClick={() => onOpen(skill)} aria-haspopup="dialog">
-        <span className="lib-row-text">
-          <span className="lib-row-title">
-            <span className="lib-row-name">{skill.name}</span>
-            {skill.scope === 'project' && <span className="lib-tag">{scopeLabel.project}</span>}
+    <li className={`set-row is-clickable${inactive ? ' is-inactive' : ''}`}>
+      <button type="button" className="set-row-main" onClick={() => onOpen(skill)} aria-haspopup="dialog">
+        <span className="set-row-text">
+          <span className="set-row-title">
+            {skill.name}
+            {skill.scope === 'project' && <span className="set-row-meta">{scopeLabel.project}</span>}
           </span>
           {skill.problem
-            ? <span className="lib-row-desc is-problem">Can’t be used: {skill.problem}</span>
-            : skill.description && <span className="lib-row-desc">{skill.description}</span>}
-          {skill.shadowed && !skill.problem && <span className="lib-row-note">Not in use: a skill with the same name in this project takes its place.</span>}
-          {error && <span className="lib-row-error" role="alert">{error}</span>}
+            ? <span className="set-row-desc is-bad">Can’t be used: {skill.problem}</span>
+            : skill.shadowed
+              ? <span className="set-row-desc is-warn">Not in use: a skill with the same name in this project takes its place.</span>
+              : skill.description && <span className="set-row-desc">{skill.description}</span>}
+          {error && <span className="set-row-error" role="alert">{error}</span>}
         </span>
       </button>
-      <span className="lib-row-side">
+      <span className="set-row-side">
         {inactive
-          ? <span className="lib-state">{skill.problem ? 'Needs fixing' : 'Not in use'}</span>
+          ? <span className="set-state">{skill.problem ? 'Needs fixing' : 'Not in use'}</span>
           : <input className="switch" type="checkbox" role="switch" aria-label={`Use the ${skill.name} skill`} title={skill.enabled ? 'On' : 'Off'}
               checked={skill.enabled} onChange={(event) => onToggle(skill, event.target.checked)} />}
       </span>
@@ -53,23 +55,20 @@ function SkillGroup({ group, open, onOpenChange, error, rowErrors, onOpenSkill, 
   const switchRef = useRef(null);
   useEffect(() => { if (switchRef.current) switchRef.current.indeterminate = state === 'mixed'; }, [state]);
   return (
-    <li className={`lib-group${open ? ' is-open' : ''}`}>
-      <div className="lib-row lib-group-head">
-        <button type="button" className="lib-row-main" aria-expanded={open} onClick={() => onOpenChange(!open)}>
-          <span className="lib-group-caret" aria-hidden="true">›</span>
-          <span className="lib-row-text">
-            <span className="lib-row-title">
-              <span className="lib-row-name">{group.label}</span>
-              <span className="lib-tag">{group.skills.length} skills</span>
-            </span>
-            <span className="lib-row-desc is-one-line">
+    <li className={`set-group${open ? ' is-open' : ''}`}>
+      <div className="set-row is-clickable">
+        <button type="button" className="set-row-main" aria-expanded={open} onClick={() => onOpenChange(!open)}>
+          <span className="set-row-text">
+            <span className="set-row-title">{group.label}<span className="set-row-meta">{group.skills.length} skills</span></span>
+            <span className="set-row-desc">
               {state === 'mixed' ? `${on} of ${group.skills.length} on` : state === 'on' ? 'All on' : 'All off'}
               {group.from ? ` · from ${group.from}` : ''}
             </span>
-            {error && <span className="lib-row-error" role="alert">{error}</span>}
+            {error && <span className="set-row-error" role="alert">{error}</span>}
           </span>
+          {CHEVRON}
         </button>
-        <span className="lib-row-side">
+        <span className="set-row-side">
           <input ref={switchRef} className="switch" type="checkbox" role="switch"
             aria-label={`Use the ${group.label} skills`} title={state === 'off' ? 'Turn them all on' : 'Turn them all off'}
             checked={state !== 'off'} disabled={!switchable(group).length}
@@ -77,7 +76,7 @@ function SkillGroup({ group, open, onOpenChange, error, rowErrors, onOpenSkill, 
         </span>
       </div>
       {open && (
-        <ul className="lib-group-list">
+        <ul className="set-list is-nested">
           {group.skills.map((skill) => (
             <SkillRow key={skill.id} skill={skill} error={rowErrors[skill.id]} onOpen={onOpenSkill} onToggle={onToggle} />
           ))}
@@ -181,7 +180,7 @@ function SkillDetails({ skill, onClose, onToggle, onRemove, onUse }) {
   );
 }
 
-export default function SkillsPage({ confirm, intent, onUseSkill }) {
+export default function SkillsPage({ confirm, intent, onUseSkill, actions }) {
   const mounted = useMounted();
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -297,51 +296,43 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
   const cliOk = data?.cli?.available;
 
   return (
-    <div className="lib-pane">
-        <div className="lib">
-          <header className="lib-head">
-            <div className="lib-head-actions">
-              {skills.length > 0 && cliOk && (
-                <button type="button" className="btn btn-ghost" disabled={updating} onClick={checkUpdates}>
-                  {updating && <span className="spinner" />}{updating ? 'Checking…' : 'Check for updates'}
-                </button>
-              )}
-              <button type="button" className="btn btn-primary" onClick={() => setAdding('browse')}>{PLUS}Add a skill</button>
-            </div>
-          </header>
+    <>
+      <HeaderActions slot={actions}>
+        <MoreMenu label="More skill actions" items={[skills.length > 0 && cliOk && { label: updating ? 'Checking for updates…' : 'Check for updates', disabled: updating, onClick: checkUpdates }]} />
+        <button type="button" className="btn btn-primary" onClick={() => setAdding('browse')}>{PLUS}Add a skill</button>
+      </HeaderActions>
 
-          {notice && <div className={`lib-notice${notice.tone === 'bad' ? ' is-bad' : ''}`} role={notice.tone === 'bad' ? 'alert' : 'status'}>{notice.text}</div>}
-          {loadError && <div className="lib-error" role="alert">{loadError}</div>}
-          {!data && !loadError && <div className="lib-loading"><span className="spinner" /> One moment…</div>}
+      {notice && <div className={`lib-notice${notice.tone === 'bad' ? ' is-bad' : ''}`} role={notice.tone === 'bad' ? 'alert' : 'status'}>{notice.text}</div>}
+      {updating && !notice && <div className="lib-notice is-quiet" role="status">Checking your skills for updates…</div>}
+      {loadError && <div className="lib-error" role="alert">{loadError}</div>}
+      {!data && !loadError && <p className="set-empty">One moment…</p>}
 
-          {data && skills.length === 0 && (
-            <div className="lib-empty">
-              <h2>No skills yet</h2>
-              <p>A skill is a short set of instructions the AI follows for one kind of job, like turning rough notes into a tidy report. Type <kbd>/</kbd> in a chat to use one yourself.</p>
-              <div className="lib-empty-actions">
-                <button type="button" className="btn btn-primary" onClick={() => setAdding('browse')}>{SEARCH}Browse skills</button>
-                <button type="button" className="btn" onClick={() => setAdding('write')}>Write your own</button>
-              </div>
-            </div>
-          )}
-
-          {skills.length > 0 && <>
-            {skills.length > FILTER_AFTER && (
-              <label className="lib-filter">{SEARCH}<input type="search" aria-label="Filter your skills" placeholder="Filter your skills…" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
-            )}
-            <ul className="lib-list" aria-label="Your skills">
-              {groups.map((group) => (
-                <SkillGroup key={group.key} group={group} open={terms.length > 0 || openGroups.has(group.key)}
-                  onOpenChange={(value) => setGroupOpen(group.key, value)} error={groupErrors[group.key]} rowErrors={rowErrors}
-                  onOpenSkill={(item) => setOpenId(item.id)} onToggle={toggle} onToggleGroup={toggleGroup} />
-              ))}
-              {loose.map((skill) => (
-                <SkillRow key={skill.id} skill={skill} error={rowErrors[skill.id]} onOpen={(item) => setOpenId(item.id)} onToggle={toggle} />
-              ))}
-              {shown.length === 0 && <li className="lib-list-empty">No skills match “{filter.trim()}”.</li>}
-            </ul>
-          </>}
+      {data && skills.length === 0 && (
+        <div className="set-empty">
+          <p>No skills yet. A skill is a short set of instructions the AI follows for one kind of job, like turning rough notes into a tidy report. Type <kbd>/</kbd> in a chat to use one yourself.</p>
+          <div className="set-empty-actions">
+            <button type="button" className="btn" onClick={() => setAdding('browse')}>{SEARCH}Browse skills</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setAdding('write')}>Write your own</button>
+          </div>
         </div>
+      )}
+
+      {skills.length > 0 && <>
+        {skills.length > FILTER_AFTER && (
+          <label className="lib-filter">{SEARCH}<input type="search" aria-label="Filter your skills" placeholder="Filter your skills…" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
+        )}
+        <ul className="set-list" aria-label="Your skills">
+          {groups.map((group) => (
+            <SkillGroup key={group.key} group={group} open={terms.length > 0 || openGroups.has(group.key)}
+              onOpenChange={(value) => setGroupOpen(group.key, value)} error={groupErrors[group.key]} rowErrors={rowErrors}
+              onOpenSkill={(item) => setOpenId(item.id)} onToggle={toggle} onToggleGroup={toggleGroup} />
+          ))}
+          {loose.map((skill) => (
+            <SkillRow key={skill.id} skill={skill} error={rowErrors[skill.id]} onOpen={(item) => setOpenId(item.id)} onToggle={toggle} />
+          ))}
+        </ul>
+        {shown.length === 0 && <p className="set-empty">No skills match “{filter.trim()}”.</p>}
+      </>}
 
       {open && (
         <SkillDetails skill={open} onClose={() => setOpenId(null)} onToggle={toggle} onRemove={remove}
@@ -358,6 +349,6 @@ export default function SkillsPage({ confirm, intent, onUseSkill }) {
           onCreated={(skill) => { setAdding(null); say(`Made the ${skill.name} skill. Type /${skill.name} in a chat to use it.`); }}
         />
       )}
-    </div>
+    </>
   );
 }

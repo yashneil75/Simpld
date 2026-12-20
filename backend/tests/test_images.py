@@ -67,7 +67,7 @@ class ImagesTest(unittest.TestCase):
     def test_tool_images_leave_the_text_and_are_sized(self):
         big = "data:image/png;base64," + base64.b64encode(picture((2000, 2000))).decode()
         small = "data:image/png;base64," + base64.b64encode(picture((100, 50))).decode()
-        call = {"id": "c1", "function": {"name": "browser_screenshot"}}
+        call = {"id": "c1", "function": {"name": "browser_take_screenshot"}}
         message = tool_chat.tool_message(call, {"url": "https://example.com", "images": [big, small, "data:text/html,x"]})
         self.assertEqual(json.loads(message["content"]),
                          {"url": "https://example.com", "image_count": 2, "images_dropped": 1})

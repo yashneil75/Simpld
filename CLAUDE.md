@@ -105,7 +105,7 @@ a tool before the model answers, written into `tool_history` like a model call) 
   the notes live in the `memories` table of `conversations.db` and the person manages them in Settings → Memory
   (`/api/memory`, `MemoryPage.jsx`; the `memory_enabled` setting turns it all off). Every note is loaded into
   context, no retrieval: the provider's `preamble()` (an optional provider hook, collected as `Toolbox.preamble`)
-  is put at the very start of the system message by `tool_chat.events`, before the date and project lines, so the
+  is put in the system message by `tool_chat.events` right after the fixed system prompt (`backend/prompt.py`: identity and operating rules, naming the loaded model) and before the date and project lines, so the
   prompt prefix and its KV cache hold for the whole chat. The block is frozen per conversation: the notes at the
   chat's first turn are kept in the `conversation_memory` table (`start`; `known` is what the model has been told),
   and `memory.provider(store, conversation)` renders `start`. Notes the model changes are already in the chat as its
@@ -129,24 +129,38 @@ a tool before the model answers, written into `tool_history` like a model call) 
   `autoApprove`, `disabledTools`, `timeout` keys). Tools reach the model as `mcp__<server>__<tool>`
   within `MCP_TOOL_BUDGET` characters of schemas. Approval reads only the person's config, never
   anything a server sent. Tools only: no resources, prompts, sampling or OAuth.
-- `backend/browser.py`: the built-in browser tools (`browser_navigate`, `browser_snapshot`, `browser_click`,
-  `browser_type`, `browser_scroll`, `browser_screenshot`), only for a chat that exists and only in the
-  desktop app. Reading runs on its own; clicking and typing ask unless allow-all or "always allow". Each call
-  POSTs `{action, arguments, conversation}` to Electron's endpoint (`SIMPLD_BROWSER_URL`, Bearer
-  `SIMPLD_BROWSER_TOKEN`).
+- `backend/browser.py`: the browser tools are chrome-devtools-mcp's (Google's Puppeteer-based DevTools MCP,
+  pinned in the root `package.json`), offered as `browser_<tool>`, only for a chat that exists and only in the
+  desktop app. `browser.start` runs it as a built-in MCP server (`McpManager.start_builtin`: not saved, listed
+  or offered as `mcp__` tools) with Electron as Node, `--wsEndpoint` on Electron's bridge, and
+  `--no-usage-statistics --no-performance-crux` (never drop those). Reading runs on its own (`READING`);
+  anything else asks unless allow-all or "always allow"; a file path argument asks like the file tools.
+  Before each call (one chat at a time) it POSTs `{action: "focus", conversation}` to Electron's endpoint
+  (`SIMPLD_BROWSER_URL`, Bearer `SIMPLD_BROWSER_TOKEN`); the tokens are popped from the environment at import.
+  `frontend/src/components/browserTools.js` describes the tools in the activity list and approval card.
 - Skills carry a `group` (`skills._group`: their lock-file source, or the package a linked skill lives in);
   `PUT /api/skills/enabled` switches many at once. `frontend/src/components/skillGroups.js` groups two or
   more for the Skills page and the Tools menu.
 
-**Browser (Electron).** `electron/browser.cjs` gives each chat its own `<webview>` (`BrowserPanel.jsx`, rendered by `App.jsx` outside
-the workspace popup and laid over its body by CSS so the webview never moves in the DOM) in
+**Browser (Electron).** `electron/browser.cjs` gives each chat its own browser with tabs: one `<webview>` per
+tab (`BrowserPanel.jsx`, rendered by `App.jsx` outside the workspace popup and laid over its body by CSS so the
+webviews never move in the DOM; tabs behind the selected one stay laid out under it so they still paint), all in
 partition `persist:simpld-chat-<id>`; `will-attach-webview` rejects any other partition and locks
-webPreferences down. Actions run in the main process: page text in an isolated world with `data-simpld-ref`
-refs, real input events (with DOM fallbacks), and `capturePage` resized to 720p. A hidden chat's webview
-stays mounted behind the app (`.is-offstage`, in the viewport, so it still paints for screenshots).
-History is saved to `userData/browser-history/<id>.json` and restored with `navigationHistory.restore`,
-which only works on a webview that has loaded nothing, so a chat with saved history attaches without its
-`about:blank` src. Session cookies get a 30-day expiry so sign-ins survive restarts. Deleting a chat calls
+webPreferences down (and turns background throttling off: the AI works in tabs out of sight). Each tab's
+webview starts on `about:blank#simpld-tab=<id>`: `will-attach-webview` reads the id and swaps in the real first
+page (or none, to restore), and `did-attach-webview`, which follows it synchronously, registers the tab.
+`electron/cdp-bridge.cjs` is a DevTools
+browser endpoint (WebSocket on the same 127.0.0.1 port, Bearer `SIMPLD_BROWSER_CDP_TOKEN`, no remote-debugging
+port) that answers Puppeteer's browser-level `Target.*` commands itself and passes page sessions to each tab's
+`webContents.debugger`; its pages are the focused chat's tabs only, and each new connection gets fresh debugger
+sessions. CDP key input does nothing in an unfocused webview, so `Input.dispatchKeyEvent`/`insertText` are sent
+with `sendInputEvent`; viewport screenshots use `capturePage`; `Page.bringToFront` selects the tab in the panel.
+When an AI click gives an out-of-sight tab keyboard focus, `BrowserPanel.jsx` hands it back. New tabs (from `new_page` or a page's
+`window.open`) are asked of the renderer (`browser:new-tab`). A hidden chat's browser stays mounted behind the
+app (`.is-offstage`, in the viewport, so it still paints for screenshots). Tabs and their history are saved to
+`userData/browser-history/<id>.json` (`{active, tabs: [{id, index, entries}]}`) and restored with
+`navigationHistory.restore`, which only works on a webview that has loaded nothing, so a restored tab attaches
+with no src. Session cookies get a 30-day expiry so sign-ins survive restarts. Deleting a chat calls
 `browser:forget`; at start `browser:prune` drops the history and partitions of chats that are gone.
 
 **Persistence.** Everything lives under `SIMPLD_MODEL_DIR` (default `~/.simpld`): model weights (one folder
@@ -158,7 +172,7 @@ finished shards when a later one fails.
 **Frontend.** `frontend/src/api.js` wraps the backend's `/api/*` routes; `App.jsx` owns state. There is no
 sidebar: the window is one chat pane with a top bar whose right-hand menu (`AppMenu.jsx`) opens popups
 (`Popup.jsx`, a div overlay, not a native `<dialog>`): `ChatsPopup` (search, Ctrl+K), `Workspace.jsx` (Running,
-Files, Changes, Browser tabs) and `SettingsPage.jsx` (General, Updates, Models, Skills, Connectors; Ctrl+,).
+Files, Changes, Browser tabs) and `SettingsPage.jsx` (General with the version and updates, Models, Memory, Skills, Connectors; Ctrl+,). Every settings page is built from `SettingsBits.jsx`: flat `Section`s of `set-row` rows, page actions put in the header with `HeaderActions` (the primary button, plus a `MoreMenu` for the rest).
 `SkillsPage`/`ConnectorsPage` render inside Settings over `/api/skills` and `/api/mcp`. The composer card holds
 the tools (+), model and effort pickers; the folder and permission pickers sit under it. `EffortMenu.jsx`
 renders the per-model reasoning levels from `/api/models` `tiers`; model fit labels come from

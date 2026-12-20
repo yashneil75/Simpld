@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
 import AddConnectorDialog from './AddConnectorDialog.jsx';
-import { Gallery, statusOf, whereOf } from './ConnectorBits.jsx';
+import { statusOf, whereOf } from './ConnectorBits.jsx';
 import { joinArgs, readConfig } from './connectorCatalog.js';
+import { HeaderActions } from './SettingsBits.jsx';
 import { BIN, CHEVRON, EDIT, PLUS } from './icons.jsx';
 
 const POLL_MS = 1500;
@@ -28,14 +29,12 @@ function summary(server) {
 }
 
 function ToolRow({ server, tool, onChange }) {
-  const title = typeof tool.title === 'string' && tool.title.trim() && tool.title.trim().toLowerCase() !== toolName(tool).toLowerCase() ? tool.title.trim() : null;
   const always = server.auto_approve || tool.auto;
   const label = toolName(tool);
   return (
     <li className={`tool-row${tool.enabled ? '' : ' is-off'}`}>
       <div className="tool-text">
         <div className="tool-name">{label}</div>
-        {title && <div className="tool-title">The connector calls this “{title}”</div>}
         {tool.description && <div className="tool-desc" title={tool.description}>{tool.description}</div>}
         {tool.omitted && tool.enabled && <div className="tool-warn">Not being sent to the AI right now, because too many tools are on. Turn off ones you don’t need.</div>}
       </div>
@@ -58,22 +57,22 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
   const technical = server.transport === 'stdio' ? joinArgs(config.command ? [config.command, ...config.args] : config.args) : config.url;
   const broken = server.state === 'failed' || server.state === 'needs_auth';
   return (
-    <li className={`lib-row conn-row${open ? ' is-open' : ''}`} id={`conn-${server.name}`}>
-      <div className="conn-head">
-        <button type="button" className="lib-row-main" aria-expanded={open} aria-controls={bodyId} onClick={onToggleOpen}>
-          <span className="lib-row-text">
-            <span className="lib-row-title"><span className="lib-row-name">{server.name}</span></span>
-            <span className={`lib-row-desc is-one-line conn-summary is-${status.tone}`}>
+    <li className={`set-group${open ? ' is-open' : ''}`} id={`conn-${server.name}`}>
+      <div className="set-row is-clickable">
+        <button type="button" className="set-row-main" aria-expanded={open} aria-controls={bodyId} onClick={onToggleOpen}>
+          <span className="set-row-text">
+            <span className="set-row-title">{server.name}</span>
+            <span className={`set-row-desc conn-summary is-${status.tone}`}>
               <span className="sr-only">{status.label}. </span>{summary(server)}
             </span>
           </span>
           {CHEVRON}
         </button>
-        <span className="lib-row-side">
+        <span className="set-row-side">
           <input className="switch" type="checkbox" role="switch" aria-label={`Turn ${server.name} on`} checked={server.enabled} onChange={(event) => onEnable(event.target.checked)} />
         </span>
       </div>
-      {error && !open && <div className="conn-row-error" role="alert">{error}</div>}
+      {error && !open && <div className="set-row-error conn-row-error" role="alert">{error}</div>}
       {open && (
         <div className="conn-body" id={bodyId}>
           {error && <div className="lib-error" role="alert">{error}</div>}
@@ -86,17 +85,14 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
               </span>
             </div>
           )}
-          {server.state === 'connecting' && (
-            <div className="lib-loading"><span className="spinner" /> {server.transport === 'stdio' ? 'Starting it up. The first time can take a minute while it downloads.' : 'Connecting to it now.'}</div>
-          )}
-          {server.state === 'disabled' && <p className="lib-muted">This connector is off, so the AI can’t use it. Turn it on with the switch above.</p>}
+          {server.state === 'connecting' && server.transport === 'stdio' && <p className="lib-muted">The first start can take a minute while it downloads.</p>}
 
           {tools.length > 0 && (
             <>
               <label className="always-row">
                 <span className="always-text">
                   <span className="always-title">Always allow everything from {server.name}</span>
-                  <span className="always-hint">Simpld uses its tools without asking you first. Leave this off for connectors that can change, delete or send things.</span>
+                  <span className="always-hint">Leave off for connectors that can change, delete or send things.</span>
                 </span>
                 <input className="switch" type="checkbox" role="switch" checked={server.auto_approve} onChange={(event) => onAutoApprove(event.target.checked)} />
               </label>
@@ -128,7 +124,7 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
   );
 }
 
-export default function ConnectorsPage({ confirm, intent }) {
+export default function ConnectorsPage({ confirm, intent, actions }) {
   const mounted = useMounted();
   const [data, setData] = useState(null);
   const [pollError, setPollError] = useState('');
@@ -274,56 +270,45 @@ export default function ConnectorsPage({ confirm, intent }) {
   const taken = servers.map((server) => server.name);
 
   return (
-    <div className="lib-pane">
-        <div className="lib">
-          <header className="lib-head">
-            <div className="lib-head-actions">
-              <button type="button" className="btn btn-primary" onClick={() => setDialog({ start: 'choose' })}>{PLUS}Add a connector</button>
-            </div>
-          </header>
+    <>
+      <HeaderActions slot={actions}>
+        <button type="button" className="btn btn-primary" onClick={() => setDialog({ start: 'choose' })}>{PLUS}Add a connector</button>
+      </HeaderActions>
 
-          {notice && <div className="lib-notice" role="status">{notice}</div>}
-          {pollError && <div className="lib-error" role="alert">{pollError}</div>}
-          {data?.error && <div className="lib-error" role="alert">{data.error}</div>}
-          {!data && !pollError && <div className="lib-loading"><span className="spinner" /> One moment…</div>}
+      {notice && <div className="lib-notice" role="status">{notice}</div>}
+      {pollError && <div className="lib-error" role="alert">{pollError}</div>}
+      {data?.error && <div className="lib-error" role="alert">{data.error}</div>}
+      {!data && !pollError && <p className="set-empty">One moment…</p>}
 
-          {data && servers.length === 0 && (
-            <div className="lib-empty is-gallery">
-              <h2>No connectors yet</h2>
-              <p>A connector gives the AI a new ability, like reading your files or searching a service. Start with one of these, or set up your own.</p>
-              <Gallery onPick={(item) => setDialog({ start: `popular:${item.id}` })} />
-              <button type="button" className="btn btn-ghost" onClick={() => setDialog({ start: 'choose' })}>Set up a different one</button>
-            </div>
-          )}
+      {data && servers.length === 0 && <p className="set-empty">No connectors yet.</p>}
 
-          {servers.length > 0 && (
-            <ul className="lib-list" aria-label="Your connectors">
-              {servers.map((server) => {
-                const { name } = server;
-                return (
-                  <ConnectorRow
-                    key={name}
-                    server={server}
-                    configPath={data?.config_path}
-                    open={expanded.includes(name)}
-                    onToggleOpen={() => setExpanded((current) => (current.includes(name) ? current.filter((item) => item !== name) : [...current, name]))}
-                    error={rowErrors[name]}
-                    retrying={retrying.includes(name)}
-                    onEnable={(value) => change(name, `${name}|enabled`, value, () => api.setMcpEnabled(name, value))}
-                    onAutoApprove={(value) => change(name, `${name}|auto`, value, () => api.setMcpAutoApprove(name, value))}
-                    onTool={(tool, patch) => {
-                      const [field, value] = Object.entries(patch)[0];
-                      change(name, `${name}|tool|${tool}|${field}`, value, () => api.setMcpTool(name, tool, patch));
-                    }}
-                    onRetry={() => retry(server)}
-                    onEdit={() => setDialog({ editing: (data?.servers ?? []).find((item) => item.name === name) ?? server })}
-                    onRemove={() => remove(server)}
-                  />
-                );
-              })}
-            </ul>
-          )}
-        </div>
+      {servers.length > 0 && (
+        <ul className="set-list" aria-label="Your connectors">
+          {servers.map((server) => {
+            const { name } = server;
+            return (
+              <ConnectorRow
+                key={name}
+                server={server}
+                configPath={data?.config_path}
+                open={expanded.includes(name)}
+                onToggleOpen={() => setExpanded((current) => (current.includes(name) ? current.filter((item) => item !== name) : [...current, name]))}
+                error={rowErrors[name]}
+                retrying={retrying.includes(name)}
+                onEnable={(value) => change(name, `${name}|enabled`, value, () => api.setMcpEnabled(name, value))}
+                onAutoApprove={(value) => change(name, `${name}|auto`, value, () => api.setMcpAutoApprove(name, value))}
+                onTool={(tool, patch) => {
+                  const [field, value] = Object.entries(patch)[0];
+                  change(name, `${name}|tool|${tool}|${field}`, value, () => api.setMcpTool(name, tool, patch));
+                }}
+                onRetry={() => retry(server)}
+                onEdit={() => setDialog({ editing: (data?.servers ?? []).find((item) => item.name === name) ?? server })}
+                onRemove={() => remove(server)}
+              />
+            );
+          })}
+        </ul>
+      )}
 
       {dialog && (
         <AddConnectorDialog
@@ -340,6 +325,6 @@ export default function ConnectorsPage({ confirm, intent }) {
           }}
         />
       )}
-    </div>
+    </>
   );
 }

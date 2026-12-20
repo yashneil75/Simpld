@@ -110,7 +110,8 @@ class MemoryTest(unittest.TestCase):
         manager = Manager()
         asyncio.run(run_events(manager, self.toolbox(), current_date="2026-12-05"))
         system = manager.seen[0]["history"][0]["content"]
-        self.assertTrue(system.startswith("# Memory"))
+        self.assertTrue(system.startswith("You are Simpld"))  # the fixed system prompt, then memory
+        self.assertLess(system.index("You are Simpld"), system.index("# Memory"))
         self.assertLess(system.index("[1] Name: Sam"), system.index("Current date: 2026-12-05."))
         self.assertTrue({tool["function"]["name"] for tool in manager.seen[0]["tools"]} >= memory.NAMES)
 
@@ -228,7 +229,7 @@ class MemoryTest(unittest.TestCase):
     def test_with_no_memory_provider_the_prompt_is_unchanged(self):
         manager = Manager()
         asyncio.run(run_events(manager, Toolbox(), current_date="2026-12-05"))
-        self.assertTrue(manager.seen[0]["history"][0]["content"].startswith("Current date"))
+        self.assertNotIn("# Memory", manager.seen[0]["history"][0]["content"])
 
     def test_an_empty_memory_still_explains_itself(self):
         self.assertIn("none yet", self.toolbox().preamble)

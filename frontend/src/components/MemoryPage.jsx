@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
+import { HeaderActions, MoreMenu, Row, Section } from './SettingsBits.jsx';
+import { PLUS } from './icons.jsx';
 
 const number = (value) => value.toLocaleString();
 
@@ -8,7 +10,7 @@ const number = (value) => value.toLocaleString();
  * The AI adds, rewrites and deletes them itself (backend/memory.py); here the
  * person can read every one, change or delete any of them, add their own, or
  * switch memory off. Notes live on this computer. */
-export default function MemoryPage({ confirm }) {
+export default function MemoryPage({ confirm, actions }) {
   const mounted = useMounted();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -70,73 +72,72 @@ export default function MemoryPage({ confirm }) {
     }
   }
 
-  if (!data) return error ? <div className="lib-error" role="alert">{error}</div> : <div className="lib-loading"><span className="spinner" /> One moment…</div>;
+  if (!data) return error ? <div className="lib-error" role="alert">{error}</div> : <div className="set-empty">One moment…</div>;
 
   const { memories, enabled, tokens, limit, max_chars: maxChars } = data;
   const over = tokens > limit;
 
   return (
-    <div className="memory">
-      <div className="setting-card">
-        <label className="setting-row is-toggle">
-          <div>
-            <div className="setting-title">Remember things between chats</div>
-            <div className="setting-sub">The AI saves short notes about you and reads them at the start of every chat. They stay on this computer.</div>
-          </div>
-          <input className="switch" type="checkbox" role="switch" checked={enabled} onChange={(event) => toggle(event.target.checked)} />
-        </label>
-      </div>
+    <>
+      <HeaderActions slot={actions}>
+        <MoreMenu label="More memory actions" items={[memories.length > 0 && { label: 'Delete all memories', danger: true, disabled: busy, onClick: clearAll }]} />
+      </HeaderActions>
 
       {error && <div className="lib-error" role="alert">{error}</div>}
 
-      <form className="memory-add" onSubmit={add}>
-        <input type="text" aria-label="Add a memory" placeholder="Add a note, like “Prefers short answers”" value={draft} maxLength={maxChars}
-          onChange={(event) => setDraft(event.target.value)} />
-        <button type="submit" className="btn" disabled={busy || !draft.trim()}>Add</button>
-      </form>
+      <Section>
+        <ul className="set-list">
+          <li><Row as="label" className="is-toggle" title="Remember things between chats" desc="Notes stay on this computer." wrap>
+            <input className="switch" type="checkbox" role="switch" checked={enabled} onChange={(event) => toggle(event.target.checked)} />
+          </Row></li>
+        </ul>
+      </Section>
 
-      {memories.length === 0 ? (
-        <div className="lib-empty">
-          <h2>Nothing remembered yet</h2>
-          <p>As you chat, the AI saves things worth knowing next time. You can also add notes yourself above, or tell it “remember that…”.</p>
-        </div>
-      ) : (
-        <>
-          <ul className={`lib-list memory-list${enabled ? '' : ' is-off'}`} aria-label="Memories">
-            {memories.map((item) => (
-              <li key={item.id} className="memory-row">
-                {editing?.id === item.id ? (
-                  <form className="memory-edit" onSubmit={save}>
-                    <input ref={editor} type="text" aria-label="Edit memory" value={editing.text} maxLength={maxChars}
-                      onChange={(event) => setEditing({ id: item.id, text: event.target.value })}
-                      onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setEditing(null); } }} />
-                    <button type="submit" className="btn btn-small btn-primary" disabled={busy || !editing.text.trim()}>Save</button>
-                    <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
-                  </form>
-                ) : (
-                  <>
-                    <span className="memory-text">{item.text}</span>
-                    <span className="memory-actions">
-                      <button type="button" className="link-btn" onClick={() => setEditing({ id: item.id, text: item.text })}>Edit</button>
-                      <button type="button" className="link-btn is-danger" disabled={busy} onClick={() => act(() => api.removeMemory(item.id))}>Delete</button>
-                    </span>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-          {!enabled && <p className="lib-muted">Memory is off, so the AI isn’t saving or reading these notes. They’re kept until you turn it back on.</p>}
-          <div className="memory-foot">
-            <div className="memory-usage">
-              <div className="memory-meter" role="img" aria-label={`About ${number(tokens)} of ${number(limit)} tokens used`}>
-                <span className={over ? 'is-over' : ''} style={{ width: `${Math.min(100, (100 * tokens) / limit)}%` }} />
-              </div>
-              <span>About {number(tokens)} of {number(limit)} tokens{over ? ' · over the limit, so the AI will merge and trim notes as it goes' : ''}</span>
-            </div>
-            <button type="button" className="link-btn is-danger" disabled={busy} onClick={clearAll}>Delete all</button>
-          </div>
-        </>
-      )}
-    </div>
+      <Section label="Notes" aside={memories.length > 0 && (
+        <span className="memory-usage">
+          <span className="memory-meter" role="img" aria-label={`About ${number(tokens)} of ${number(limit)} tokens used`}>
+            <span className={over ? 'is-over' : ''} style={{ width: `${Math.min(100, (100 * tokens) / limit)}%` }} />
+          </span>
+          About {number(tokens)} of {number(limit)} tokens
+        </span>
+      )}>
+        {over && <p className="set-note">Over the limit, so the AI will merge and trim notes as it goes.</p>}
+        {!enabled && memories.length > 0 && <p className="set-note">Memory is off, so the AI isn’t saving or reading these notes. They’re kept until you turn it back on.</p>}
+        <ul className={`set-list${enabled ? '' : ' is-off'}`} aria-label="Memories">
+          <li className="set-row is-input">
+            <form className="set-add" onSubmit={add}>
+              {PLUS}
+              <input type="text" aria-label="Add a memory" placeholder="Add a note, like “Prefers short answers”" value={draft} maxLength={maxChars}
+                onChange={(event) => setDraft(event.target.value)} />
+              {draft.trim() && <button type="submit" className="btn btn-small btn-primary" disabled={busy}>Add</button>}
+            </form>
+          </li>
+          {memories.map((item) => (
+            <li key={item.id} className="set-row">
+              {editing?.id === item.id ? (
+                <form className="set-add is-editing" onSubmit={save}>
+                  <input ref={editor} type="text" aria-label="Edit memory" value={editing.text} maxLength={maxChars}
+                    onChange={(event) => setEditing({ id: item.id, text: event.target.value })}
+                    onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setEditing(null); } }} />
+                  <button type="submit" className="btn btn-small btn-primary" disabled={busy || !editing.text.trim()}>Save</button>
+                  <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+                </form>
+              ) : (
+                <>
+                  <span className="set-row-text"><span className="set-row-body">{item.text}</span></span>
+                  <span className="set-row-side is-hover">
+                    <button type="button" className="link-btn" onClick={() => setEditing({ id: item.id, text: item.text })}>Edit</button>
+                    <button type="button" className="link-btn is-danger" disabled={busy} onClick={() => act(() => api.removeMemory(item.id))}>Delete</button>
+                  </span>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        {memories.length === 0 && (
+          <p className="set-empty">Nothing saved yet. As you chat, the AI saves things worth knowing next time. You can add notes here too, or tell it “remember that…”.</p>
+        )}
+      </Section>
+    </>
   );
 }

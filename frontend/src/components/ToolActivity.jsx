@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BROWSER, EDIT, FILE, GLOBE, IDEA, MEMORY, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { describeBrowser, isBrowserTool, liveBrowser } from './browserTools.js';
 
 /* The "work" block above an answer: a summary pill ("Edited app.py, ran
  * 2 commands +4 −1") that opens into the list of steps. Each step reads
@@ -11,12 +12,10 @@ import remarkGfm from 'remark-gfm';
 const ICONS = {
   search_web: SEARCH, web_fetch: GLOBE, read_file: FILE, write_file: EDIT, edit_file: EDIT,
   shell: TERMINAL, background_output: TERMINAL, stop_background: TERMINAL,
-  browser_navigate: BROWSER, browser_snapshot: BROWSER, browser_click: BROWSER, browser_type: BROWSER,
-  browser_scroll: BROWSER, browser_screenshot: BROWSER,
   add_memory: MEMORY, update_memory: MEMORY, delete_memory: MEMORY,
 };
 const isMemory = (run) => run.name?.endsWith('_memory');
-const isBrowser = (run) => run.name?.startsWith('browser_');
+const isBrowser = (run) => isBrowserTool(run.name);
 
 // What a skill or connector call is, from the backend's `display` when it sent
 // one. Older saved messages and "composing" events may not have it, so fall
@@ -96,18 +95,9 @@ function describe(run) {
     case 'add_memory': return { verb: 'Remembered', target: clip(args.text, 120), title: args.text };
     case 'update_memory': return { verb: 'Updated a memory:', target: clip(args.text, 120), title: args.text };
     case 'delete_memory': return { verb: 'Forgot', target: run.result?.text ? clip(run.result.text, 120) : `memory ${args.id}` };
-    case 'browser_navigate': return ['back', 'forward'].includes(args.url) ? { verb: 'Went', target: args.url } : { verb: 'Opened', target: host(args.url), title: args.url };
-    case 'browser_snapshot': return { verb: 'Read', target: host(run.result?.url) || 'the page' };
-    case 'browser_click': return { verb: 'Clicked', target: browserTarget(run) };
-    case 'browser_type': return { verb: 'Typed into', target: browserTarget(run) };
-    case 'browser_scroll': return { verb: 'Scrolled', target: args.direction || 'down' };
-    case 'browser_screenshot': return { verb: 'Looked at', target: host(run.result?.url) || 'the page' };
-    default: return { verb: 'Used', target: run.name };
+    default: return isBrowser(run) ? describeBrowser(run) : { verb: 'Used', target: run.name };
   }
 }
-
-// A clicked or typed-into element, by its ref.
-const browserTarget = (run) => (run.arguments?.ref ? `element ${run.arguments.ref}` : 'the page');
 
 // What the model is doing right now, for the line under a streaming answer.
 const LIVE = {
@@ -119,17 +109,11 @@ const LIVE = {
   web_fetch: (t) => (t ? `Fetching ${host(t)}` : 'Fetching a page'),
   background_output: () => 'Checking on a program',
   stop_background: () => 'Stopping a program',
-  browser_navigate: (t) => (t && !['back', 'forward'].includes(t) ? `Opening ${host(t)}` : 'Browsing'),
   add_memory: () => 'Saving to memory',
   update_memory: () => 'Updating memory',
   delete_memory: () => 'Updating memory',
-  browser_snapshot: () => 'Reading the page',
-  browser_click: () => 'Clicking on the page',
-  browser_type: () => 'Typing on the page',
-  browser_scroll: () => 'Scrolling the page',
-  browser_screenshot: () => 'Looking at the page',
 };
-const TARGET_ARG = { read_file: 'path', write_file: 'path', edit_file: 'path', shell: 'command', search_web: 'query', web_fetch: 'url', browser_navigate: 'url' };
+const TARGET_ARG = { read_file: 'path', write_file: 'path', edit_file: 'path', shell: 'command', search_web: 'query', web_fetch: 'url' };
 
 function extensionStatus(info) {
   return info.kind === 'skill' ? `Loading the ${info.skill} skill` : `Using ${toolLabel(info)} from ${info.server}`;
@@ -141,12 +125,14 @@ export function liveStatus({ runs = [], composing, thinkingOpen, answer }) {
   if (running) {
     const info = extensionOf(running);
     if (info) return `${extensionStatus(info)}…`;
+    if (isBrowser(running)) return `${liveBrowser(running.name, running.arguments)}…`;
     return `${(LIVE[running.name] ?? (() => 'Working'))(running.arguments?.[TARGET_ARG[running.name]])}…`;
   }
   if (composing) {
     // For a skill the target is the skill's name.
     const info = composing.name ? extension(composing.name, composing.display, { name: composing.target }) : null;
     if (info) return `${extensionStatus(info)}…`;
+    if (isBrowserTool(composing.name)) return `${liveBrowser(composing.name)}…`;
     return composing.name ? `${(LIVE[composing.name] ?? (() => 'Getting a tool ready'))(composing.target)}…` : 'Getting a tool ready…';
   }
   if (thinkingOpen || !answer) return 'Thinking…';
@@ -286,12 +272,11 @@ function Step({ run }) {
   const info = extensionOf(run);
   const expandable = hasDetail(run);
   const label = <>
-    {ICONS[run.name] ?? (info?.kind === 'mcp' ? PLUG : info?.kind === 'skill' ? SKILL : IDEA)}
+    {ICONS[run.name] ?? (isBrowser(run) ? BROWSER : info?.kind === 'mcp' ? PLUG : info?.kind === 'skill' ? SKILL : IDEA)}
     <span className="work-text"><span className="work-verb">{verb}</span>{' '}
     <span className={`work-target${code ? ' is-code' : ''}`} title={title}>{target}</span>
     {extra && <span className="work-verb">{extra}</span>}</span>
     <Counts add={add} del={del} />
-    {run.status === 'running' && <span className="spinner work-spinner" />}
     {STATUS[run.status] && <span className={`work-status is-${run.status}`}>{STATUS[run.status]}</span>}
     {expandable && <Chevron open={open} />}
   </>;
@@ -310,27 +295,28 @@ function Thinking({ content, live }) {
     <button type="button" className="work-step-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       {IDEA}
       <span className="work-text"><span className="work-verb">{live ? 'Thinking' : 'Thought'}</span></span>
-      {live && <span className="spinner work-spinner" />}
       <Chevron open={open} />
     </button>
     {open && <div className="work-step-body work-thinking"><Markdown>{content}</Markdown></div>}
   </li>;
 }
 
-export default function ToolActivity({ runs = [], thinking = '', streaming = false, thinkingOpen = false }) {
+export default function ToolActivity({ runs = [], thinking = '', streaming = false, thinkingOpen = false, status = null, statusTitle }) {
   const [open, setOpen] = useState(false);
   if (!runs.length && !thinking) return null;
   const tools = runs.filter((run) => run.type !== 'message');
   const add = tools.reduce((sum, run) => sum + (describe(run).add ?? 0), 0);
   const del = tools.reduce((sum, run) => sum + (describe(run).del ?? 0), 0);
-  const title = summarize(runs, !!thinking) || 'Thinking';
+  // While streaming, the header is the one live indicator: it names what is happening now.
+  const live = streaming && status;
+  const waiting = runs.some((run) => run.status === 'awaiting_permission');
+  const title = live ? status : summarize(runs, !!thinking) || 'Thinking';
   const clean = (text) => text.replace(/<\/?(?:think|thinking)>/g, '\n\n');
   return <div className={`work${open ? ' is-open' : ''}`}>
     <button type="button" className="work-summary" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       {summaryIcon(tools)}
-      <span>{title}</span>
+      <span className={live && !waiting ? 'shimmer' : undefined} role={live ? 'status' : undefined} title={live ? statusTitle : undefined}>{title}</span>
       <Counts add={add} del={del} />
-      {streaming && <span className="spinner" />}
       <Chevron open={open} />
     </button>
     {open && <ul className="work-steps">

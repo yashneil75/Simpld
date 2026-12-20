@@ -12,6 +12,7 @@ import httpx
 from backend import app as backend
 from backend import config, local_tools, tool_chat
 from backend.model import _qwen_call
+from backend.prompt import system_prompt
 from backend.store import Store
 from backend import toolbox as toolbox_module
 from backend.toolbox import Toolbox
@@ -257,7 +258,7 @@ class ToolLoopTest(unittest.IsolatedAsyncioTestCase):
         await run_events(plain, Toolbox(), current_date="2026-12-05")
         await run_events(with_notes, Toolbox([FakeProvider(instructions="Skills you can load:\n- docs")]), current_date="2026-12-05")
         system = plain.seen[0]["history"][0]["content"]
-        self.assertEqual(system, "Current date: 2026-12-05.\nCurrent project directory: .. Tool permissions: read_only. "
+        self.assertEqual(system, system_prompt() + "\n\nCurrent date: 2026-12-05.\nCurrent project directory: .. Tool permissions: read_only. "
                                  "If a tool is denied, respect the decision and do not retry the action through another tool.")
         self.assertEqual(with_notes.seen[0]["history"][0]["content"], system + "\n\nSkills you can load:\n- docs")
 

@@ -45,6 +45,7 @@ async def lifespan(_app):
     try:
         # Returns at once; connectors come up in the background.
         await mcp_manager.start()
+        browser.start(mcp_manager)  # the browser tools: a built-in server, in the desktop app only
         yield
     finally:
         await asyncio.to_thread(processes.stop_all)
@@ -222,7 +223,7 @@ async def _tool_providers(project: str, conversation: int | None = None) -> list
     # the event loop. The connectors' snapshot is taken on the loop that owns them.
     found = await asyncio.to_thread(skills.provider, store, project)
     # Each chat has its own browser, so the browser tools act on this chat's.
-    return [memory.provider(store, conversation), browser.provider(store, lambda: manager.sees_images, conversation), found,
+    return [memory.provider(store, conversation), browser.provider(store, mcp_manager, lambda: manager.sees_images, conversation), found,
             mcp_manager.provider(MCP_TOOL_BUDGET)]
 
 

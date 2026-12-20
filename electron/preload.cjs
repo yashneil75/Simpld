@@ -36,6 +36,20 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.on('browser:open', listener);
     return () => ipcRenderer.removeListener('browser:open', listener);
   },
+  // A chat's tabs: the saved ones to open with, and each tab's webview once attached.
+  browserTabs: (conversation) => ipcRenderer.invoke('browser:tabs', conversation),
+  browserTabClosed: (conversation, tab) => ipcRenderer.invoke('browser:tab-closed', conversation, tab),
+  browserTabSelected: (conversation, tab) => ipcRenderer.invoke('browser:tab-selected', conversation, tab),
+  // The AI opens, closes and switches tabs: (conversation, tab, url, background).
+  onBrowserTab: (callback) => {
+    const listeners = {
+      'browser:new-tab': (_event, conversation, tab, url, background) => callback('new', conversation, tab, url, background),
+      'browser:close-tab': (_event, conversation, tab) => callback('close', conversation, tab),
+      'browser:select-tab': (_event, conversation, tab) => callback('select', conversation, tab),
+    };
+    for (const [name, listener] of Object.entries(listeners)) ipcRenderer.on(name, listener);
+    return () => { for (const [name, listener] of Object.entries(listeners)) ipcRenderer.removeListener(name, listener); };
+  },
   onUpdateStatus: (callback) => {
     const listener = (_event, status) => callback(status);
     ipcRenderer.on('update:status', listener);

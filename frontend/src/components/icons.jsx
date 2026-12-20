@@ -221,3 +221,11 @@ export const CARET = (
     <path d="m7 10 5 5 5-5" />
   </svg>
 );
+
+export const MORE = (
+  <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+    <circle cx="5" cy="12" r="1.7" />
+    <circle cx="12" cy="12" r="1.7" />
+    <circle cx="19" cy="12" r="1.7" />
+  </svg>
+);

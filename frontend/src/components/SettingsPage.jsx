@@ -5,14 +5,12 @@ import PageBoundary from './PageBoundary.jsx';
 import SkillsPage from './SkillsPage.jsx';
 import ConnectorsPage from './ConnectorsPage.jsx';
 import MemoryPage from './MemoryPage.jsx';
-import { CHECK, CHIP, DOWNLOAD, GEAR, MEMORY, PLUG, SKILL } from './icons.jsx';
+import { Row, Section } from './SettingsBits.jsx';
+import { CHECK, CHIP, GEAR, MEMORY, PLUG, SKILL } from './icons.jsx';
 
-const groups = [
-  ['App', [['General', GEAR], ['Updates', DOWNLOAD]]],
-  ['AI', [['Models', CHIP], ['Memory', MEMORY], ['Skills', SKILL], ['Connectors', PLUG]]],
-];
-const tabTitles = { General: 'General', Models: 'Models', Memory: 'Memory', Skills: 'Skills', Connectors: 'Connectors', Updates: 'Updates' };
+const tabs = [['General', GEAR], ['Models', CHIP], ['Memory', MEMORY], ['Skills', SKILL], ['Connectors', PLUG]];
 const tabSubtitles = {
+  General: 'How Simpld looks and behaves.',
   Models: 'Simpld runs on this computer, so your chats stay private.',
   Memory: 'Short notes the AI keeps about you, so you don’t have to repeat yourself.',
   Skills: 'Instructions that teach the AI a job, done your way.',
@@ -61,34 +59,13 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
   const size = formatSize(model.size_bytes ?? model.remote_bytes);
 
   return (
-    <div className={`model-row${current ? ' is-current' : ''}`}>
-      <div className="model-row-main">
-        <div className="model-row-title">{model.label}</div>
-        <p className="model-row-desc">{model.description}</p>
-        <p className="model-row-facts">
+    <li className={`set-row is-top${current ? ' is-current' : ''}`}>
+      <div className="set-row-text">
+        <span className="set-row-title">{model.label}</span>
+        <span className="set-row-desc is-wrap">{model.description}</span>
+        <span className="set-row-facts">
           <span>{model.downloaded ? `${size} on disk` : `${size} download`}</span>
           {compat && compat[1] !== 'compatible' && <span className={`fit is-${compat[1]}`}>{compat[0]}</span>}
-        </p>
-
-        {downloading && (
-          <div className="progress-block">
-            <div className="progress" role="progressbar" aria-label="Model download" aria-valuenow={percent}>
-              <div className="progress-fill" style={{ width: `${percent ?? 0}%` }} />
-            </div>
-            <div className="progress-label">
-              {download.total
-                ? `${percent}% · ${formatSize(download.downloaded)} of ${formatSize(download.total)}`
-                : formatSize(download.downloaded)}
-            </div>
-          </div>
-        )}
-        {download?.status === 'error' && !model.downloaded && (
-          <div className="progress-error" role="alert">{download.error || 'The download didn’t work. Check your internet and try again.'}</div>
-        )}
-        {download?.status === 'cancelled' && !model.downloaded && <div className="progress-error">Download stopped</div>}
-        {phase === 'failed' && library.error && <div className="progress-error" role="alert">{library.error}</div>}
-
-        <div className="model-row-links">
           <button type="button" className="link-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? 'Hide details' : 'Details'}
           </button>
@@ -101,7 +78,26 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
               Remove
             </button>
           )}
-        </div>
+        </span>
+
+        {downloading && (
+          <span className="progress-block">
+            <span className="progress" role="progressbar" aria-label="Model download" aria-valuenow={percent}>
+              <span className="progress-fill" style={{ width: `${percent ?? 0}%` }} />
+            </span>
+            <span className="progress-label">
+              {download.total
+                ? `${percent}% · ${formatSize(download.downloaded)} of ${formatSize(download.total)}`
+                : formatSize(download.downloaded)}
+            </span>
+          </span>
+        )}
+        {download?.status === 'error' && !model.downloaded && (
+          <span className="progress-error" role="alert">{download.error || 'The download didn’t work. Check your internet and try again.'}</span>
+        )}
+        {download?.status === 'cancelled' && !model.downloaded && <span className="progress-error">Download stopped</span>}
+        {phase === 'failed' && library.error && <span className="progress-error" role="alert">{library.error}</span>}
+
         {expanded && (
           <dl className="model-details">
             <dt>Memory</dt><dd>{model.min_ram_gb} GB RAM, or {model.min_vram_gb} GB on a graphics card</dd>
@@ -114,10 +110,9 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
         )}
       </div>
 
-      <div className="model-row-side">
-        {(loading || downloading) && <span className="spinner" />}
-        {working && <span className="model-row-state">{working}</span>}
-        {!working && failed && <span className="model-row-state is-bad">Couldn’t start</span>}
+      <span className="set-row-side">
+        {working && <span className="set-state">{working}</span>}
+        {!working && failed && <span className="set-state is-bad">Couldn’t start</span>}
         {!model.downloaded && !downloading && (
           <button type="button" className="btn btn-primary" disabled={busy || loading} onClick={() => run(() => api.startDownload(model.id))}>
             {['error', 'cancelled'].includes(download?.status) ? 'Try again' : 'Download'}
@@ -138,52 +133,51 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
             {phase === 'failed' ? 'Try again' : 'Start'}
           </button>
         )}
-        {model.downloaded && current && phase === 'ready' && <span className="model-row-state is-ok">{CHECK}In use</span>}
-      </div>
-    </div>
+        {model.downloaded && current && phase === 'ready' && <span className="set-state is-ok">{CHECK}In use</span>}
+      </span>
+    </li>
   );
 }
 
-function UpdateSettings({ update }) {
+// The version row on General: what's installed, and checking for a newer one.
+function VersionRow({ update }) {
   const [checkError, setCheckError] = useState('');
   const message = ({
     checking: 'Checking for updates…',
     available: 'A new version is available. Downloading it now…',
     current: 'You have the newest version.',
     downloading: `Downloading the new version: ${update.progress}%`,
-    ready: 'The new version is ready. Click Install to restart Simpld with it.',
+    ready: 'The new version is ready. Install it to restart Simpld with it.',
     failed: 'Couldn’t check for a new version. Check your internet and try again.',
     preview: `Version ${update.version} is out. Download it from the website to update.`,
   })[update.phase];
+  const checked = update.checkedAt ? ` Last checked ${new Date(update.checkedAt).toLocaleString()}.` : '';
+  const desc = checkError || (desktop.isElectron ? `${message || 'Check for a newer version.'}${update.phase === 'current' ? checked : ''}` : 'Updates come through the desktop app.');
   return (
-    <div className="setting-card">
-      <div className="setting-row">
-        <div><div className="setting-title">Simpld{update.currentVersion ? ` ${update.currentVersion}` : ''}</div>
-          <div className="setting-sub" role="status">{checkError || (desktop.isElectron ? (message || 'Check for a newer version.') : 'Updates come through the desktop app.')}</div>
-          {update.checkedAt && <div className="setting-sub is-faint">Last checked {new Date(update.checkedAt).toLocaleString()}</div>}
-        </div>
-      <div className="setting-actions">
-        <button type="button" className="btn" disabled={['checking', 'available', 'downloading', 'ready'].includes(update.phase)}
+    <Row title={`Simpld${update.currentVersion ? ` ${update.currentVersion}` : ''}`} desc={<span role="status">{desc}</span>} wrap>
+      {desktop.isElectron && update.phase === 'ready' && (
+        <button type="button" className="btn btn-primary" onClick={() => window.electron.installUpdate().catch((err) => setCheckError(err.message))}>
+          Install and restart
+        </button>
+      )}
+      {desktop.isElectron && update.phase === 'preview' && (
+        <button type="button" className="btn" onClick={() => window.electron.openReleases().catch((err) => setCheckError(err.message))}>Get it</button>
+      )}
+      {desktop.isElectron && !['ready', 'preview'].includes(update.phase) && (
+        <button type="button" className="btn" disabled={['checking', 'available', 'downloading'].includes(update.phase)}
           onClick={async () => {
             setCheckError('');
             try { await window.electron.checkForUpdates(); } catch (err) { setCheckError(err.message); }
-          }} hidden={!desktop.isElectron}>
-          Check now
+          }}>
+          Check for updates
         </button>
-        {update.phase === 'preview' && <button type="button" className="btn" onClick={() => window.electron.openReleases().catch((err) => setCheckError(err.message))}>Get it</button>}
-        {update.phase === 'ready' && (
-          <button type="button" className="btn" onClick={() => window.electron.installUpdate().catch((err) => setCheckError(err.message))}>
-            Install and restart
-          </button>
-        )}
-      </div>
-      </div>
-    </div>
+      )}
+    </Row>
   );
 }
 
 export default function SettingsPopup({
-  tab, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, theme, onThemeChange, intent, onUseSkill,
+  tab: asked, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, theme, onThemeChange, intent, onUseSkill,
 }) {
   const [library, setLibrary] = useState(null);
   const [system, setSystem] = useState(null);
@@ -191,6 +185,10 @@ export default function SettingsPopup({
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  // The header slot where a page puts its actions.
+  const [actions, setActions] = useState(null);
+  // Updates used to be its own tab; it lives on General now.
+  const tab = asked === 'Updates' || !tabs.some(([name]) => name === asked) ? 'General' : asked;
 
   useEffect(() => {
     if (tab !== 'Models') return;
@@ -241,65 +239,63 @@ export default function SettingsPopup({
   return (
     <Popup label="Settings" className="settings-popup" onClose={onClose}>
       <nav className="settings-nav" aria-label="Settings">
-        {groups.map(([group, names]) => (
-          <div key={group} className="settings-nav-group">
-            <div className="settings-nav-label">{group}</div>
-            {names.map(([name, icon]) => (
-              <button key={name} type="button" className={`settings-nav-item${tab === name ? ' is-active' : ''}`}
-                aria-current={tab === name ? 'page' : undefined} onClick={() => onTabChange(name)}>
-                {icon}<span>{tabTitles[name]}</span>
-              </button>
-            ))}
-          </div>
+        {tabs.map(([name, icon]) => (
+          <button key={name} type="button" className={`settings-nav-item${tab === name ? ' is-active' : ''}`}
+            aria-current={tab === name ? 'page' : undefined} onClick={() => onTabChange(name)}>
+            {icon}<span>{name}</span>
+          </button>
         ))}
-        <div className="settings-nav-foot">Simpld{update.currentVersion ? <span>v{update.currentVersion}</span> : null}</div>
       </nav>
       <div className="settings-main">
         <header className="settings-head">
-          <div>
-            <h2>{tabTitles[tab]}</h2>
-            {tabSubtitles[tab] && <p>{tabSubtitles[tab]}</p>}
+          <div className="settings-head-text">
+            <h2>{tab}</h2>
+            <p>{tabSubtitles[tab]}</p>
           </div>
+          <div className="settings-head-actions" ref={setActions} />
           <PopupClose onClose={onClose} />
         </header>
         <div className="settings-body" key={tab}>
           {tab === 'Models' ? (
             <>
-              {pollError && <div className="progress-error" role="alert">{pollError}</div>}
-              {actionError && <div className="progress-error" role="alert">{actionError}</div>}
-              {!library && !pollError && <div className="lib-loading"><span className="spinner" /> One moment…</div>}
+              {pollError && <div className="lib-error" role="alert">{pollError}</div>}
+              {actionError && <div className="lib-error" role="alert">{actionError}</div>}
+              {!library && !pollError && <div className="set-empty">One moment…</div>}
               {library && (
-                <>
-                  <div className="model-list">
-                    {library.models.map((model) => (
-                      <ModelRow key={model.id} model={model} library={library} system={system}
-                        busy={busy} run={run} onUsed={onUsed} confirm={confirm} />
-                    ))}
-                  </div>
-                </>
+                <ul className="set-list" aria-label="AI models">
+                  {library.models.map((model) => (
+                    <ModelRow key={model.id} model={model} library={library} system={system}
+                      busy={busy} run={run} onUsed={onUsed} confirm={confirm} />
+                  ))}
+                </ul>
               )}
             </>
           ) : tab === 'Memory' ? (
-            <PageBoundary what="memory"><MemoryPage confirm={confirm} /></PageBoundary>
+            <PageBoundary what="memory"><MemoryPage confirm={confirm} actions={actions} /></PageBoundary>
           ) : tab === 'Skills' ? (
-            <PageBoundary what="skills"><SkillsPage confirm={confirm} intent={intent} onUseSkill={onUseSkill} /></PageBoundary>
+            <PageBoundary what="skills"><SkillsPage confirm={confirm} intent={intent} onUseSkill={onUseSkill} actions={actions} /></PageBoundary>
           ) : tab === 'Connectors' ? (
-            <PageBoundary what="connectors"><ConnectorsPage confirm={confirm} intent={intent} /></PageBoundary>
-          ) : tab === 'Updates' ? <UpdateSettings update={update} /> : (
-            <div className="setting-card">
-              <div className="setting-row">
-                <div><div className="setting-title" id="theme-label">Theme</div><div className="setting-sub">Follow your computer, or pick one.</div></div>
-                <div className="segmented" role="radiogroup" aria-labelledby="theme-label">
-                  {[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => (
-                    <button key={value} type="button" role="radio" aria-checked={theme === value} className="segment" onClick={() => onThemeChange(value)}>{label}</button>
-                  ))}
-                </div>
-              </div>
-              <label className="setting-row is-toggle">
-                <div><div className="setting-title">Ask before deleting</div><div className="setting-sub">Confirm before a chat or folder is removed.</div></div>
-                <input className="switch" type="checkbox" role="switch" checked={confirmDelete} onChange={(event) => onToggleConfirmDelete(event.target.checked)} />
-              </label>
-            </div>
+            <PageBoundary what="connectors"><ConnectorsPage confirm={confirm} intent={intent} actions={actions} /></PageBoundary>
+          ) : (
+            <>
+              <Section label="Preferences">
+                <ul className="set-list">
+                  <Row title={<span id="theme-label">Theme</span>} desc="Follow your computer, or pick one.">
+                    <span className="segmented" role="radiogroup" aria-labelledby="theme-label">
+                      {[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([value, label]) => (
+                        <button key={value} type="button" role="radio" aria-checked={theme === value} className="segment" onClick={() => onThemeChange(value)}>{label}</button>
+                      ))}
+                    </span>
+                  </Row>
+                  <li><Row as="label" className="is-toggle" title="Ask before deleting" desc="Confirm before a chat or folder is removed.">
+                    <input className="switch" type="checkbox" role="switch" checked={confirmDelete} onChange={(event) => onToggleConfirmDelete(event.target.checked)} />
+                  </Row></li>
+                </ul>
+              </Section>
+              <Section label="Version">
+                <ul className="set-list"><VersionRow update={update} /></ul>
+              </Section>
+            </>
           )}
         </div>
       </div>

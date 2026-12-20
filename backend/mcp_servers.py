@@ -470,13 +470,19 @@ def validate_arguments(schema: dict, arguments: dict) -> None:
     raise ValueError(f"Invalid argument `{path}`: {message}" if path else f"Invalid arguments: {message}")
 
 
-def convert_result(result: Any) -> dict:
-    """A CallToolResult as text a local, text-only model can use."""
-    parts = []
+def convert_result(result: Any, keep_images: bool = False) -> dict:
+    """A CallToolResult as text a local, text-only model can use.
+
+    With keep_images, image blocks come back as data URLs in "images" (a provider
+    with sends_images hands them to the model).
+    """
+    parts, pictures = [], []
     for block in result.content or []:
         kind = getattr(block, "type", "")
         if kind == "text":
             parts.append(block.text)
+        elif kind == "image" and keep_images and getattr(block, "data", None):
+            pictures.append(f"data:{getattr(block, 'mime_type', None) or 'image/png'};base64,{block.data}")
         elif kind in ("image", "audio"):
             size = len(getattr(block, "data", "") or "") * 3 // 4
             parts.append(f"[{kind} omitted: {getattr(block, 'mime_type', None) or 'unknown type'}, about {max(size // 1024, 1)} KB]")
@@ -500,6 +506,8 @@ def convert_result(result: Any) -> dict:
             output = {"content": json.dumps(result.structured_content, ensure_ascii=False)[:RESULT_CHARS], "truncated": True}
     elif len(text) > RESULT_CHARS:
         output = {"content": text[:RESULT_CHARS], "truncated": True}
+    if pictures:
+        output["images"] = pictures
     return output
 
 
@@ -613,6 +621,7 @@ def _tail(path: Path, chars: int = 800) -> str:
 class McpManager:
     def __init__(self):
         self.servers: dict[str, _Server] = {}
+        self.builtins: dict[str, _Server] = {}   # Simpld's own servers: not saved, listed or offered as mcp__ tools
         self.extra: dict = {}
         self.config_error: str | None = None
         self.names: dict[tuple[str, str], str] = {}
@@ -640,8 +649,14 @@ class McpManager:
             if srv.enabled:
                 self._restart(srv)
 
+    def start_builtin(self, name: str, entry: dict) -> None:
+        """Run one of Simpld's own servers (the browser's tools) like a configured stdio one."""
+        srv = _Server(name, entry)
+        self.builtins[name] = srv
+        self._restart(srv)
+
     async def close(self) -> None:
-        servers = list(self.servers.values())
+        servers = list(self.servers.values()) + list(self.builtins.values())
         await asyncio.gather(*(srv.runner.stop() for srv in servers if srv.runner), return_exceptions=True)
         if self._tasks:
             await asyncio.wait(set(self._tasks), timeout=20)
@@ -712,7 +727,8 @@ class McpManager:
                 await anyio.sleep(delay)
 
     def _log_path(self, srv: _Server) -> Path:
-        return Path(config.MODEL_DIR) / "mcp-logs" / f"{srv.name}.log"
+        prefix = "simpld-" if self.builtins.get(srv.name) is srv else ""
+        return Path(config.MODEL_DIR) / "mcp-logs" / f"{prefix}{srv.name}.log"
 
     def _describe(self, srv: _Server, exc: BaseException | None, connected: bool) -> str:
         exc = _leaf(exc) if exc is not None else None
@@ -1161,29 +1177,35 @@ class McpProvider:
         if srv is not None and (not srv.enabled or srv.disabled(entry["tool"])):
             raise RuntimeError(f"The person turned off {entry['tool']} on {server}, so it can't be used now. "
                                "Continue without it.")
-        client = srv.client if srv is not None and srv.state == "connected" else None
-        unavailable = (f"The {server} connector isn't available right now"
-                       f"{f' ({srv.error.splitlines()[0]})' if srv is not None and srv.error else ''}. "
-                       "Tell the person, or continue without it.")
-        if client is None:
-            raise RuntimeError(unavailable)
-        try:
-            result = await client.call_tool(entry["tool"], arguments, read_timeout_seconds=srv.timeout)
-        except MCPError as exc:
-            if exc.code == mcp_types.REQUEST_TIMEOUT:
-                raise RuntimeError(f"{entry['tool']} on {server} didn't finish within {srv.timeout:g} second{'' if srv.timeout == 1 else 's'}, so Simpld stopped waiting.") from None
-            if exc.code == mcp_types.CONNECTION_CLOSED:
-                srv.dropped = True
-                srv.poke()
-                raise RuntimeError(f"The {server} connector disconnected. Tell the person, or continue without it.") from None
-            raise RuntimeError(f"{server} reported an error: {clean_text(redact_urls(exc.message), ERROR_CHARS)}") from None
-        except (httpx2.TransportError, anyio.ClosedResourceError, anyio.BrokenResourceError):
+        return convert_result(await call_tool(srv, entry["tool"], arguments, f"The {server} connector"))
+
+
+async def call_tool(srv: "_Server | None", tool: str, arguments: dict, label: str) -> Any:
+    """Call a tool on a connected server; every failure becomes a RuntimeError the model can read.
+
+    label names the server in those messages ("The github connector").
+    """
+    client = srv.client if srv is not None and srv.state == "connected" else None
+    if client is None:
+        detail = f" ({srv.error.splitlines()[0]})" if srv is not None and srv.error else ""
+        raise RuntimeError(f"{label} isn't available right now{detail}. Tell the person, or continue without it.")
+    try:
+        return await client.call_tool(tool, arguments, read_timeout_seconds=srv.timeout)
+    except MCPError as exc:
+        if exc.code == mcp_types.REQUEST_TIMEOUT:
+            raise RuntimeError(f"{tool} didn't finish within {srv.timeout:g} second{'' if srv.timeout == 1 else 's'}, "
+                               "so Simpld stopped waiting.") from None
+        if exc.code == mcp_types.CONNECTION_CLOSED:
             srv.dropped = True
             srv.poke()
-            raise RuntimeError(f"The {server} connector disconnected. Tell the person, or continue without it.") from None
-        except (ValueError, RuntimeError) as exc:  # unreadable result, structured content not matching its schema
-            raise RuntimeError(f"{server} sent a reply Simpld couldn't use: {clean_text(redact_urls(str(exc)), 300)}") from None
-        return convert_result(result)
+            raise RuntimeError(f"{label} disconnected. Tell the person, or continue without it.") from None
+        raise RuntimeError(f"{label} reported an error: {clean_text(redact_urls(exc.message), ERROR_CHARS)}") from None
+    except (httpx2.TransportError, anyio.ClosedResourceError, anyio.BrokenResourceError):
+        srv.dropped = True
+        srv.poke()
+        raise RuntimeError(f"{label} disconnected. Tell the person, or continue without it.") from None
+    except (ValueError, RuntimeError) as exc:  # unreadable result, structured content not matching its schema
+        raise RuntimeError(f"{label} sent a reply Simpld couldn't use: {clean_text(redact_urls(str(exc)), 300)}") from None
 
 
 # ---------------------------------------------------------------- HTTP API

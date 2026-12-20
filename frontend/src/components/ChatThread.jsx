@@ -32,10 +32,6 @@ function splitThinking(content, isStreaming = false) {
   return { thinking: '', answer: text, done: true };
 }
 
-function Spinner() {
-  return <span className="spinner" aria-hidden="true" />;
-}
-
 function activityFor(message) {
   const runs = message.tool_runs || [];
   if (runs.some((entry) => entry.type === 'message') || !message.tool_history?.length) return runs;
@@ -91,21 +87,21 @@ function Message({ role, content, images = [], streaming, tokPerSec, streamStatu
 
   const { thinking, answer, done } = splitThinking(content, streaming);
   const thinkingOpen = streaming && !done;
+  const status = streaming ? streamStatus || liveStatus({ runs: toolRuns, composing, thinkingOpen, answer }) : null;
+  const statusTitle = answer && !thinkingOpen ? `${(tokPerSec || 0).toFixed(1)} tokens per second` : undefined;
+  const hasActivity = toolRuns.length > 0 || !!thinking;
 
   return (
     <div className={`msg ${role}${streaming ? ' streaming' : ''}`}>
-      <ToolActivity runs={toolRuns} thinking={thinking} streaming={streaming} thinkingOpen={thinkingOpen} />
+      <ToolActivity runs={toolRuns} thinking={thinking} streaming={streaming} thinkingOpen={thinkingOpen} status={status} statusTitle={statusTitle} />
       {answer && (
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
         }}>{answer}</ReactMarkdown>
       )}
-      {streaming && (
-        <div className="stream-spinner">
-          <Spinner />
-          <span className="tokps" role="status" title={answer && !thinkingOpen ? `${(tokPerSec || 0).toFixed(1)} tokens per second` : undefined}>
-            {streamStatus || liveStatus({ runs: toolRuns, composing, thinkingOpen, answer })}
-          </span>
+      {streaming && !hasActivity && (
+        <div className="stream-status">
+          <span className="tokps shimmer" role="status" title={statusTitle}>{status}</span>
         </div>
       )}
       {!streaming && workSeconds != null && <div className="worked-for">Worked for {formatDuration(workSeconds)}</div>}

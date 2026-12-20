@@ -11,6 +11,7 @@ import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPopup from './components/SettingsPage.jsx';
 import BrowserPanel from './components/BrowserPanel.jsx';
 import { prettyArguments } from './components/ToolActivity.jsx';
+import { browserApproval, browserHeading } from './components/browserTools.js';
 import { CARET, FOLDER, PLUS } from './components/icons.jsx';
 import { compose, readFiles } from './attachments.js';
 import { api, desktop, streamChat } from './api.js';
@@ -25,17 +26,7 @@ const approvalHeadings = {
   edit_file: 'Simpld wants to change a file',
   shell: 'Simpld wants to run a command on your computer',
   stop_background: 'Simpld wants to stop a program it started',
-  browser_click: 'Simpld wants to click on the page in the browser',
-  browser_type: 'Simpld wants to type into the page in the browser',
 };
-// The line of the latest page text that names a browser ref, e.g. '[e12] button "Buy now"'.
-function browserElement(tools, ref) {
-  for (const tool of [...(tools ?? [])].reverse()) {
-    const line = typeof tool.result?.page === 'string' && tool.result.page.split('\n').find((text) => text.startsWith(`[${ref}] `));
-    if (line) return line.slice(ref.length + 3);
-  }
-  return null;
-}
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
 const permissionOptions = [
   { name: 'read_only', label: 'Ask before changes' },
@@ -580,7 +571,7 @@ export default function App() {
     if (key === 'new') { setPopup(null); Promise.resolve(navigate(api.newChat)).then(() => setFocusComposer((count) => count + 1)); }
     else if (key === 'chats') setPopup((open) => (open?.kind === 'chats' ? null : { kind: 'chats' }));
     else if (key === 'settings') openSettings('General');
-    else if (key === 'updates') openSettings('Updates');
+    else if (key === 'updates') openSettings('General');
     else openWorkspace(key);
   }
   pickRef.current = pick;
@@ -620,11 +611,11 @@ export default function App() {
           <div className="dock">
             {isHero && <div className="hero-head"><Wordmark /></div>}
             {approval && <section className="permission-card" role="region" aria-label="Permission request" aria-live="polite">
-              <div className="permission-heading">{approval.display?.kind === 'mcp' ? <span>Simpld wants to use <code className="permission-tool">{approval.display.tool}</code> from {approval.display.server}</span> : approval.display?.kind === 'skill' ? `Simpld wants to load the ${approval.display.skill} skill` : approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
+              <div className="permission-heading">{approval.display?.kind === 'mcp' ? <span>Simpld wants to use <code className="permission-tool">{approval.display.tool}</code> from {approval.display.server}</span> : approval.display?.kind === 'skill' ? `Simpld wants to load the ${approval.display.skill} skill` : approvalHeadings[approval.name] ?? browserHeading(approval.name) ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
               {approval.display?.kind === 'mcp' && mcpTitle(approval.display) && <div className="permission-title">The connector calls this “{mcpTitle(approval.display)}”</div>}
               <div className="permission-project">{approval.project}</div>
               {approval.display?.kind === 'browser'
-                ? <pre>{approval.name === 'browser_type' ? `Type “${approval.arguments.text}”${approval.arguments.submit?.toLowerCase() === 'true' ? ' and press Enter' : ''}\ninto ` : 'Click '}{browserElement(reply.tools, approval.arguments.ref) ?? approval.arguments.ref}</pre>
+                ? <pre>{browserApproval(approval.name, approval.arguments, reply.tools) ?? prettyArguments(approval.arguments)}</pre>
                 : <pre>{approval.display?.kind === 'mcp' ? prettyArguments(approval.arguments) : approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>}
               {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. Stop it any time from Running in the menu.</div>}
               {approval.name === 'shell' && approval.arguments.background?.toLowerCase() !== 'true' && approval.arguments.timeout && <div className="permission-project">Stops after {approval.arguments.timeout} seconds if it isn’t done.</div>}
@@ -669,7 +660,7 @@ export default function App() {
       </div>
 
       {browserChats.map((id) => (
-        <BrowserPanel key={id} hidden={!showingBrowser || id !== currentChat} partition={`persist:simpld-chat-${id}`} />
+        <BrowserPanel key={id} chat={id} hidden={!showingBrowser || id !== currentChat} />
       ))}
 
       {popup?.kind === 'chats' && (
