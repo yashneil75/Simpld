@@ -6,7 +6,6 @@ import asyncio
 import logging
 import os
 import threading
-from contextlib import contextmanager, nullcontext
 from enum import StrEnum
 from pathlib import Path
 from urllib.parse import quote
@@ -29,7 +28,6 @@ class Phase(StrEnum):
 
 _ACTIVE = {Phase.QUEUED, Phase.DOWNLOADING, Phase.CANCELLING}
 _changed = threading.Condition()
-_draft_lock = threading.Lock()
 _progress: dict[str, dict] = {}
 
 
@@ -53,21 +51,21 @@ def _shards(name: str) -> list[tuple[str, str]]:
             files.append((file["path"], file["save_as"]))
         else:
             files.append((file, Path(file).name))
+    if engram := spec.get("engram"):
+        files.append((engram, Path(engram).name))
     return files
 
 
 def _files(name: str) -> list[tuple[str, str]]:
-    """The model's own files: its shards and, if present, its vision projector."""
-    projector = spec_for(name).get("mmproj")
-    return _shards(name) + ([(projector, Path(projector).name)] if projector else [])
+    """The model's weight files and bundled sidecars."""
+    spec = spec_for(name)
+    sidecars = [path for key in ("mmproj", "mtp_file") if (path := spec.get(key))]
+    return _shards(name) + [(path, Path(path).name) for path in sidecars]
 
 
 def remote_files(name: str) -> list[str]:
-    """Repo paths of every file to download, including a shared draft."""
-    files = [path for path, _saved in _files(name)]
-    if draft := spec_for(name).get("dflash2"):
-        files.append(draft["file"])
-    return files
+    """Repo paths of every file to download."""
+    return [path for path, _saved in _files(name)]
 
 
 def local_path(name: str) -> Path:
@@ -86,13 +84,6 @@ def projector_path(name: str, first: Path) -> Path | None:
     return first.with_name(Path(projector).name) if projector else None
 
 
-def draft_path(name: str) -> Path | None:
-    """The DFlash 2 sidecar shared between compatible models."""
-    if draft := spec_for(name).get("dflash2"):
-        return config.MODEL_DIR / ".cache" / "drafts" / Path(draft["file"]).name
-    return None
-
-
 def file_paths(name: str, first: Path) -> list[Path]:
     """The shards and projector stored beside the first shard."""
     return [first.with_name(saved) for _path, saved in _files(name)]
@@ -104,9 +95,6 @@ def _complete(name: str, first: Path) -> bool:
 
 def find_local(name: str) -> Path | None:
     if name not in config.MODELS:
-        return None
-    draft = draft_path(name)
-    if draft is not None and not draft.is_file():
         return None
     return _find_model_files(name)
 
@@ -122,14 +110,15 @@ def _find_model_files(name: str) -> Path | None:
 
 
 def _size(name: str, first: Path) -> int:
-    paths = file_paths(name, first)
-    if draft := draft_path(name):
-        paths.append(draft)
-    return sum(path.stat().st_size for path in paths)
+    return sum(path.stat().st_size for path in file_paths(name, first))
 
 
 def is_downloaded(name: str) -> bool:
     return find_local(name) is not None
+
+
+def _remote_bytes(spec: dict) -> int:
+    return int(spec["size_gb"] * 1e9)
 
 
 def library() -> list[dict]:
@@ -143,7 +132,7 @@ def library() -> list[dict]:
         entries.append({
             "id": name,
             "label": spec["label"],
-            "remote_bytes": int(spec["size_gb"] * 1e9),
+            "remote_bytes": _remote_bytes(spec),
             "description": spec["description"],
             "downloaded": path is not None,
             "size_bytes": size,
@@ -190,7 +179,7 @@ def reap_retired() -> list[str]:
         for root, dirs, files in os.walk(folder, topdown=False):
             for file in files:
                 path = Path(root, file)
-                if not file.endswith((".gguf", ".gguf.part")):
+                if not file.endswith((".gguf", ".gguf_file", ".gguf.part")):
                     continue
                 try:
                     size = path.lstat().st_size
@@ -215,7 +204,11 @@ def reap_retired() -> list[str]:
 
 def download_progress() -> dict[str, dict]:
     with _changed:
-        return {name: dict(entry) for name, entry in _progress.items()}
+        return {name: _public_progress(entry) for name, entry in _progress.items()}
+
+
+def _public_progress(entry: dict) -> dict:
+    return {key: entry[key] for key in ("downloaded", "total", "status", "error")}
 
 
 def _start_locked(name: str) -> dict:
@@ -239,7 +232,7 @@ def _start_locked(name: str) -> dict:
 
 def start_download(name: str) -> dict:
     with _changed:
-        return dict(_start_locked(name))
+        return _public_progress(_start_locked(name))
 
 
 def cancel_download(name: str) -> None:
@@ -257,18 +250,6 @@ class _Cancelled(Exception):
 def _check_cancelled(entry: dict) -> None:
     if entry["status"] == Phase.CANCELLING:
         raise _Cancelled
-
-
-@contextmanager
-def _download_draft(entry: dict):
-    # Allow the waiting job to cancel while another model fetches the draft.
-    while not _draft_lock.acquire(timeout=0.25):
-        with _changed:
-            _check_cancelled(entry)
-    try:
-        yield
-    finally:
-        _draft_lock.release()
 
 
 def _fetch(url: str, tmp: Path, entry: dict, before: int) -> int:
@@ -308,42 +289,40 @@ def _worker(name: str, entry: dict) -> None:
     try:
         first = _find_model_files(name) or local_path(name)
         files = [(file, first.with_name(saved)) for file, saved in _files(name)]
-        draft = draft_path(name)
         file_repos = {f["path"]: f["repo"] for f in spec.get("files", []) if isinstance(f, dict) and f.get("repo")}
+        sidecar_repo = spec.get("sidecar_repo", spec["repo"])
+        for key in ("engram", "mtp_file"):
+            if sidecar := spec.get(key):
+                file_repos.setdefault(sidecar, sidecar_repo)
         if projector := spec.get("mmproj"):
-            file_repos.setdefault(projector, spec.get("mmproj_repo", spec["repo"]))
-        if draft is not None:
-            file = spec["dflash2"]["file"]
-            files.append((file, draft))
-            file_repos[file] = spec["dflash2"]["repo"]
+            file_repos.setdefault(projector, spec.get("mmproj_repo", sidecar_repo))
         with _changed:
             _check_cancelled(entry)
             entry["status"] = Phase.DOWNLOADING
             # Total of every file, so progress covers the whole model.
-            entry["total"] = int(spec["size_gb"] * 1e9) if len(files) > 1 else None
+            entry["total"] = _remote_bytes(spec) if len(files) > 1 else None
         done = 0
         for file, dest in files:
-            with _download_draft(entry) if dest == draft else nullcontext():
+            with _changed:
+                _check_cancelled(entry)
+            if dest.is_file():
+                done += dest.stat().st_size
                 with _changed:
-                    _check_cancelled(entry)
+                    entry["downloaded"] = done
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
+            temporary.append(tmp)
+            repo = file_repos.get(file, spec["repo"])
+            url = f"https://huggingface.co/{quote(repo)}/resolve/main/{quote(file)}"
+            done += _fetch(url, tmp, entry, done)
+            with _changed:
+                _check_cancelled(entry)
+                # Keep verified files so retries only fetch missing ones.
                 if dest.is_file():
-                    done += dest.stat().st_size
-                    with _changed:
-                        entry["downloaded"] = done
-                    continue
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                tmp = dest.with_suffix(f".{uuid4().hex}.gguf.part")
-                temporary.append(tmp)
-                repo = file_repos.get(file, spec["repo"])
-                url = f"https://huggingface.co/{quote(repo)}/resolve/main/{quote(file)}"
-                done += _fetch(url, tmp, entry, done)
-                with _changed:
-                    _check_cancelled(entry)
-                    # Keep verified files so retries only fetch missing ones.
-                    if dest.is_file():
-                        tmp.unlink()
-                    else:
-                        tmp.replace(dest)
+                    tmp.unlink()
+                else:
+                    tmp.replace(dest)
         with _changed:
             _check_cancelled(entry)
             entry.update(status=Phase.DONE, total=done, downloaded=done)

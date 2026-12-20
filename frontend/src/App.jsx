@@ -101,7 +101,7 @@ export default function App() {
   const [workspaceTab, setWorkspaceTab] = useState(() => {
     try {
       const saved = localStorage.getItem('simpld.panel');
-      return ['programs', 'files', 'changes', ...(desktop.isElectron ? ['browser'] : [])].includes(saved) ? saved : 'files';
+      return ['programs', 'files', 'changes', 'stats', ...(desktop.isElectron ? ['browser'] : [])].includes(saved) ? saved : 'files';
     } catch { return 'files'; }
   });
   // The chat whose browser the AI opened while it wasn't on screen.

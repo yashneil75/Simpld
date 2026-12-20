@@ -61,7 +61,12 @@ jobs:
       - name: Build backend
         run: npm run backend:build
 
-      # llama.cpp's own build for this target (llama-server and its libraries).
+      - name: Install Linux Vulkan runtime
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan1
+
       - name: Bundle inference runtimes
         run: node scripts/bundle-runtime.mjs ${{ matrix.artifact }}
 

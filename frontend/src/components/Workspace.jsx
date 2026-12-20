@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import Popup, { PopupClose } from './Popup.jsx';
+import ModelStats from './ModelStats.jsx';
 import { api, desktop } from '../api.js';
-import { BACK, BROWSER, DIFF, FILE, FOLDER, TERMINAL } from './icons.jsx';
+import { BACK, BROWSER, DIFF, FILE, FOLDER, STATS, TERMINAL } from './icons.jsx';
 
 /* The workspace popup's views: programs Simpld left running in the
  * background, a file explorer for the current project, and the changes this
@@ -248,6 +249,7 @@ const TABS = [
   { view: 'changes', icon: DIFF, label: 'Changes' },
   // Only the desktop app can show web pages.
   ...(desktop.isElectron ? [{ view: 'browser', icon: BROWSER, label: 'Browser' }] : []),
+  { view: 'stats', icon: STATS, label: 'Stats' },
 ];
 
 /* One popup for the chat's surroundings: programs it left running, the
@@ -277,6 +279,7 @@ export default function WorkspacePopup({ view, onView, onClose, project, convers
         {view === 'files' && <Files project={project} refreshKey={refreshKey} onError={onError} />}
         {view === 'changes' && <Changes conversation={conversation} refreshKey={refreshKey} onError={onError} />}
         {view === 'browser' && conversation == null && <Empty kind="browser" title="No browser yet" text="Each chat has its own browser. Send a message and it opens here." />}
+        {view === 'stats' && <ModelStats />}
       </div>
     </Popup>
   );

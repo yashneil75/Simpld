@@ -183,11 +183,9 @@
 
   /* ---------- tabbed setup / AI panel ---------- */
   var SNIPPETS = {
-    windows: { lang: "text", code: "1. Click Download.\n2. Open the file you downloaded.\n3. If a blue warning shows up, click\n   \"More info\", then \"Run anyway\".\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
+    windows: { lang: "text", code: "1. Click Download.\n2. Open the file you downloaded.\n3. If a blue warning shows up, click\n   \"More info\", then \"Run anyway\".\n4. Type a message and press Enter.\n\nThe first message starts the model download." },
     macos: { lang: "text", code: "1. Click Download.\n2. Open the file and drag Simpld\n   into Applications.\n3. The first time, right-click Simpld\n   and choose \"Open\".\n4. Type a message and press Enter.\n\nNeeds a Mac with an Apple chip (M1 or newer)." },
-    linux: { lang: "text", code: "1. Click Download.\n2. Right-click the file → Properties,\n   and allow it to run as a program.\n3. Double-click it to open Simpld.\n4. Type a message and press Enter.\n\nThe first message takes a few minutes\nwhile Simpld downloads the AI." },
-    eco: { lang: "text", code: "Simpld Large Eco\n\nA more compact version of Simpld Large.\n\nDownload:  22.6 GB\nMemory:    14 GB RAM or 12 GB VRAM" },
-    large: { lang: "text", code: "Simpld Large\n\nFor tricky questions and long jobs. Its\nword table stays on your SSD.\n\nDownload:  38.6 GB\nMemory:    20 GB RAM or 18 GB VRAM" },
+    linux: { lang: "text", code: "1. Click Download.\n2. Right-click the file → Properties,\n   and allow it to run as a program.\n3. Double-click it to open Simpld.\n4. Type a message and press Enter.\n\nThe first message starts the model download." },
   };
 
   var snippet = document.getElementById("snippet");

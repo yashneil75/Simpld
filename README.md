@@ -1,7 +1,7 @@
 # Simpld Desktop
 
-Desktop chat app. React (Vite) frontend, Python (FastAPI) backend that runs models
-through a managed llama.cpp server (`llama-server`). Electron frameless shell.
+Desktop chat app with a React frontend, a FastAPI backend, and an Electron shell.
+The backend runs Simpld Small and Simpld Large through mainline llama.cpp.
 
 ```
 Simpld-Desktop/
@@ -26,11 +26,9 @@ Simpld-Desktop/
 npm run dist
 ```
 
-This builds the frontend, freezes the Python backend, downloads the pinned
-llama.cpp build (`npm run runtime:bundle`), and packages the app
-into `release/`. It ships beside the backend as `resources/backend/llama`.
-Release builds use llama.cpp's own CUDA 12.4 (Windows), CUDA 12.8 (Linux),
-Vulkan, or Metal (macOS) build; CUDA builds include llama.cpp's CUDA runtime.
+This builds the frontend, freezes the Python backend, bundles mainline llama.cpp, and packages
+the app into `release/`. llama.cpp ships in `resources/backend/llama` and uses
+Vulkan on Windows and Linux, and Metal on macOS.
 
 - `Simpld-0.1.0-setup.exe` — installer (Start Menu shortcut, uninstaller)
 - `Simpld-0.1.0-portable.exe` — single file, runs anywhere
@@ -39,32 +37,31 @@ Double-click either to open Simpld. The backend starts `llama-server` on a priva
 127.0.0.1 port with a random API key, and stops it when the app quits (or if the
 backend crashes). Launching again focuses the existing window.
 
-The installer includes llama.cpp. New installs and users moving from Simpld Small
-start on **Simpld Large Eco** ([Qwen 4 35B-A3B, UD-IQ1_S](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), ~22.6 GB).
-Open **Settings → Models** to switch to **Simpld Large**
-([Qwen 4 35B-A3B, Swift GSQ-RCO IQ3_XXS](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF), ~38.6 GB).
-Both models use the same [DFlash 2 draft](https://huggingface.co/foobarbif/Qwen4-35B-A3B-DFlash2-GGUF),
-which Simpld downloads once and reuses when switching models. Existing large model
-downloads reuse their weights and fetch the shared draft when needed.
+Simpld runs **Simpld Large**
+([Qwen 4 35B-A3B, kaitchup dondon Q2_K_S](https://huggingface.co/kaitchup/Qwen4-35B-A3B-dondon-GGUF), ~26.4 GB
+including Unsloth’s bundled IQ4_NL engram table, built-in Q8_0 MTP head, and BF16 vision projector).
+In **Settings → Models**, there is no speed option: MTP runs whenever the model ships a
+prediction head, and Simpld Large's Q8_0 head is built into shard 1.
 
-Both models run on llama-server with `--fit`, which puts as many layers on the GPU as
-fit and leaves the rest, the MoE experts first, in RAM. Each model's second shard
-holds its n-gram table, which stays on disk. The weights are
-memory-mapped (`--load-mode mmap`) and `--lazy-mode on` reads the table's rows from
-the SSD on demand. Large Eco targets about 14 GB RAM or 12 GB VRAM.
-Large targets about 20 GB RAM or 18 GB VRAM. A fast NVMe SSD helps with reads from the table.
+Large runs on mainline llama.cpp's server (`llama-server`, pinned to ggml-org/llama.cpp
+`b13522`). The engram table and BF16 token embeddings stay in system RAM via `-ot`,
+while the rest of the weights load on the GPU.
 
 ```
-python -m backend.download Qwen4-35B-A3B-UD-IQ1_S
-python -m backend.download Qwen4-35B-A3B-IQ3_XXS
+python -m backend.download Qwen4-35B-A3B-dondon-Q2_K_S
 ```
 
-Simpld uses up to a 256K context for text chat with Q4 KV caching. On smaller
-GPUs it shortens the context to fit (never below 120K) before using the CPU.
+Simpld Small ([Spark-X2.6-4B uncensored, mradermacher i1-Q4_K_M](https://huggingface.co/mradermacher/Spark-X2.6-4B-uncensored-i1-GGUF),
+~2.6 GB, text only) is the lighter option: 128K context with Q4_0 KV caching and a
+1.5 GiB KV budget. Its chat template accepts thinking `low` and `high` (default), plus off.
+Download it with `python -m backend.download Spark-X2.6-4B-uncensored-i1-Q4_K_M`.
+
+Simpld Large uses a fixed 230,000-token context with Q4_0 KV caching. The backend
+budgets 3 GiB for the KV cache when choosing prompt batch sizes.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
 chat template accepts, and remembers your choice. It passes the model's native
-`reasoning_effort` into the GGUF's own chat template. Both models offer `low`,
+`reasoning_effort` into the GGUF's own chat template. Simpld Large offers `low`,
 `high` (default), `xhigh`, and an option to turn thinking off
 (`enable_thinking: false`, with Qwen 4's non-thinking sampling).
 Weights and chats live in
@@ -112,24 +109,20 @@ the computer. Each server's log is in `~/.simpld/mcp-logs/`.
 
 ## Dev
 
-Use Python 3.11 and Node.js 22.12 or newer. Install the Python dependencies, then download llama.cpp:
+Use Python 3.11 and Node.js 22.12 or newer. Install the Python dependencies, then bundle llama.cpp:
 
 ```powershell
 python -m pip install -r backend/requirements.txt
 npm run runtime:bundle
 ```
 
-`runtime:bundle` fetches the builds pinned in `scripts/bundle-runtime.mjs` into
-`runtime/llama` (Vulkan on Windows and Linux, Metal on macOS). Pass a target for
-another build, for example `node scripts/bundle-runtime.mjs windows-cuda`. To use a
-server you built yourself, set `SIMPLD_LLAMA_SERVER` to its path.
-To support a new model architecture, raise `release` in that script to a llama.cpp
-build that has it. Install `pyinstaller` to build the desktop bundle.
+`runtime:bundle` installs the llama.cpp build pinned in `scripts/bundle-runtime.mjs`
+into `runtime/llama`. Set `SIMPLD_LLAMA_SERVER` to use a different llama-server executable.
+Install `pyinstaller` to build the desktop bundle.
 
 Run `npm ci` and `npm --prefix frontend ci` to install the Node dependencies,
 then run `npm run dev` to open Electron. Electron starts its Python sidecar.
-Each model runs in its own `llama-server` process with flash attention, Q4
-KV caching, and `--fit` placing as many layers on the GPU as fit. Each reply streams
+llama-server runs with flash attention and Q4_0 KV caching. Each reply streams
 from `/v1/chat/completions`, which renders the model's own chat template and keeps the
 conversation's KV cache between turns, so only a new message is prefilled. The backend
 rebuilds the raw text tool calls and reasoning need (`<think>`, the answer, Qwen-XML

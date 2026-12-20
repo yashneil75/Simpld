@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMenuKeys } from '../hooks/useMenuKeys.js';
-import { BROWSER, CHATS, COFFEE, DIFF, DOWNLOAD, FOLDER, GEAR, MENU, TERMINAL } from './icons.jsx';
+import { BROWSER, CHATS, COFFEE, DIFF, DOWNLOAD, FOLDER, GEAR, MENU, STATS, TERMINAL } from './icons.jsx';
 import { desktop } from '../api.js';
 
 const mod = desktop.isElectron && window.electron?.platform === 'darwin' ? '⌘' : 'Ctrl+';
@@ -40,6 +40,7 @@ export default function AppMenu({ open, onToggle, onPick, update, busyBrowser })
           {item('files', FOLDER, 'Files')}
           {item('changes', DIFF, 'Changes')}
           {desktop.isElectron && item('browser', BROWSER, busyBrowser ? 'Browser · in use' : 'Browser')}
+          {item('stats', STATS, 'Stats')}
           <div className="app-menu-sep" role="separator" />
           {canStayAwake && (
             <button type="button" role="menuitemcheckbox" aria-checked={!!awake} className="app-menu-item"

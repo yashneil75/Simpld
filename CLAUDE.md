@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Simpld Desktop: a local-LLM chat app. Electron shell → Python FastAPI backend (sidecar) → one inference
-server per loaded model (llama.cpp's `llama-server`).
+server (mainline llama.cpp).
 The React (Vite) frontend talks only to the FastAPI backend.
 
 ## Commands
@@ -11,7 +11,7 @@ The React (Vite) frontend talks only to the FastAPI backend.
 ```powershell
 python -m pip install -r backend/requirements.txt   # Python 3.11
 npm ci; npm --prefix frontend ci
-npm run runtime:bundle            # fetch the pinned llama-server into runtime/ (not in git)
+npm run runtime:bundle            # bundle the pinned llama-server into runtime/ (not in git)
 npm run dev                       # Vite + Electron; Electron starts the Python sidecar
 npm run backend                   # backend alone on :8000 (pair with npm run frontend:dev)
 npm run dist                      # frontend build + PyInstaller backend + runtimes + electron-builder → release/
@@ -22,7 +22,7 @@ Tests are `unittest` classes, run with pytest from the repo root:
 ```powershell
 python -m pytest backend/tests -q
 python -m pytest backend/tests/test_model.py -q
-python -m pytest "backend/tests/test_model.py::ModelTest::test_qwen4_keeps_its_engram_table_on_the_ssd_and_offloads_to_ram"
+python -m pytest "backend/tests/test_model.py::ModelTest::test_qwen4_runs_on_llama_cpp_with_builtin_mtp"
 node --test electron/tests/github-release.test.cjs
 ```
 
@@ -39,25 +39,28 @@ random 127.0.0.1 port with a random API key, and kills it on shutdown (Windows j
 **Model catalogue drives everything.** `backend/config.py` `MODELS` is the single source of truth: HF repo
 and file(s) (a `files` list = split GGUF; the first shard is what's loaded; a `{"path", "save_as"}` entry
 saves a repo file under another name),
-`mmproj_repo` (when the projector lives in another HF repo), `dflash2` (the repo and filename of a shared draft),
-`mtp` (the GGUF has an MTP head), context, sampling (and
+`mmproj_repo` (when the projector lives in another HF repo),
+`mtp` (the model supports MTP), `mtp_file` (an external MTP head), `engram` (an external
+per-layer embedding table), context, sampling (and
 `sampling_off` for thinking-off), native `reasoning_levels` the GGUF chat template accepts, memory
-minimums shown in the UI, extra `server_args`, and `engram_on_disk` (size only the first shard). Adding or
+minimums shown in the UI, extra `server_args`, and the `resident_bytes` and
+`kv_cache_bytes` estimates for batch tuning. Adding or
 removing a model means updating `config.py`, `backend/tests/test_library.py` (asserts the exact catalogue order),
 `docs/index.html`'s model table (and `docs/assets/site.js`), and the README. A removed id goes into
 `config.RETIRED_MODELS` with its replacement (or None): `backend/app.py` moves a `last_model` on it to the
 replacement, and `download.reap_retired()` (a thread started in `app.main()`, so never in tests) deletes the
 `.gguf`/`.gguf.part` files in `~/.simpld/<retired id>/` and the folder once it is empty.
 
-**One engine.** `runtime.py` locates `llama-server` (`SIMPLD_LLAMA_SERVER`, then `resources/backend/llama` when
-frozen, then `runtime/llama`, then PATH). `model.py` `server_arguments` builds its command line, sized by
-`hardware.settings`. `tokens()` yields raw text, which is the
+**llama.cpp.** `runtime.py` locates `llama-server` through `SIMPLD_LLAMA_SERVER`,
+`resources/backend/llama`, `runtime/llama`, or PATH. `model.server_arguments`
+passes the fixed context to llama-server and uses `hardware.settings` for batches and threads.
+`tokens()` yields raw text, which is the
 contract `tool_chat.py` relies on: `<think>…</think>`, the answer, then Qwen-XML tool calls.
 The server is driven through `POST /v1/chat/completions` (streamed, with `tools` and
 `chat_template_kwargs`: `enable_thinking`, `reasoning_effort`), so the model's own chat template renders the
 prompt and the server keeps the conversation's KV cache. `_chat_stream` turns the streamed
-`reasoning_content` / `content` / `tool_calls` deltas back into the raw text above. llama-server does not run
-with `--special`. Never put `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
+`reasoning_content` / `content` / `tool_calls` deltas back into the raw text above. Never put
+`reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
 
 **Vision.** A catalogue entry with an `mmproj` (its projector GGUF, downloaded beside the weights;
 `download.projector_path`, and weights from before projectors fetch only the projector). llama-server gets
@@ -69,17 +72,19 @@ turn (an image does not go in a tool message), and a model that can't see gets a
 ≤ 720) as JPEG; `read_file` returns images through it. A provider's images survive `Toolbox` size caps only
 when it sets `sends_images`.
 
-**RAM offload and the engram table.** Simpld Large (`Qwen4-35B-A3B-IQ3_XXS`) and
-Simpld Large Eco (`Qwen4-35B-A3B-UD-IQ1_S`) are two quantizations of Qwen4 35B-A3B.
-Both run on llama-server with `--fit on`, which keeps on the GPU what fits and leaves the rest (MoE experts first) in RAM.
-Large's second shard is the n-gram (engram) table (Q8_0, 21.8 GB, saved under the build's shard name): its spec sets
-`engram_on_disk` (so `hardware.settings` sizes only the first shard) and `server_args`
-`--load-mode mmap --lazy-mode on`: the table is memory-mapped and `--lazy-mode on` reads its rows
-from the SSD on demand instead of keeping it resident (it needs mmap), so it never takes GPU memory and needs no
-tensor name. Both models launch with `--spec-type draft-dflash2` and use the same draft
-GGUF in `~/.simpld/.cache/drafts/`. `backend/tests/extra_models.py` holds retired specs (Ornith 1.5 9B, Qwen 3.5 4B,
-Bonsai 27B) that the tests patch into `config.MODELS` to cover split downloads, MTP and a second model.
-The pinned llama.cpp build is `release` in `scripts/bundle-runtime.mjs`; raise it for new architectures.
+**Simpld Large on llama.cpp.** Simpld Large (`Qwen4-35B-A3B-dondon-Q2_K_S`) uses
+kaitchup's dondon Q2_K_S split GGUF; its second shard is Unsloth's IQ4_NL engram table,
+shard 1 bundles the Q8_0 MTP head, and the repo also supplies the BF16 vision projector.
+llama.cpp finds the second shard beside the first. `server_args` keeps the engram table
+and BF16 token embeddings in system RAM with `-ot token_embd.weight=CPU -ot per_layer_token_embd=CPU`.
+The context is fixed at 230,000 tokens. `hardware.settings` budgets 3 GiB for the
+Q4_0 KV cache when choosing prompt batch sizes.
+The model always drafts with MTP when it ships a head (`--spec-type draft-mtp`); there is no
+setting to turn it off.
+`backend/tests/extra_models.py` holds retired specs (Ornith 1.5 9B, Qwen 3.5 4B,
+Bonsai 27B) that the tests patch into `config.MODELS` to cover multiple catalogue
+entries and chat templates. llama.cpp is pinned to `b13522`. The bundler downloads the
+upstream Windows Vulkan, macOS arm64 and Linux Vulkan packages from that tag.
 
 **Tool use.** `backend/tool_chat.py` runs the agent loop: parses Qwen-Coder-XML tool calls
 (`<tool_call><function=…><parameter=…>`) from the streamed text, executes them (`web_tools.py`:
@@ -161,7 +166,7 @@ renders the per-model reasoning levels from `/api/models` `tiers`; model fit lab
 
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
 `macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; electron-builder copies
-`dist-backend/simpld-backend/`, `runtime/llama/` into `resources/backend/`.
+`dist-backend/simpld-backend/` and `runtime/llama/` into `resources/backend/`.
 The `skills` CLI is a root dependency unpacked from the asar (`build.asarUnpack`, which must list its
 whole dependency set) and needs Electron's RunAsNode fuse left on. Electron >= 39 is required for it
 (Node 22+); CI builds on Node 24.

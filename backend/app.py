@@ -82,6 +82,13 @@ app.add_middleware(
 )
 
 store = Store()
+
+
+def _setting(key: str, default):
+    stored = store.setting(key)
+    return default if stored is None else json.loads(stored)
+
+
 mcp_manager = McpManager()
 # Most characters of connector (MCP) tool definitions sent with each message, so
 # a pile of connectors cannot crowd the conversation out of the model's context.
@@ -263,11 +270,6 @@ def _change_recorder(run: ChatRun):
     return lambda path: changes.record(store, run.conversation, path)
 
 
-def _setting(key: str, default):
-    stored = store.setting(key)
-    return default if stored is None else json.loads(stored)
-
-
 def _projects() -> list[dict]:
     return [{"path": path, "name": Path(path).name or path} for path in store.projects()]
 
@@ -310,6 +312,11 @@ async def get_models() -> dict:
     return manager.status()
 
 
+@app.get("/api/models/stats")
+async def get_model_stats() -> dict:
+    return await manager.stats()
+
+
 @app.post("/api/models/select")
 async def select_model(body: SelectModelBody) -> dict:
     if _active_chat is not None:
@@ -336,8 +343,7 @@ async def get_library() -> dict:
 
 
 @app.post("/api/models/download")
-def start_model_download(body: SelectModelBody) -> dict:
-
+async def start_model_download(body: SelectModelBody) -> dict:
     try:
         return download_mod.start_download(body.name)
     except ValueError as exc:
@@ -480,11 +486,12 @@ def delete_chat(conversation_id: int) -> dict:
 
 @app.get("/api/settings")
 def get_settings() -> dict:
-    return {"confirm_delete": _setting("confirm_delete", True), "permission_mode": _setting("permission_mode", "read_only")}
+    return {"confirm_delete": _setting("confirm_delete", True),
+            "permission_mode": _setting("permission_mode", "read_only")}
 
 
 @app.put("/api/settings/{key}")
-def put_setting(key: str, body: SettingBody) -> dict:
+async def put_setting(key: str, body: SettingBody) -> dict:
     if key == "permission_mode" and body.value not in ("read_only", "accept_edits", "allow_all"):
         raise HTTPException(status_code=400, detail="Invalid permission mode.")
     store.set_setting(key, json.dumps(body.value))

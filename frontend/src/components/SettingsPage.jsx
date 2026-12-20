@@ -13,7 +13,7 @@ const groups = [
 ];
 const tabTitles = { General: 'General', Models: 'Models', Memory: 'Memory', Skills: 'Skills', Connectors: 'Connectors', Updates: 'Updates' };
 const tabSubtitles = {
-  Models: 'They run on this computer, so your chats stay private.',
+  Models: 'Simpld runs on this computer, so your chats stay private.',
   Memory: 'Short notes the AI keeps about you, so you don’t have to repeat yourself.',
   Skills: 'Instructions that teach the AI a job, done your way.',
   Connectors: 'Let the AI use other apps and services, over MCP.',
@@ -105,7 +105,7 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
         {expanded && (
           <dl className="model-details">
             <dt>Memory</dt><dd>{model.min_ram_gb} GB RAM, or {model.min_vram_gb} GB on a graphics card</dd>
-            <dt>Context</dt><dd>Up to {Math.round(model.ctx / 1024)}K tokens</dd>
+            <dt>Context</dt><dd>{model.ctx.toLocaleString()} tokens</dd>
             <dt>Architecture</dt><dd>{model.arch}</dd>
             <dt>Quantization</dt><dd>{model.quant}</dd>
             <dt>Source</dt><dd>{model.repo}</dd>
@@ -269,12 +269,14 @@ export default function SettingsPopup({
               {actionError && <div className="progress-error" role="alert">{actionError}</div>}
               {!library && !pollError && <div className="lib-loading"><span className="spinner" /> One moment…</div>}
               {library && (
-                <div className="model-list">
-                  {library.models.map((model) => (
-                    <ModelRow key={model.id} model={model} library={library} system={system}
-                      busy={busy} run={run} onUsed={onUsed} confirm={confirm} />
-                  ))}
-                </div>
+                <>
+                  <div className="model-list">
+                    {library.models.map((model) => (
+                      <ModelRow key={model.id} model={model} library={library} system={system}
+                        busy={busy} run={run} onUsed={onUsed} confirm={confirm} />
+                    ))}
+                  </div>
+                </>
               )}
             </>
           ) : tab === 'Memory' ? (

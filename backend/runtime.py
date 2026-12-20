@@ -1,9 +1,4 @@
-"""Find and start Simpld's inference server, llama.cpp's llama-server.
-
-Search order: SIMPLD_LLAMA_SERVER, the copy shipped beside the frozen backend
-(resources/backend/llama), runtime/llama in a source checkout (filled by
-`npm run runtime:bundle`), then llama-server on PATH.
-"""
+"""Find and start mainline llama.cpp's llama-server from the environment override, bundle, or PATH."""
 
 from __future__ import annotations
 
@@ -15,7 +10,7 @@ import sys
 from pathlib import Path
 
 _EXE = ".exe" if os.name == "nt" else ""
-NAME = "llama-server" + _EXE
+LLAMA_NAME = "llama-server" + _EXE
 
 
 def executable() -> Path | None:
@@ -23,15 +18,15 @@ def executable() -> Path | None:
     if configured := os.environ.get("SIMPLD_LLAMA_SERVER"):
         candidates.append(Path(configured))
     if getattr(sys, "frozen", False):
-        candidates.append(Path(sys.executable).parent / "llama" / NAME)
-    candidates.append(Path(__file__).resolve().parents[1] / "runtime" / "llama" / NAME)
+        candidates.append(Path(sys.executable).parent / "llama" / LLAMA_NAME)
+    candidates.append(Path(__file__).resolve().parents[1] / "runtime" / "llama" / LLAMA_NAME)
     if found := shutil.which("llama-server"):
         candidates.append(Path(found))
     return next((path.resolve() for path in candidates if path.is_file()), None)
 
 
 def library_dir() -> Path | None:
-    """The folder holding llama-server's ggml libraries."""
+    """The folder holding llama.cpp's ggml libraries."""
     path = executable()
     return path.parent if path else None
 
@@ -40,7 +35,7 @@ def _environment(directory: Path) -> dict:
     env = os.environ.copy()
     if sys.platform.startswith("linux"):
         # PyInstaller rewrites LD_LIBRARY_PATH for its own bundle; restore the
-        # user's value and put the llama.cpp libraries first.
+        # user's value and put the engine's libraries first.
         original = env.pop("LD_LIBRARY_PATH_ORIG", None) if getattr(sys, "frozen", False) else env.get("LD_LIBRARY_PATH")
         env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(directory), original]))
     return env

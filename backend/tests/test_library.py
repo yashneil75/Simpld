@@ -11,11 +11,14 @@ from backend import download
 from backend.tests.extra_models import EXTRA_MODELS
 
 MODEL = "Kintsugi-27b"
-QWEN4 = "Qwen4-35B-A3B-IQ3_XXS"
+LARGE = "Qwen4-35B-A3B-dondon-Q2_K_S"
 ECO = "Qwen4-35B-A3B-UD-IQ1_S"
+OLD_LARGE = "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS"
+SHARD1 = "Qwen4-35B-A3B-dondon-Q2_K_S-00001-of-00002.gguf"
+SHARD2 = "Qwen4-35B-A3B-dondon-Q2_K_S-00002-of-00002.gguf"
+LARGE_REPO = "https://huggingface.co/kaitchup/Qwen4-35B-A3B-dondon-GGUF/resolve/main/"
 SMALL = "MiniCPM5-15B-A2.5B-Q3_K_XL"
-DRAFT = "dflash2-Qwen4-35B-A3B-Q8_0.gguf"
-DRAFT_URL = f"https://huggingface.co/foobarbif/Qwen4-35B-A3B-DFlash2-GGUF/resolve/main/{DRAFT}"
+SPARK = "Spark-X2.6-4B-uncensored-i1-Q4_K_M"
 
 
 class LibraryTest(unittest.TestCase):
@@ -34,18 +37,23 @@ class LibraryTest(unittest.TestCase):
 
     def test_catalogue_displays_exact_requested_artifact(self):
         self.extras.stop()
-        self.assertEqual(list(config.MODELS), [QWEN4, ECO])
-        spec = config.MODELS[QWEN4]
-        self.assertEqual(spec["repo"], "ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF")
-        entry, eco = download.library()
-        self.assertEqual(entry["label"], "Simpld Large")
-        self.assertFalse(entry["downloaded"])
-        self.assertEqual(entry["quant"], "GSQ-RCO IQ3_XXS")
-        self.assertEqual(eco["label"], "Simpld Large Eco")
-        self.assertEqual(eco["repo"], "unsloth/Qwen4-35B-A3B-GGUF")
-        self.assertEqual(eco["quant"], "UD-IQ1_S")
-        self.assertEqual(config.DEFAULT_MODEL, ECO)
-        self.assertEqual(download.draft_path(QWEN4), download.draft_path(ECO))
+        self.assertEqual(list(config.MODELS), [SPARK, LARGE])
+        spec = config.MODELS[LARGE]
+        self.assertEqual(spec["repo"], "kaitchup/Qwen4-35B-A3B-dondon-GGUF")
+        small, large = download.library()
+        self.assertEqual(large["label"], "Simpld Large")
+        self.assertFalse(large["downloaded"])
+        self.assertEqual(large["quant"], "dondon Q2_K_S")
+        self.assertEqual(config.DEFAULT_MODEL, LARGE)
+        self.assertTrue(spec["mtp"])
+        self.assertEqual(large["ctx"], 230_000)
+        self.assertEqual(spec["kv_cache_bytes"], 3 * 1024**3)
+        self.assertEqual(small["label"], "Simpld Small")
+        self.assertEqual(small["repo"], "mradermacher/Spark-X2.6-4B-uncensored-i1-GGUF")
+        self.assertEqual(small["quant"], "i1-Q4_K_M")
+        self.assertEqual(small["ctx"], 131_072)
+        self.assertEqual(download.remote_files(SPARK), ["Spark-X2.6-4B-uncensored.i1-Q4_K_M.gguf"])
+        self.assertIsNone(download.find_local("loyal-6gb"))
 
     @patch("backend.download.requests.get")
     def test_projector_can_come_from_another_repo(self, get):
@@ -62,30 +70,31 @@ class LibraryTest(unittest.TestCase):
             "https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
         ])
 
-    def test_qwen4_is_the_gsq_rco_iq3_xxs(self):
-        spec = config.MODELS[QWEN4]
-        self.assertEqual(spec["repo"], "ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF")
-        self.assertEqual(spec["quant"], "GSQ-RCO IQ3_XXS")
-        # The second shard is the repo's shared n-gram table, saved under the
-        # build's shard name so llama-server finds it next to the first.
-        self.assertEqual(download.remote_files(QWEN4), [
-            "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
-            "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
-            "mmproj-Qwen4-35B-A3B-BF16.gguf",
-            DRAFT,
+    def test_large_uses_dondon_q2_k_s_with_bundled_engram(self):
+        spec = config.MODELS[LARGE]
+        self.assertEqual(spec["repo"], "kaitchup/Qwen4-35B-A3B-dondon-GGUF")
+        self.assertEqual(spec["quant"], "dondon Q2_K_S")
+        self.assertEqual(download.remote_files(LARGE), [
+            f"Q2_K_S/{SHARD1}",
+            f"Q2_K_S/{SHARD2}",
+            "mmproj-BF16.gguf",
         ])
-        self.assertEqual([path.name for path in download.shard_paths(QWEN4, download.local_path(QWEN4))], [
-            "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
-            "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
-        ])
-        self.assertEqual(download.local_path(QWEN4).parent, config.MODEL_DIR / QWEN4)
-        self.assertEqual(download.projector_path(QWEN4, download.local_path(QWEN4)).name,
-                         "mmproj-Qwen4-35B-A3B-BF16.gguf")
-        # The table stays on the SSD: mapped, read lazily, never placed on the GPU.
-        self.assertTrue(spec["engram_on_disk"])
-        self.assertEqual(spec["server_args"][:4], ["--load-mode", "mmap", "--lazy-mode", "on"])
+        self.assertEqual([path.name for path in download.shard_paths(LARGE, download.local_path(LARGE))],
+                         [SHARD1, SHARD2])
+        self.assertEqual(download.local_path(LARGE).parent, config.MODEL_DIR / LARGE)
+        self.assertEqual(download.projector_path(LARGE, download.local_path(LARGE)).name, "mmproj-BF16.gguf")
+        # The engram table is shard 2; there is no separate external table.
+        self.assertNotIn("engram", spec)
+        self.assertNotIn("sidecar_repo", spec)
+        self.assertNotIn("dflash2", spec)
+        self.assertNotIn("mtp_file", spec)  # shard 1 carries the built-in MTP head
+        self.assertEqual(spec["resident_bytes"], 13_020_000_000)
+        self.assertNotIn("engram_on_disk", spec)
+        # Keep the engram table and token embeddings in system RAM.
+        self.assertEqual(spec.get("server_args", []),
+                         ["-ot", "token_embd.weight=CPU", "-ot", "per_layer_token_embd=CPU"])
         # Nothing that changes what the model computes.
-        self.assertFalse({"--n-expert-used", "--override-kv"} & set(spec["server_args"]))
+        self.assertFalse({"--n-expert-used", "--override-kv"} & set(spec.get("server_args", [])))
 
     def test_a_projector_is_saved_beside_the_weights(self):
         for name, spec in config.MODELS.items():
@@ -116,10 +125,13 @@ class LibraryTest(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertNotIn(old, config.MODELS)
                 self.assertTrue(new is None or new in config.MODELS)
-        self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-Q6"], QWEN4)
-        self.assertEqual(config.RETIRED_MODELS["Kintsugi-27b"], QWEN4)
-        for old in ("Qwen3.5-4B", "LFM3-Omni-2B-Heretic", "Ornith-1.5-9B", "MiniCPM5-15B-A2.5B", SMALL):
-            self.assertEqual(config.RETIRED_MODELS[old], ECO)
+        self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-Q6"], LARGE)
+        self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-IQ3_XXS"], LARGE)
+        self.assertEqual(config.RETIRED_MODELS["Kintsugi-27b"], LARGE)
+        self.assertEqual(config.RETIRED_MODELS[OLD_LARGE], LARGE)
+        self.assertEqual(config.RETIRED_MODELS["Qwen3.5-4B"], SPARK)
+        for old in ("LFM3-Omni-2B-Heretic", "Ornith-1.5-9B", "MiniCPM5-15B-A2.5B", SMALL, ECO):
+            self.assertEqual(config.RETIRED_MODELS[old], LARGE)
 
     def test_reaper_deletes_only_retired_weights(self):
         self.extras.stop()  # Qwen 3.5 4B is retired for real here, not a test-only extra
@@ -130,6 +142,7 @@ class LibraryTest(unittest.TestCase):
         old.mkdir()
         (old / "Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf").write_bytes(b"GGUF1")
         (old / "Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.abc.gguf.part").write_bytes(b"GG")
+        (old / "Qwen4-35B-A3B-engram-BF16.gguf_file").write_bytes(b"GGUF")
         gone = config.MODEL_DIR / "lite" / "nested"
         gone.mkdir(parents=True)
         (gone / "Ling-3.0-tiny-Q4_K_M.gguf").write_bytes(b"GGUF")
@@ -139,7 +152,7 @@ class LibraryTest(unittest.TestCase):
         (kept / "model.gguf").write_bytes(b"GGUF")
         (kept / "notes.txt").write_text("mine")
         # Current models, other folders and settings are never touched.
-        current = download.local_path(QWEN4)
+        current = download.local_path(LARGE)
         current.parent.mkdir()
         current.write_bytes(b"GGUF")
         (config.MODEL_DIR / "workspace").mkdir()
@@ -155,7 +168,7 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(download.reap_retired(), [])  # nothing left to do
 
     def test_split_model_needs_every_shard(self):
-        name = QWEN4
+        name = LARGE
         first, second = download.shard_paths(name, download.local_path(name))
         projector = download.projector_path(name, first)
         first.parent.mkdir()
@@ -164,55 +177,47 @@ class LibraryTest(unittest.TestCase):
         second.write_bytes(b"GGUF22")
         self.assertFalse(download.is_downloaded(name))  # the projector is part of the model
         projector.write_bytes(b"GGUF")
-        self.assertFalse(download.is_downloaded(name))
-        draft = download.draft_path(name)
-        draft.parent.mkdir(parents=True)
-        draft.write_bytes(b"GGUFdraft")
+        self.assertTrue(download.is_downloaded(name))
         self.assertEqual(download.find_local(name), first)
         entry = next(item for item in download.library() if item["id"] == name)
-        self.assertEqual(entry["size_bytes"], 24)
+        self.assertEqual(entry["size_bytes"], 15)
         self.assertTrue(download.delete(name))
         self.assertFalse(first.exists() or second.exists() or projector.exists())
-        self.assertTrue(draft.is_file())
 
     @patch("backend.download.requests.get")
     def test_split_download_fetches_each_shard(self, get):
-        name = QWEN4
+        name = LARGE
         result = get.return_value.__enter__.return_value
         result.headers = {"Content-Length": "7"}
         result.iter_content.side_effect = lambda **_kwargs: iter([b"GGUFok!"])
         path = download.download(name)
         self.assertEqual(path, download.local_path(name))
         urls = [call.args[0] for call in get.call_args_list]
-        swift = "https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/"
-        repo = "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/main/"
-        self.assertEqual(urls, [swift + "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
-                                repo + "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
-                                repo + "mmproj-Qwen4-35B-A3B-BF16.gguf", DRAFT_URL])
+        self.assertEqual(urls, [
+            LARGE_REPO + f"Q2_K_S/{SHARD1}",
+            LARGE_REPO + f"Q2_K_S/{SHARD2}",
+            LARGE_REPO + "mmproj-BF16.gguf",
+        ])
         self.assertTrue(all(file.read_bytes() == b"GGUFok!" for file in download.file_paths(name, path)))
-        self.assertEqual(download.download_progress()[name]["downloaded"], 28)
+        self.assertEqual(download.download_progress()[name]["downloaded"], 21)
 
     @patch("backend.download.requests.get")
-    def test_existing_large_models_only_fetch_one_shared_draft(self, get):
+    def test_existing_large_download_needs_no_network(self, get):
         relocated = config.MODEL_DIR / "backup"
         relocated.mkdir()
-        for name in (QWEN4, ECO):
-            first = relocated / download.local_path(name).name
-            for path in download.file_paths(name, first):
-                path.write_bytes(b"GGUFexisting")
-            self.assertFalse(download.is_downloaded(name))
-        result = get.return_value.__enter__.return_value
-        result.headers = {"Content-Length": "7"}
-        result.iter_content.side_effect = lambda **_kwargs: iter([b"GGUFnew"])
-        download.start_download(QWEN4)
-        download.start_download(ECO)
-        for name in (QWEN4, ECO):
-            self.assertEqual(download.download(name).parent, relocated)
-        self.assertEqual([call.args[0] for call in get.call_args_list], [DRAFT_URL])
+        first = relocated / download.local_path(LARGE).name
+        for path in download.file_paths(LARGE, first):
+            path.write_bytes(b"GGUFexisting")
+        self.assertTrue(download.is_downloaded(LARGE))
+        self.assertEqual(download.download(LARGE), first)
+        get.assert_not_called()
+        base = next(item for item in download.library() if item["id"] == LARGE)
+        self.assertTrue(base["downloaded"])
+        self.assertEqual(base["remote_bytes"], 26_400_000_000)
 
     @patch("backend.download.requests.get")
     def test_retry_after_second_shard_fails_keeps_first_shard(self, get):
-        name = QWEN4
+        name = LARGE
         first, second = download.shard_paths(name, download.local_path(name))
         result = get.return_value.__enter__.return_value
         result.headers = {"Content-Length": "7"}
@@ -225,19 +230,21 @@ class LibraryTest(unittest.TestCase):
         self.assertFalse(download.is_downloaded(name))
         self.assertEqual(list(config.MODEL_DIR.rglob("*.part")), [])
 
-        # The retry fetches the remaining shard, projector and draft.
+        # The retry fetches the engram shard and projector.
         get.reset_mock()
         result = get.return_value.__enter__.return_value
         result.headers = {"Content-Length": "7"}
-        result.iter_content.side_effect = [iter([b"GGUFtwo"]), iter([b"GGUFprj"]), iter([b"GGUFnew"])]
+        result.iter_content.side_effect = [
+            iter([b"GGUFtwo"]), iter([b"GGUFprj"]),
+        ]
         self.assertEqual(download.download(name), first)
-        self.assertEqual(get.call_count, 3)
-        self.assertTrue(get.call_args_list[0].args[0].endswith("/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"))
+        self.assertEqual(get.call_count, 2)
+        self.assertTrue(get.call_args_list[0].args[0].endswith(f"/Q2_K_S/{SHARD2}"))
         self.assertEqual(second.read_bytes(), b"GGUFtwo")
-        self.assertEqual(download.download_progress()[name]["downloaded"], 28)
+        self.assertEqual(download.download_progress()[name]["downloaded"], 21)
 
     def test_delete_clears_unfinished_split_download(self):
-        name = QWEN4
+        name = LARGE
         first = download.local_path(name)
         first.parent.mkdir()
         first.write_bytes(b"GGUF1")

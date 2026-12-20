@@ -1,93 +1,104 @@
-// Download the pinned inference server into runtime/llama (llama.cpp's
-// llama-server and its libraries). The backend runs it from there in
-// development, and electron-builder ships it as resources/backend/llama beside
-// the backend.
+// Bundle the pinned mainline llama.cpp server into runtime/llama for development
+// and Electron packaging.
 //
 //   node scripts/bundle-runtime.mjs [windows-cuda|windows-vulkan|macos-metal|linux-cuda|linux-vulkan]
 //
-// To support a new model architecture, raise `release` to a llama.cpp build
-// that has it (https://github.com/ggml-org/llama.cpp/releases).
+// The Vulkan build is bundled for both the CUDA and Vulkan targets.
 import { spawnSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
-const repo = 'ggml-org/llama.cpp';
-// b12969 is the first build with Qwen4 support.
-const release = 'b13084';
 const target = process.argv[2] || ({
   darwin: 'macos-metal', win32: 'windows-vulkan', linux: 'linux-vulkan',
 })[process.platform];
-const assets = {
-  'windows-cuda': [
-    `llama-${release}-bin-win-cuda-12.4-x64.zip`,
-    'cudart-llama-bin-win-cuda-12.4-x64.zip',
-  ],
-  'windows-vulkan': [`llama-${release}-bin-win-vulkan-x64.zip`],
-  // The macOS builds include Metal.
-  'macos-metal': [`llama-${release}-bin-macos-${process.arch}.tar.gz`],
-  'linux-cuda': [
-    `llama-${release}-bin-ubuntu-cuda-12.8-x64.tar.gz`,
-    `cudart-llama-${release}-bin-ubuntu-cuda-12.8-x64.tar.gz`,
-  ],
-  'linux-vulkan': [`llama-${release}-bin-ubuntu-vulkan-x64.tar.gz`],
+const llamaRelease = 'b13522';
+const llamaRepo = 'ggml-org/llama.cpp';
+const llamaAsset = {
+  'windows-cuda': `llama-${llamaRelease}-bin-win-vulkan-x64.zip`,
+  'windows-vulkan': `llama-${llamaRelease}-bin-win-vulkan-x64.zip`,
+  'macos-metal': `llama-${llamaRelease}-bin-macos-arm64.tar.gz`,
+  'linux-cuda': `llama-${llamaRelease}-bin-ubuntu-vulkan-x64.tar.gz`,
+  'linux-vulkan': `llama-${llamaRelease}-bin-ubuntu-vulkan-x64.tar.gz`,
 }[target];
-
-if (!assets) throw new Error(`Unknown llama.cpp build: ${target}`);
+if (!llamaAsset) {
+  throw new Error(`Unknown llama.cpp build: ${target}`);
+}
 
 // Windows' own bsdtar extracts zips; a GNU tar earlier on PATH cannot.
 const tar = process.platform === 'win32'
   ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
   : 'tar';
 
-async function fetchTo(url, file) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Download failed for ${url}: HTTP ${response.status}`);
-  await pipeline(response.body, createWriteStream(file));
+// GitHub's raw host and the release CDN sometimes reset a connection; retry
+// network failures (not HTTP errors) a couple of times.
+async function open(url, attempts = 3) {
+  for (let attempt = 1; ; attempt++) {
+    let response;
+    try {
+      response = await fetch(url);
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
+      continue;
+    }
+    if (!response.ok) throw new Error(`Download failed for ${url}: HTTP ${response.status}`);
+    return response;
+  }
+}
+
+async function fetchTo(url, file, attempts = 3) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await open(url);
+      await pipeline(response.body, createWriteStream(file));
+      return;
+    } catch (error) {
+      if (attempt >= attempts || String(error).includes('HTTP ')) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
+    }
+  }
 }
 
 function extract(archive, into) {
   const result = spawnSync(tar, ['-xf', archive, '-C', into], { stdio: 'inherit' });
   if (result.error || result.status !== 0) {
-    throw result.error ?? new Error(`Could not extract ${archive}`);
+    throw result.error ?? new Error(`${tar} exited with status ${result.status}`);
   }
 }
 
-const destination = resolve('runtime/llama');
-await rm(destination, { recursive: true, force: true });
-await mkdir(destination, { recursive: true });
 const scratch = await mkdtemp(join(tmpdir(), 'simpld-runtime-'));
 try {
-  for (const asset of assets) {
-    const archive = join(scratch, asset);
-    await fetchTo(`https://github.com/${repo}/releases/download/${release}/${asset}`, archive);
-    const extracted = join(scratch, `${asset}-files`);
-    await mkdir(extracted);
-    extract(archive, extracted);
-
-    const files = await readdir(extracted, { recursive: true });
-    const runtimeFiles = files.filter((file) => {
-      const name = file.split(/[\\/]/).at(-1);
-      return /^(llama-server(?:\.exe)?|.*\.dll|.*\.dylib|.*\.so(?:\..*)?|.*\.metal|LICENSE.*)$/i.test(name);
-    });
-    if (!runtimeFiles.length) throw new Error(`No runtime files in ${asset}`);
-    for (const file of runtimeFiles) {
-      const name = file.split(/[\\/]/).at(-1);
-      await cp(join(extracted, file), join(destination, name), {
-        dereference: false, verbatimSymlinks: true,
-      });
-    }
-    if (asset === assets[0] && !runtimeFiles.some((f) => /(?:^|[\\/])llama-server(?:\.exe)?$/.test(f))) {
-      throw new Error(`llama-server is missing from ${asset}`);
-    }
+  const destination = resolve('runtime/llama');
+  const archive = join(scratch, llamaAsset);
+  const extracted = join(scratch, 'llama-files');
+  await fetchTo(`https://github.com/${llamaRepo}/releases/download/${llamaRelease}/${llamaAsset}`, archive);
+  await mkdir(extracted);
+  extract(archive, extracted);
+  const engineFiles = [];
+  for (const entry of await readdir(extracted, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+    const file = relative(extracted, join(entry.parentPath ?? entry.path, entry.name));
+    const name = entry.name;
+    const wanted = /^llama-server(?:\.exe)?$/i.test(name)
+      || /^.*\.(?:dll|dylib|so(?:\..*)?)$/i.test(name)
+      || /^(LICENSE.*|NOTICE)$/i.test(name);
+    if (wanted) engineFiles.push(file);
   }
-  const license = await fetch(`https://raw.githubusercontent.com/${repo}/${release}/LICENSE`);
-  if (!license.ok) throw new Error(`Could not fetch llama.cpp license: HTTP ${license.status}`);
-  await writeFile(join(destination, 'LICENSE-llama.cpp'), await license.text());
-  await writeFile(join(destination, 'BUILD'), `${release} ${target}\n`);
-  console.log(`llama.cpp ${release} (${target}) -> ${destination}`);
+  if (!engineFiles.some((f) => /(?:^|[\\/])llama-server(?:\.exe)?$/.test(f))) {
+    throw new Error(`llama-server is missing from the ${target} build`);
+  }
+  await rm(destination, { recursive: true, force: true });
+  await mkdir(destination, { recursive: true });
+  for (const file of engineFiles) {
+    await cp(join(extracted, file), join(destination, file.split(/[\\/]/).at(-1)), {
+      dereference: false, verbatimSymlinks: true,
+    });
+  }
+  await writeFile(join(destination, 'BUILD'), `${llamaRelease} ${llamaAsset} (${llamaRepo})\n`);
+  console.log(`llama.cpp ${llamaRelease} (${target}) -> ${destination}`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

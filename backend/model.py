@@ -1,6 +1,6 @@
-"""Local inference through a managed llama.cpp llama-server.
+"""Local inference through a managed mainline llama.cpp server.
 
-Simpld starts one server per loaded model on a private 127.0.0.1 port with a
+Simpld starts one llama-server per loaded model on a private 127.0.0.1 port with a
 random API key. Each reply streams from the OpenAI chat route,
 /v1/chat/completions, and _chat_stream turns its reasoning, answer and tool-call
 deltas back into the raw text tool_chat.py parses (<think>...</think>, the
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import secrets
 import socket
 import subprocess
@@ -26,6 +27,7 @@ from backend import config, download, hardware, runtime
 # Loading a large model from a slow disk can take minutes.
 LOAD_TIMEOUT = 600
 LOG_NAME = "llama-server.log"
+START_ERROR = "The AI model could not start. Try restarting Simpld or changing its speed mode in Settings."
 
 
 class Phase(StrEnum):
@@ -55,27 +57,56 @@ def _log_tail(lines: int = 6) -> str:
 # and the answer is the one the model would give anyway.
 MTP_ARGS = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
 
+SERVER_METRICS = {
+    "prompt_tokens_total": "prefill_tokens",
+    "prompt_seconds_total": "prefill_seconds",
+    "tokens_predicted_total": "decode_tokens",
+    "tokens_predicted_seconds_total": "decode_seconds",
+    "requests_processing": "active_requests",
+    "n_tokens_max": "peak_context_tokens",
+    "spec_decode_num_draft_tokens_total": "draft_tokens",
+    "spec_decode_num_accepted_tokens_total": "accepted_draft_tokens",
+}
 
-def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict | None = None,
-                     projector: Path | None = None, draft: Path | None = None) -> list[str]:
-    """llama-server's command line."""
-    spec = spec or {}
-    # An engram table kept on disk never needs GPU memory: size only the first shard.
-    first_shard_only = bool(spec.get("engram_on_disk"))
+
+def _read_metrics(text: str) -> dict[str, float]:
+    counters = {}
+    for line in text.splitlines():
+        if not line.startswith("llamacpp:"):
+            continue
+        fields = line.removeprefix("llamacpp:").split()
+        if len(fields) < 2 or fields[0] not in SERVER_METRICS:
+            continue
+        try:
+            value = float(fields[1])
+        except ValueError:
+            continue
+        if math.isfinite(value) and value >= 0:
+            counters[SERVER_METRICS[fields[0]]] = value
+    return counters
+
+
+def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict,
+                     projector: Path | None = None) -> list[str]:
+    """Build the command line for mainline llama.cpp's llama-server."""
+    mtp_file = spec.get("mtp_file")
+    draft = path.with_name(Path(mtp_file).name) if mtp_file else None
     extra = sum(file.stat().st_size for file in (projector, draft) if file is not None)
-    tuned = hardware.settings(path, ctx, first_shard_only, extra)
+    tuned = hardware.settings(resident_bytes=spec.get("resident_bytes", 0),
+                              kv_cache_bytes=spec.get("kv_cache_bytes", 0), extra_bytes=extra)
     speculative = MTP_ARGS if spec.get("mtp") else []
     if draft is not None:
-        speculative = ["--model-draft", str(draft), "--spec-type", "draft-dflash2", "--spec-draft-n-max", "3"]
+        speculative = ["--model-draft", str(draft), *MTP_ARGS,
+                       "--cache-type-k-draft", "q4_0", "--cache-type-v-draft", "q4_0"]
     return [
-        "--model", str(path), "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
-        "--ctx-size", str(tuned["n_ctx"]), "--batch-size", str(tuned["n_batch"]),
+        "--model", str(path),
+        "--host", "127.0.0.1", "--port", str(port), "--api-key", key,
+        "--ctx-size", str(ctx), "--batch-size", str(tuned["n_batch"]),
         "--ubatch-size", str(tuned["n_ubatch"]),
         "--threads", str(tuned["n_threads"]), "--threads-batch", str(tuned["n_threads_batch"]),
-        # One conversation at a time; --fit places as many layers on the GPU as fit.
-        "--parallel", "1", "--fit", "on", "--flash-attn", "on",
+        "--parallel", "1", "--flash-attn", "on", "--jinja",
         "--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
-        "--no-webui", "--offline",
+        "--no-webui", "--metrics", "--load-mode", "mmap", "-ngl", "999",
         *(["--mmproj", str(projector)] if projector else []),
         *speculative,
         *spec.get("server_args", []),
@@ -93,10 +124,13 @@ class ModelManager:
         self._runtime_lock = asyncio.Lock()
         self._projector = False
 
-    def status(self) -> dict:
+    def _check_runtime(self) -> None:
         if self.phase == Phase.READY and (self._process is None or self._process.poll() is not None):
             self.phase = Phase.FAILED
             self.error = "The AI model stopped unexpectedly. Send your message again to restart it."
+
+    def status(self) -> dict:
+        self._check_runtime()
         return {
             "current": self.name,
             "phase": self.phase,
@@ -112,6 +146,23 @@ class ModelManager:
                 for name, spec in config.MODELS.items()
             ],
         }
+
+    async def stats(self) -> dict:
+        self._check_runtime()
+        client = self._client
+        metrics = {}
+        if self.phase == Phase.READY and client is not None:
+            try:
+                response = await client.get("/metrics", timeout=2.5)
+                response.raise_for_status()
+                metrics = _read_metrics(response.text)
+            except (httpx.HTTPError, RuntimeError):
+                # The server may be busy, unavailable, or closing during a model switch.
+                pass
+        self._check_runtime()
+        if client is not self._client or self.phase != Phase.READY:
+            metrics = {}
+        return {"model": config.MODELS[self.name]["label"], "phase": self.phase, "metrics": metrics}
 
     async def select(self, name: str) -> dict:
         download.spec_for(name)
@@ -144,7 +195,7 @@ class ModelManager:
             projector = None
         self._projector = projector is not None
         arguments = await asyncio.to_thread(
-            server_arguments, path, spec["ctx"], port, key, spec, projector, download.draft_path(self.name))
+            server_arguments, path, spec["ctx"], port, key, spec, projector)
         self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",
@@ -160,8 +211,7 @@ class ModelManager:
                         return
                 await asyncio.sleep(0.25)
         detail = _log_tail()
-        raise RuntimeError("The AI model could not start. Try restarting Simpld, or pick a smaller model in Settings."
-                           + (f"\n\n{detail}" if detail else ""))
+        raise RuntimeError(START_ERROR + (f"\n\n{detail}" if detail else ""))
 
     async def _close_runtime(self) -> None:
         if self._client is not None:
@@ -191,7 +241,7 @@ class ModelManager:
         except Exception as exc:
             async with self._runtime_lock:
                 await self._close_runtime()
-            self.error = str(exc) or "The AI model could not start. Try restarting Simpld, or pick a smaller model in Settings."
+            self.error = str(exc) or START_ERROR
             self.phase = Phase.FAILED
 
     async def tokens(self, messages: list[dict], reasoning_level: str = "medium", tools=None):

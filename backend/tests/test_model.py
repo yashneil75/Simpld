@@ -57,8 +57,10 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.processes = []
         self.started = []
         self.requests = []
+        self.weights = Path(directory.name) / "model.gguf"
         self.healthy_after = 0
         self.chat = chat_sse({"reasoning_content": "reason"}, {"content": "reply"}, finish="stop")
+        self.metrics = httpx.Response(404)
 
         def start(arguments, log_path):
             self.started.append(arguments)
@@ -77,6 +79,8 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
                 if isinstance(self.chat, httpx.Response):
                     return self.chat
                 return httpx.Response(200, content=self.chat, headers={"Content-Type": "text/event-stream"})
+            if request.url.path == "/metrics":
+                return self.metrics
             return httpx.Response(404)
 
         real_client = httpx.AsyncClient
@@ -88,15 +92,12 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             patch("backend.model.httpx.AsyncClient",
                   side_effect=lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)),
             patch("backend.model.hardware.settings", return_value={
-                "n_ctx": 4096, "n_batch": 2048, "n_ubatch": 512, "n_threads": 4, "n_threads_batch": 4}),
-            patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=Path("model.gguf"))),
+                "n_batch": 2048, "n_ubatch": 512, "n_threads": 4, "n_threads_batch": 4}),
+            patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=self.weights)),
         ]
         for patcher in patches:
             patcher.start()
             self.addCleanup(patcher.stop)
-        draft = download.draft_path(config.DEFAULT_MODEL)
-        draft.parent.mkdir(parents=True)
-        draft.write_bytes(b"GGUFdraft")
         self.addAsyncCleanup(self.runtime.close)
 
     async def load(self):
@@ -111,24 +112,58 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         return [token async for token in self.runtime.tokens(messages, **kwargs)]
 
     async def test_starts_private_server_with_tuned_settings(self):
+        self.runtime.name = config.DEFAULT_MODEL
         self.healthy_after = 3
         await self.load()
         arguments = self.started[0]
-        flags = dict(zip(arguments[::2], arguments[1::2]))
-        self.assertEqual(flags["--model"], str(Path("model.gguf").resolve()))
+        flags = dict(zip(arguments, arguments[1:]))
+        self.assertEqual(flags["--model"], str(self.weights.resolve()))
         self.assertEqual(flags["--host"], "127.0.0.1")
-        self.assertEqual(flags["--ctx-size"], "4096")
-        self.assertEqual(flags["--fit"], "on")
+        self.assertEqual(flags["--ctx-size"], "230000")
         self.assertEqual((flags["--cache-type-k"], flags["--cache-type-v"]), ("q4_0", "q4_0"))
         key = flags["--api-key"]
         self.assertGreater(len(key), 20)
         self.assertTrue(all(request.headers["Authorization"] == f"Bearer {key}" for request in self.requests))
-        self.assertIn("--offline", arguments)
+        self.assertIn("--jinja", arguments)
+        self.assertIn("--metrics", arguments)
+
+    async def test_model_stats_read_native_counters_without_starting_the_model(self):
+        unloaded = await self.runtime.stats()
+        self.assertEqual(unloaded["phase"], Phase.UNLOADED)
+        self.assertEqual(unloaded["metrics"], {})
+        self.assertEqual(self.requests, [])
+        await self.load()
+        self.metrics = httpx.Response(200, text="""
+# TYPE llamacpp:prompt_tokens_total counter
+llamacpp:prompt_tokens_total 240
+llamacpp:prompt_seconds_total 1.2
+llamacpp:tokens_predicted_total 30
+llamacpp:tokens_predicted_seconds_total 0.75
+llamacpp:spec_decode_num_draft_tokens_total 27
+llamacpp:spec_decode_num_accepted_tokens_total 18
+llamacpp:requests_processing 1
+llamacpp:n_tokens_max 512
+llamacpp:prompt_tokens_seconds NaN
+llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 10
+""")
+        snapshot = await self.runtime.stats()
+        self.assertEqual(snapshot, {
+            "model": config.MODELS[LLAMA]["label"], "phase": Phase.READY,
+            "metrics": {
+                "prefill_tokens": 240, "prefill_seconds": 1.2,
+                "decode_tokens": 30, "decode_seconds": 0.75,
+                "draft_tokens": 27, "accepted_draft_tokens": 18,
+                "active_requests": 1, "peak_context_tokens": 512,
+            },
+        })
+        self.assertEqual(self.requests[-1].headers["Authorization"], self.requests[0].headers["Authorization"])
+        self.metrics = httpx.Response(503)
+        self.assertEqual((await self.runtime.stats())["metrics"], {})
 
     def test_models_with_an_mtp_head_draft_with_it(self):
         args = lambda name: model.server_arguments(Path("m.gguf"), 4096, 1, "k", config.MODELS[name])
         with patch("backend.model.hardware.settings", return_value={
-                "n_ctx": 4096, "n_batch": 2048, "n_ubatch": 512, "n_threads": 4, "n_threads_batch": 4}):
+                "n_batch": 2048, "n_ubatch": 512, "n_threads": 4, "n_threads_batch": 4}):
             for name in ("Ornith-1.5-9B", "Kintsugi-27b"):
                 with self.subTest(name=name):
                     arguments = args(name)
@@ -225,7 +260,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent("/v1/chat/completions")[0]["temperature"], 0.6)
 
     async def test_qwen4_native_effort_levels(self):
-        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
+        self.runtime.name = config.DEFAULT_MODEL
         tier = next(item for item in self.runtime.status()["tiers"] if item["name"] == self.runtime.name)
         self.assertEqual(tier["reasoning_levels"], ["off", "low", "high", "xhigh"])
         for level in ("low", "high", "xhigh"):
@@ -240,7 +275,7 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sent("/v1/chat/completions")[0]["chat_template_kwargs"]["reasoning_effort"], "high")
 
     async def test_off_disables_thinking_and_uses_non_thinking_sampling(self):
-        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
+        self.runtime.name = config.DEFAULT_MODEL
         self.chat = chat_sse({"content": "reply"})  # no reasoning with thinking off
         reply = await self.reply([{"role": "user", "content": "hi"}], reasoning_level="off")
         self.assertFalse(reply[0].startswith("<think>"))
@@ -257,32 +292,41 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.reply([], reasoning_level="max")
 
-    def test_qwen4_keeps_its_engram_table_on_the_ssd_and_offloads_to_ram(self):
-        spec = config.MODELS["Qwen4-35B-A3B-IQ3_XXS"]
+    def test_qwen4_runs_on_llama_cpp_with_builtin_mtp(self):
+        name = config.DEFAULT_MODEL
+        spec = config.MODELS[name]
         with tempfile.TemporaryDirectory() as folder, patch("backend.model.hardware.settings") as settings:
-            settings.return_value = {"n_ctx": 4096, "n_batch": 2048, "n_ubatch": 512,
+            settings.return_value = {"n_batch": 2048, "n_ubatch": 512,
                                      "n_threads": 4, "n_threads_batch": 4}
-            first = Path(folder) / "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-            draft = download.draft_path("Qwen4-35B-A3B-IQ3_XXS")
-            arguments = model.server_arguments(first, spec["ctx"], 1, "k", spec, draft=draft)
-            # Only the first shard is sized against the GPU: the table is never loaded there.
-            self.assertEqual(settings.call_args.args, (first, spec["ctx"], True, draft.stat().st_size))
+            first, second = download.shard_paths(name, Path(folder) / "model.gguf")
+            arguments = model.server_arguments(first, spec["ctx"], 1, "k", spec)
+            # Sized against the dense weights only; the engram stays in system RAM.
+            self.assertEqual(settings.call_args.args, ())
+            self.assertEqual(settings.call_args.kwargs,
+                             {"extra_bytes": 0, "resident_bytes": spec["resident_bytes"],
+                              "kv_cache_bytes": 3 * 1024**3})
         flags = dict(zip(arguments, arguments[1:]))
-        # --fit leaves what does not fit on the GPU in RAM; the table is read from the SSD on demand.
-        self.assertEqual(flags["--fit"], "on")
+        self.assertEqual(flags["--model"], str(first))
+        # llama.cpp finds the second shard beside the first; no inferSSD flags.
+        self.assertNotIn("--shard", arguments)
+        self.assertNotIn("--ssd-expert-source", arguments)
+        self.assertEqual(flags["-ngl"], "999")
+        for flag in ("--jinja", "--metrics"):
+            self.assertIn(flag, arguments)
         self.assertEqual(flags["--load-mode"], "mmap")
-        self.assertEqual(flags["--lazy-mode"], "on")
-        self.assertNotIn("--override-tensor", arguments)  # --lazy-mode needs no tensor name
-        self.assertNotIn("--no-mmap", arguments)
-        self.assertEqual(flags["--spec-type"], "draft-dflash2")
-        self.assertEqual(flags["--model-draft"], str(draft))
-        self.assertEqual(flags["--ctx-size"], "4096")
+        self.assertEqual(flags["--spec-type"], "draft-mtp")
+        self.assertNotIn("--model-draft", arguments)  # shard 1 carries the MTP head
+        self.assertEqual((flags["--cache-type-k"], flags["--cache-type-v"]), ("q4_0", "q4_0"))
+        self.assertEqual(flags["--ctx-size"], "230000")
+        offloaded = [arguments[index + 1] for index, arg in enumerate(arguments) if arg == "-ot"]
+        self.assertEqual(offloaded, ["token_embd.weight=CPU", "per_layer_token_embd=CPU"])
 
-    async def test_qwen4_runs_on_llama_server_and_chats_through_its_chat_route(self):
-        self.runtime.name = "Qwen4-35B-A3B-IQ3_XXS"
+    async def test_qwen4_runs_on_llama_cpp_and_chats_through_its_chat_route(self):
+        self.runtime.name = config.DEFAULT_MODEL
         await self.load()
         arguments = self.started[0]
         self.assertIn("--api-key", arguments)
+        self.assertIn("--jinja", arguments)
         reply = await self.reply([{"role": "user", "content": "hi"},
                                   {"role": "assistant", "content": "<think>\nr</think>ok"},
                                   {"role": "user", "content": "more"}], reasoning_level="low")
@@ -320,19 +364,15 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "partway"):
             await self.reply([])
 
-    async def test_every_model_runs_on_llama_server(self):
-        self.assertTrue(all("engine" not in spec for spec in config.MODELS.values()))
-
-    async def test_simpld_large_eco_uses_the_shared_dflash2_draft(self):
+    async def test_large_always_uses_mtp(self):
         self.runtime.name = config.DEFAULT_MODEL
         await self.load()
         arguments = self.started[0]
         flags = dict(zip(arguments, arguments[1:]))
-        self.assertEqual(flags["--spec-type"], "draft-dflash2")
-        self.assertEqual(flags["--model-draft"], str(download.draft_path(self.runtime.name)))
-        self.assertEqual(flags["--lazy-mode"], "on")
+        self.assertEqual(flags["--spec-type"], "draft-mtp")
+        self.assertNotIn("--model-draft", arguments)
 
-    async def test_llama_server_gets_its_projector_and_no_special_tokens(self):
+    async def test_server_gets_its_projector_and_no_special_tokens(self):
         await self.load()
         # No projector file beside the weights: text only, and the model says so.
         self.assertNotIn("--mmproj", self.started[0])
@@ -351,17 +391,19 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.runtime.sees_images)
 
     async def test_qwen4_gets_its_projector(self):
-        name = "Qwen4-35B-A3B-IQ3_XXS"
+        name = config.DEFAULT_MODEL
         self.runtime.name = name
         folder = config.MODEL_DIR / name
         folder.mkdir()
-        first = folder / "Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+        first, second = download.shard_paths(name, folder / "model.gguf")
         first.write_bytes(b"GGUF")
-        (folder / "mmproj-Qwen4-35B-A3B-BF16.gguf").write_bytes(b"GGUF")
+        second.write_bytes(b"GGUF")
+        (folder / "mmproj-BF16.gguf").write_bytes(b"GGUF")
         with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=first)):
             await self.load()
         arguments = self.started[0]
-        self.assertTrue(arguments[arguments.index("--mmproj") + 1].endswith("mmproj-Qwen4-35B-A3B-BF16.gguf"))
+        self.assertTrue(arguments[arguments.index("--mmproj") + 1].endswith("mmproj-BF16.gguf"))
+        self.assertEqual(arguments[arguments.index("--model") + 1], str(first.resolve()))
 
     async def test_images_from_tools_follow_the_tool_turns_in_a_user_message(self):
         await self.load()

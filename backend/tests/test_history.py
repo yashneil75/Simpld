@@ -35,6 +35,7 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
         await self.client.put('/api/settings/permission_mode', json={'value': 'accept_edits'})
         settings = (await self.client.get('/api/settings')).json()
         self.assertEqual(settings['permission_mode'], 'accept_edits')
+        self.assertNotIn('speculative_mode', settings)
 
     async def asyncSetUp(self):
         temp = tempfile.TemporaryDirectory()
