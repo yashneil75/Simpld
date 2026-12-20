@@ -398,11 +398,11 @@ llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 10
         first, second = download.shard_paths(name, folder / "model.gguf")
         first.write_bytes(b"GGUF")
         second.write_bytes(b"GGUF")
-        (folder / "mmproj-BF16.gguf").write_bytes(b"GGUF")
+        (folder / download.projector_path(name, first).name).write_bytes(b"GGUF")
         with patch("backend.model.download.download_for_runtime", new=AsyncMock(return_value=first)):
             await self.load()
         arguments = self.started[0]
-        self.assertTrue(arguments[arguments.index("--mmproj") + 1].endswith("mmproj-BF16.gguf"))
+        self.assertTrue(arguments[arguments.index("--mmproj") + 1].endswith("mmproj-Qwen4-35B-A3B-BF16.gguf"))
         self.assertEqual(arguments[arguments.index("--model") + 1], str(first.resolve()))
 
     async def test_images_from_tools_follow_the_tool_turns_in_a_user_message(self):

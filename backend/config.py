@@ -11,7 +11,7 @@ WORKSPACE.mkdir(parents=True, exist_ok=True)
 
 PORT = int(os.environ.get("SIMPLD_PORT", "8000"))
 
-DEFAULT_MODEL = "Qwen4-35B-A3B-dondon-Q2_K_S"
+DEFAULT_MODEL = "Qwen4-35B-A3B-Ora-2.6bpw"
 
 # Native reasoning_effort values accepted by the GGUF's chat template, for
 # models that do not list their own.
@@ -45,32 +45,30 @@ MODELS = {
 
     DEFAULT_MODEL: {
         "label": "Simpld Large",
-        "repo": "kaitchup/Qwen4-35B-A3B-dondon-GGUF",
-        # The quant's second shard is Unsloth's IQ4_NL n-gram (engram) table;
-        # llama.cpp loads both shards when given the first.
+        "repo": "oracomputing/Qwen4-35B-A3B-Ora-GGUF",
+        # The second shard is Unsloth's IQ4_NL n-gram (engram) table, shared by
+        # both Ora builds; llama.cpp finds it beside the first shard.
         "files": [
-            {"path": "Q2_K_S/Qwen4-35B-A3B-dondon-Q2_K_S-00001-of-00002.gguf",
-             "save_as": "Qwen4-35B-A3B-dondon-Q2_K_S-00001-of-00002.gguf"},
-            {"path": "Q2_K_S/Qwen4-35B-A3B-dondon-Q2_K_S-00002-of-00002.gguf",
-             "save_as": "Qwen4-35B-A3B-dondon-Q2_K_S-00002-of-00002.gguf"},
+            "Qwen4-35B-A3B-Ora-2.6bpw-00001-of-00002.gguf",
+            "Qwen4-35B-A3B-Ora-2.6bpw-00002-of-00002.gguf",
         ],
-        "mmproj": "mmproj-BF16.gguf",
+        "mmproj": "mmproj-Qwen4-35B-A3B-BF16.gguf",
         "ctx": 230_000,
         "kv_cache_bytes": 3 * 1024**3,
         "reasoning": True,
         # Qwen4's native reasoning_effort levels; high is its default.
         "reasoning_levels": ["off", "low", "high", "xhigh"],
-        # Both shards and the projector. Shard 1 carries the BF16 token
-        # embedding and a built-in Q8_0 MTP head.
-        "size_gb": 26.4,
-        # The dense weights including token_embd (the model card's 12.0 GB
-        # on-GPU plus 1.02 GB BF16 embeddings). The engram table and token
-        # embeddings stay in system RAM via -ot.
-        "resident_bytes": 13_020_000_000,
-        "min_vram_gb": 17,
-        "min_ram_gb": 19,
+        # Both shards and the projector (23.4 GB of weights, 11.5 GB of it the
+        # shared n-gram table).
+        "size_gb": 24.3,
+        # The weights on GPU per the model card: 11.1 GB, plus the built-in
+        # MTP head (0.49 GB). The engram table and token embeddings stay in
+        # system RAM via -ot.
+        "resident_bytes": 11_600_000_000,
+        "min_vram_gb": 16,
+        "min_ram_gb": 18,
         "arch": "Qwen4 MoE (3B active)",
-        "quant": "dondon Q2_K_S",
+        "quant": "Ora 2.6bpw",
         "description": "For tricky questions and long jobs. A big download with strong quality for its size.",
         # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
@@ -100,6 +98,7 @@ RETIRED_MODELS = {
     "MiniCPM5-15B-A2.5B": DEFAULT_MODEL,
     "MiniCPM5-15B-A2.5B-Q3_K_XL": DEFAULT_MODEL,
     "Qwen4-35B-A3B-UD-IQ1_S": DEFAULT_MODEL,
+    "Qwen4-35B-A3B-dondon-Q2_K_S": DEFAULT_MODEL,
     "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS": DEFAULT_MODEL,
     "Qwen4-35B-A3B-IQ3_XXS": DEFAULT_MODEL,
     "Qwen4-35B-A3B-Q2": DEFAULT_MODEL,

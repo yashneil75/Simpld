@@ -11,12 +11,13 @@ from backend import download
 from backend.tests.extra_models import EXTRA_MODELS
 
 MODEL = "Kintsugi-27b"
-LARGE = "Qwen4-35B-A3B-dondon-Q2_K_S"
+LARGE = "Qwen4-35B-A3B-Ora-2.6bpw"
 ECO = "Qwen4-35B-A3B-UD-IQ1_S"
 OLD_LARGE = "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS"
-SHARD1 = "Qwen4-35B-A3B-dondon-Q2_K_S-00001-of-00002.gguf"
-SHARD2 = "Qwen4-35B-A3B-dondon-Q2_K_S-00002-of-00002.gguf"
-LARGE_REPO = "https://huggingface.co/kaitchup/Qwen4-35B-A3B-dondon-GGUF/resolve/main/"
+SHARD1 = "Qwen4-35B-A3B-Ora-2.6bpw-00001-of-00002.gguf"
+SHARD2 = "Qwen4-35B-A3B-Ora-2.6bpw-00002-of-00002.gguf"
+PROJECTOR = "mmproj-Qwen4-35B-A3B-BF16.gguf"
+LARGE_REPO = "https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF/resolve/main/"
 SMALL = "MiniCPM5-15B-A2.5B-Q3_K_XL"
 SPARK = "Spark-X2.6-4B-uncensored-i1-Q4_K_M"
 
@@ -39,11 +40,11 @@ class LibraryTest(unittest.TestCase):
         self.extras.stop()
         self.assertEqual(list(config.MODELS), [SPARK, LARGE])
         spec = config.MODELS[LARGE]
-        self.assertEqual(spec["repo"], "kaitchup/Qwen4-35B-A3B-dondon-GGUF")
+        self.assertEqual(spec["repo"], "oracomputing/Qwen4-35B-A3B-Ora-GGUF")
         small, large = download.library()
         self.assertEqual(large["label"], "Simpld Large")
         self.assertFalse(large["downloaded"])
-        self.assertEqual(large["quant"], "dondon Q2_K_S")
+        self.assertEqual(large["quant"], "Ora 2.6bpw")
         self.assertEqual(config.DEFAULT_MODEL, LARGE)
         self.assertTrue(spec["mtp"])
         self.assertEqual(large["ctx"], 230_000)
@@ -70,25 +71,25 @@ class LibraryTest(unittest.TestCase):
             "https://huggingface.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-4B-abliterated.mmproj-Q8_0.gguf",
         ])
 
-    def test_large_uses_dondon_q2_k_s_with_bundled_engram(self):
+    def test_large_uses_ora_2_6bpw_with_bundled_engram(self):
         spec = config.MODELS[LARGE]
-        self.assertEqual(spec["repo"], "kaitchup/Qwen4-35B-A3B-dondon-GGUF")
-        self.assertEqual(spec["quant"], "dondon Q2_K_S")
+        self.assertEqual(spec["repo"], "oracomputing/Qwen4-35B-A3B-Ora-GGUF")
+        self.assertEqual(spec["quant"], "Ora 2.6bpw")
         self.assertEqual(download.remote_files(LARGE), [
-            f"Q2_K_S/{SHARD1}",
-            f"Q2_K_S/{SHARD2}",
-            "mmproj-BF16.gguf",
+            SHARD1,
+            SHARD2,
+            PROJECTOR,
         ])
         self.assertEqual([path.name for path in download.shard_paths(LARGE, download.local_path(LARGE))],
                          [SHARD1, SHARD2])
         self.assertEqual(download.local_path(LARGE).parent, config.MODEL_DIR / LARGE)
-        self.assertEqual(download.projector_path(LARGE, download.local_path(LARGE)).name, "mmproj-BF16.gguf")
+        self.assertEqual(download.projector_path(LARGE, download.local_path(LARGE)).name, PROJECTOR)
         # The engram table is shard 2; there is no separate external table.
         self.assertNotIn("engram", spec)
         self.assertNotIn("sidecar_repo", spec)
         self.assertNotIn("dflash2", spec)
         self.assertNotIn("mtp_file", spec)  # shard 1 carries the built-in MTP head
-        self.assertEqual(spec["resident_bytes"], 13_020_000_000)
+        self.assertEqual(spec["resident_bytes"], 11_600_000_000)
         self.assertNotIn("engram_on_disk", spec)
         # Keep the engram table and token embeddings in system RAM.
         self.assertEqual(spec.get("server_args", []),
@@ -129,6 +130,7 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-IQ3_XXS"], LARGE)
         self.assertEqual(config.RETIRED_MODELS["Kintsugi-27b"], LARGE)
         self.assertEqual(config.RETIRED_MODELS[OLD_LARGE], LARGE)
+        self.assertEqual(config.RETIRED_MODELS["Qwen4-35B-A3B-dondon-Q2_K_S"], LARGE)
         self.assertEqual(config.RETIRED_MODELS["Qwen3.5-4B"], SPARK)
         for old in ("LFM3-Omni-2B-Heretic", "Ornith-1.5-9B", "MiniCPM5-15B-A2.5B", SMALL, ECO):
             self.assertEqual(config.RETIRED_MODELS[old], LARGE)
@@ -194,9 +196,9 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(path, download.local_path(name))
         urls = [call.args[0] for call in get.call_args_list]
         self.assertEqual(urls, [
-            LARGE_REPO + f"Q2_K_S/{SHARD1}",
-            LARGE_REPO + f"Q2_K_S/{SHARD2}",
-            LARGE_REPO + "mmproj-BF16.gguf",
+            LARGE_REPO + SHARD1,
+            LARGE_REPO + SHARD2,
+            LARGE_REPO + PROJECTOR,
         ])
         self.assertTrue(all(file.read_bytes() == b"GGUFok!" for file in download.file_paths(name, path)))
         self.assertEqual(download.download_progress()[name]["downloaded"], 21)
@@ -213,7 +215,7 @@ class LibraryTest(unittest.TestCase):
         get.assert_not_called()
         base = next(item for item in download.library() if item["id"] == LARGE)
         self.assertTrue(base["downloaded"])
-        self.assertEqual(base["remote_bytes"], 26_400_000_000)
+        self.assertEqual(base["remote_bytes"], 24_300_000_000)
 
     @patch("backend.download.requests.get")
     def test_retry_after_second_shard_fails_keeps_first_shard(self, get):
@@ -239,7 +241,7 @@ class LibraryTest(unittest.TestCase):
         ]
         self.assertEqual(download.download(name), first)
         self.assertEqual(get.call_count, 2)
-        self.assertTrue(get.call_args_list[0].args[0].endswith(f"/Q2_K_S/{SHARD2}"))
+        self.assertTrue(get.call_args_list[0].args[0].endswith(f"/{SHARD2}"))
         self.assertEqual(second.read_bytes(), b"GGUFtwo")
         self.assertEqual(download.download_progress()[name]["downloaded"], 21)
 

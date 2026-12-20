@@ -38,17 +38,17 @@ Double-click either to open Simpld. The backend starts `llama-server` on a priva
 backend crashes). Launching again focuses the existing window.
 
 Simpld runs **Simpld Large**
-([Qwen 4 35B-A3B, kaitchup dondon Q2_K_S](https://huggingface.co/kaitchup/Qwen4-35B-A3B-dondon-GGUF), ~26.4 GB
-including Unsloth’s bundled IQ4_NL engram table, built-in Q8_0 MTP head, and BF16 vision projector).
+([Qwen 4 35B-A3B, Ora 2.6bpw](https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF), ~24.3 GB
+including Unsloth’s bundled IQ4_NL engram table, built-in MTP head, and BF16 vision projector).
 In **Settings → Models**, there is no speed option: MTP runs whenever the model ships a
-prediction head, and Simpld Large's Q8_0 head is built into shard 1.
+prediction head, and Simpld Large's head is built into shard 1.
 
 Large runs on mainline llama.cpp's server (`llama-server`, pinned to ggml-org/llama.cpp
 `b13522`). The engram table and BF16 token embeddings stay in system RAM via `-ot`,
 while the rest of the weights load on the GPU.
 
 ```
-python -m backend.download Qwen4-35B-A3B-dondon-Q2_K_S
+python -m backend.download Qwen4-35B-A3B-Ora-2.6bpw
 ```
 
 Simpld Small ([Spark-X2.6-4B uncensored, mradermacher i1-Q4_K_M](https://huggingface.co/mradermacher/Spark-X2.6-4B-uncensored-i1-GGUF),

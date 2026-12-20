@@ -72,9 +72,9 @@ turn (an image does not go in a tool message), and a model that can't see gets a
 ≤ 720) as JPEG; `read_file` returns images through it. A provider's images survive `Toolbox` size caps only
 when it sets `sends_images`.
 
-**Simpld Large on llama.cpp.** Simpld Large (`Qwen4-35B-A3B-dondon-Q2_K_S`) uses
-kaitchup's dondon Q2_K_S split GGUF; its second shard is Unsloth's IQ4_NL engram table,
-shard 1 bundles the Q8_0 MTP head, and the repo also supplies the BF16 vision projector.
+**Simpld Large on llama.cpp.** Simpld Large (`Qwen4-35B-A3B-Ora-2.6bpw`) uses
+Ora Computing's 2.6bpw split GGUF; its second shard is Unsloth's IQ4_NL engram table,
+shard 1 carries the built-in MTP head, and the repo also supplies the BF16 vision projector.
 llama.cpp finds the second shard beside the first. `server_args` keeps the engram table
 and BF16 token embeddings in system RAM with `-ot token_embd.weight=CPU -ot per_layer_token_embd=CPU`.
 The context is fixed at 230,000 tokens. `hardware.settings` budgets 3 GiB for the
