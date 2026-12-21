@@ -69,8 +69,36 @@ MODELS = {
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
 
-    DEFAULT_MODEL: {
+    "Muse-Glimmer-1.5-30B-UD-IQ2_XXS": {
         "label": "Simpld Large",
+        "repo": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+        "file": "Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf",
+        "mmproj": "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+        # 256K of the model's 1M trained context. Only 13 of its 52 layers are
+        # full attention (two KV heads each); the rest keep a 2,048-token sliding
+        # window, so the Q4_0 cache is about 1 GB here.
+        "ctx": 262_144,
+        "kv_cache_bytes": int(1.1 * 1024**3),
+        "reasoning": True,
+        # The GGUF's template accepts these four (xhigh is its default) and has
+        # no thinking-off switch.
+        "reasoning_levels": ["low", "medium", "high", "xhigh"],
+        # The UD-IQ2_XXS weights (10.74 GB) and the Q4_K_M vision projector (1.66 GB).
+        "size_gb": 12.4,
+        "resident_bytes": 10_740_000_000,
+        # The card's 2-bit estimate is 12-14 GB of RAM plus VRAM.
+        "min_vram_gb": 12,
+        "min_ram_gb": 12,
+        "arch": "Muse Glimmer 1.5 30B (dense)",
+        "quant": "UD-IQ2_XXS",
+        "description": "Strong at coding and tool use, and about half the download of XL. Sees images, and needs about 12 GB free.",
+        # Meta's generation config, per the Unsloth card.
+        "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 64,
+                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+    },
+
+    DEFAULT_MODEL: {
+        "label": "Simpld XL",
         "repo": "oracomputing/Qwen4-35B-A3B-Ora-GGUF",
         # The second shard is Unsloth's IQ4_NL n-gram (engram) table, shared by
         # both Ora builds; llama.cpp finds it beside the first shard.
@@ -94,7 +122,7 @@ MODELS = {
         "min_ram_gb": 18,
         "arch": "Qwen4 MoE (3B active)",
         "quant": "Ora 2.6bpw",
-        "description": "For tricky questions and long jobs. A big download with strong quality for its size.",
+        "description": "For tricky questions and long jobs. The biggest download, with strong quality for its size.",
         # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},

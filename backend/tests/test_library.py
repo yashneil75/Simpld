@@ -21,6 +21,7 @@ LARGE_REPO = "https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF/resolve
 SMALL = "MiniCPM5-15B-A2.5B-Q3_K_XL"
 SPARK = "Spark-X2.6-4B-uncensored-i1-Q4_K_M"
 GEMMA = "gemma-4-12B-it-qat-heretic-v3-Q4_0"
+GLIMMER = "Muse-Glimmer-1.5-30B-UD-IQ2_XXS"
 
 
 class LibraryTest(unittest.TestCase):
@@ -39,11 +40,12 @@ class LibraryTest(unittest.TestCase):
 
     def test_catalogue_displays_exact_requested_artifact(self):
         self.extras.stop()
-        self.assertEqual(list(config.MODELS), [SPARK, GEMMA, LARGE])
+        self.assertEqual(list(config.MODELS), [SPARK, GEMMA, GLIMMER, LARGE])
         spec = config.MODELS[LARGE]
         self.assertEqual(spec["repo"], "oracomputing/Qwen4-35B-A3B-Ora-GGUF")
-        small, medium, large = download.library()
-        self.assertEqual(large["label"], "Simpld Large")
+        small, medium, glimmer, large = download.library()
+        self.assertEqual(large["label"], "Simpld XL")
+        self.assertEqual((glimmer["label"], glimmer["quant"], glimmer["ctx"]), ("Simpld Large", "UD-IQ2_XXS", 262_144))
         self.assertFalse(large["downloaded"])
         self.assertEqual(large["quant"], "Ora 2.6bpw")
         self.assertEqual(config.DEFAULT_MODEL, LARGE)
@@ -69,6 +71,19 @@ class LibraryTest(unittest.TestCase):
         # An 8 GB card with a 200K context; no effort levels beyond thinking on or off.
         self.assertEqual((spec["min_vram_gb"], spec["ctx"]), (8, 200_000))
         self.assertEqual(spec["reasoning_levels"], ["off", "high"])
+        self.assertEqual(spec["sampling"]["top_k"], 64)
+        self.assertNotIn("mtp", spec)
+
+    def test_large_is_muse_glimmer_with_its_q4_projector(self):
+        spec = config.MODELS[GLIMMER]
+        self.assertEqual(spec["repo"], "unsloth/Muse-Glimmer-1.5-30B-GGUF")
+        self.assertEqual(download.remote_files(GLIMMER), [
+            "Muse-Glimmer-1.5-30B-UD-IQ2_XXS.gguf",
+            "mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+        ])
+        # About 12 GB free; its template has effort levels but no thinking-off.
+        self.assertEqual((spec["min_vram_gb"], spec["min_ram_gb"]), (12, 12))
+        self.assertEqual(spec["reasoning_levels"], ["low", "medium", "high", "xhigh"])
         self.assertEqual(spec["sampling"]["top_k"], 64)
         self.assertNotIn("mtp", spec)
 

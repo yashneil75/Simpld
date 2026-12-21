@@ -1,7 +1,7 @@
 # Simpld Desktop
 
 Desktop chat app with a React frontend, a FastAPI backend, and a Tauri shell.
-The backend runs Simpld Small, Medium and Large through mainline llama.cpp.
+The backend runs Simpld Small, Medium, Large and XL through mainline llama.cpp.
 
 ```
 Simpld-Desktop/
@@ -36,13 +36,13 @@ Install it and open Simpld. The backend starts `llama-server` on a private
 127.0.0.1 port with a random API key, and stops it when the app quits (or if the
 backend crashes). Launching again focuses the existing window.
 
-Simpld runs **Simpld Large**
+Simpld runs **Simpld XL**
 ([Qwen 4 35B-A3B, Ora 2.6bpw](https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF), ~24.3 GB
 including Unsloth’s bundled IQ4_NL engram table, built-in MTP head, and BF16 vision projector).
 In **Settings → Models**, there is no speed option: MTP runs whenever the model ships a
-prediction head, and Simpld Large's head is built into shard 1.
+prediction head, and Simpld XL's head is built into shard 1.
 
-Large runs on mainline llama.cpp's server (`llama-server`, pinned to ggml-org/llama.cpp
+XL runs on mainline llama.cpp's server (`llama-server`, pinned to ggml-org/llama.cpp
 `b13522`). The engram table stays in system RAM via `-ot`,
 while the rest of the weights, token embeddings included, load on the GPU.
 
@@ -61,12 +61,19 @@ Simpld Medium ([Gemma 4 12B it QAT Q4_0, Heretic v3 decensored, OS-Software](htt
 the cache is about 1 GB). Gemma 4 thinks or doesn't, with no effort levels.
 Download it with `python -m backend.download gemma-4-12B-it-qat-heretic-v3-Q4_0`.
 
-Simpld Large uses a fixed 230,000-token context with Q4_0 KV caching. The backend
+Simpld Large ([Muse Glimmer 1.5 30B, Unsloth UD-IQ2_XXS](https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF),
+~12.4 GB with its Q4_K_M vision projector) sits between Medium and XL and needs about 12 GB free:
+256K of its 1M context with Q4_0 KV caching (only 13 of its 52 layers are full attention, so
+the cache is about 1 GB). Its template offers `low`, `medium`, `high` and `xhigh` (its default),
+with no thinking-off switch.
+Download it with `python -m backend.download Muse-Glimmer-1.5-30B-UD-IQ2_XXS`.
+
+Simpld XL uses a fixed 230,000-token context with Q4_0 KV caching. The backend
 budgets 3 GiB for the KV cache when choosing prompt batch sizes.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
 chat template accepts, and remembers your choice. It passes the model's native
-`reasoning_effort` into the GGUF's own chat template. Simpld Large offers `low`,
+`reasoning_effort` into the GGUF's own chat template. Simpld XL offers `low`,
 `high` (default), `xhigh`, and an option to turn thinking off
 (`enable_thinking: false`, with Qwen 4's non-thinking sampling).
 Weights and chats live in

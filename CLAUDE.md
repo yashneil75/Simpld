@@ -76,7 +76,7 @@ turn (an image does not go in a tool message), and a model that can't see gets a
 ≤ 720) as JPEG; `read_file` returns images through it. A provider's images survive `Toolbox` size caps only
 when it sets `sends_images`.
 
-**Simpld Large on llama.cpp.** Simpld Large (`Qwen4-35B-A3B-Ora-2.6bpw`) uses
+**Simpld XL on llama.cpp.** Simpld XL (`Qwen4-35B-A3B-Ora-2.6bpw`, still `DEFAULT_MODEL`) uses
 Ora Computing's 2.6bpw split GGUF; its second shard is Unsloth's IQ4_NL engram table,
 shard 1 carries the built-in MTP head, and the repo also supplies the BF16 vision projector.
 llama.cpp finds the second shard beside the first. `server_args` keeps the engram table
@@ -84,6 +84,8 @@ in system RAM with `-ot per_layer_token_embd=CPU` (token embeddings stay on the 
 the last `-ot`, so further patterns go comma-separated in one).
 The context is fixed at 230,000 tokens. `hardware.settings` budgets 3 GiB for the
 Q4_0 KV cache when choosing prompt batch sizes.
+Simpld Large is Muse Glimmer 1.5 30B (`Muse-Glimmer-1.5-30B-UD-IQ2_XXS`, Unsloth): one GGUF plus a Q4_K_M
+projector, effort levels low–xhigh and no thinking-off; b13522 has its arch, chat parser and 1.5 vision.
 The model always drafts with MTP when it ships a head (`--spec-type draft-mtp`); there is no
 setting to turn it off.
 `backend/tests/extra_models.py` holds retired specs (Ornith 1.5 9B, Qwen 3.5 4B,
