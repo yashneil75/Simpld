@@ -107,7 +107,6 @@ if _last_model is not None:
     _last_model = config.RETIRED_MODELS.get(_last_model, _last_model)
     if _last_model in config.MODELS:
         manager.name = _last_model
-manager.eco_mode = _setting("eco_mode", False)
 
 
 @dataclass
@@ -487,21 +486,13 @@ def delete_chat(conversation_id: int) -> dict:
 @app.get("/api/settings")
 def get_settings() -> dict:
     return {"confirm_delete": _setting("confirm_delete", True),
-            "permission_mode": _setting("permission_mode", "read_only"),
-            "eco_mode": _setting("eco_mode", False)}
+            "permission_mode": _setting("permission_mode", "read_only")}
 
 
 @app.put("/api/settings/{key}")
 async def put_setting(key: str, body: SettingBody) -> dict:
     if key == "permission_mode" and body.value not in ("read_only", "accept_edits", "allow_all"):
         raise HTTPException(status_code=400, detail="Invalid permission mode.")
-    if key == "eco_mode":
-        if not isinstance(body.value, bool):
-            raise HTTPException(status_code=400, detail="Invalid eco mode.")
-        try:
-            await manager.set_eco_mode(body.value)
-        except RuntimeError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from None
     store.set_setting(key, json.dumps(body.value))
     return {"key": key, "value": body.value}
 

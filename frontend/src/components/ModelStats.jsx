@@ -56,7 +56,7 @@ export default function ModelStats() {
       </div>
       {!available ? <p className="panel-empty" role="status">
         {phase === 'loading' || phase === 'unloading' ? 'Waiting for the model to load…'
-          : phase === 'ready' ? 'Waiting for model stats…'
+          : phase === 'ready' ? 'Waiting for llama.cpp stats…'
           : 'Send a message to start the model and see its speeds.'}
       </p> : <>
         <dl className="stats-speeds">

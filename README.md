@@ -2,7 +2,6 @@
 
 Desktop chat app with a React frontend, a FastAPI backend, and a Tauri shell.
 The backend runs Simpld Small, Medium, Large and XL through mainline llama.cpp.
-Simpld XL can also run in Eco mode through QuestWend.
 
 ```
 Simpld-Desktop/
@@ -17,7 +16,6 @@ Simpld-Desktop/
   frontend/         React + Vite app (src/, public/fonts/, dist/ after build)
   src-tauri/        Rust shell: window, backend sidecar, folder dialog, keep awake
   runtime/llama/    llama-server and its libraries (npm run runtime:bundle, not in git)
-  runtime/questwend/ qw-server and its libraries for Eco mode (same bundle, not in git)
   dist-backend/     Frozen backend (build artifact, not in git)
   src-tauri/target/ Installers under release/bundle/ (build artifact, not in git)
 ```
@@ -28,11 +26,11 @@ Simpld-Desktop/
 npm run dist
 ```
 
-This freezes the Python backend, bundles mainline llama.cpp and QuestWend, builds the frontend, and
-packages the app with Tauri into `src-tauri/target/release/bundle/` (an NSIS installer on Windows, a
+This freezes the Python backend, bundles mainline llama.cpp, builds the frontend, and packages
+the app with Tauri into `src-tauri/target/release/bundle/` (an NSIS installer on Windows, a
 DMG on macOS, an AppImage on Linux). Building needs Rust (stable) as well as Python and Node.
-llama.cpp ships in `backend/llama` and QuestWend in `backend/questwend` beside the frozen
-backend; both use Vulkan on Windows and Linux, and Metal on macOS.
+llama.cpp ships in `backend/llama` beside the frozen backend and uses
+Vulkan on Windows and Linux, and Metal on macOS.
 
 Install it and open Simpld. The backend starts `llama-server` on a private
 127.0.0.1 port with a random API key, and stops it when the app quits (or if the
@@ -47,13 +45,6 @@ prediction head, and Simpld XL's head is built into shard 1.
 XL runs on mainline llama.cpp's server (`llama-server`, pinned to ggml-org/llama.cpp
 `b13522`). The engram table stays in system RAM via `-ot`,
 while the rest of the weights, token embeddings included, load on the GPU.
-
-For computers with less memory, **Settings > Models > Simpld XL > Eco mode** runs the
-same weights on QuestWend's `qw-server` instead: routed experts stream from the SSD
-and the n-gram table stays on disk, with a 7 GB GPU budget and an 8,192-token context.
-It stays around 8 GB of process memory, skips the vision projector (images are left
-out with a note), and answers more slowly than the default llama.cpp setup. The choice
-is saved as the `eco_mode` setting.
 
 ```
 python -m backend.download Qwen4-35B-A3B-Ora-2.6bpw
@@ -130,16 +121,15 @@ the computer. Each server's log is in `~/.simpld/mcp-logs/`.
 
 ## Dev
 
-Use Python 3.11 and Node.js 22.12 or newer. Install the Python dependencies, then bundle the inference engines:
+Use Python 3.11 and Node.js 22.12 or newer. Install the Python dependencies, then bundle llama.cpp:
 
 ```powershell
 python -m pip install -r backend/requirements.txt
 npm run runtime:bundle
 ```
 
-`runtime:bundle` installs the llama.cpp build (`b13522`) into `runtime/llama` and the
-QuestWend build (`b009`) into `runtime/questwend`, as pinned in `scripts/bundle-runtime.mjs`.
-Set `SIMPLD_LLAMA_SERVER` or `SIMPLD_QUESTWEND_SERVER` to use a different server executable.
+`runtime:bundle` installs the llama.cpp build pinned in `scripts/bundle-runtime.mjs`
+into `runtime/llama`. Set `SIMPLD_LLAMA_SERVER` to use a different llama-server executable.
 Install `pyinstaller` to build the desktop bundle.
 
 Run `npm ci` and `npm --prefix frontend ci` to install the Node dependencies,
@@ -153,7 +143,7 @@ from `/v1/chat/completions`, which renders the model's own chat template and kee
 conversation's KV cache between turns, so only a new message is prefilled. The backend
 rebuilds the raw text tool calls and reasoning need (`<think>`, the answer, Qwen-XML
 tool calls) from the reasoning, answer and tool-call deltas.
-The server's log is `llama-server.log` in the model folder (QuestWend's Eco mode writes there too).
+The server's log is `llama-server.log` in the model folder.
 
 For browser-only development, run `npm run backend` and
 `npm run frontend:dev` in separate terminals.

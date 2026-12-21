@@ -80,7 +80,6 @@ export default function App() {
   const [startup, setStartup] = useState('connecting');
   const [catalog, setCatalog] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(true);
-  const [ecoMode, setEcoMode] = useState(false);
   const [update, setUpdate] = useState({ phase: 'idle' });
   const [ask, setAsk] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -149,7 +148,6 @@ export default function App() {
           ]);
           if (controller.signal.aborted) return;
           setConfirmDelete(settings.confirm_delete);
-          setEcoMode(!!settings.eco_mode);
           setPermissionMode(settings.permission_mode || 'read_only');
           setCatalog(models);
           setSession(snapshot);
@@ -421,13 +419,6 @@ export default function App() {
     }
   }
 
-  async function saveEcoMode(value) {
-    await api.setSetting('eco_mode', value);
-    setEcoMode(value);
-    // Switching engines unloads the current model, so refresh its phase.
-    api.models().then(setCatalog).catch(() => {});
-  }
-
   function resolveAsk(ok, never) {
     const resolve = askResolve.current;
     askResolve.current = null;
@@ -639,8 +630,6 @@ export default function App() {
           onUsed={setCatalog}
           confirmDelete={confirmDelete}
           onToggleConfirmDelete={saveConfirmDelete}
-          ecoMode={ecoMode}
-          onToggleEcoMode={saveEcoMode}
           update={update}
           theme={theme}
           onThemeChange={setTheme}

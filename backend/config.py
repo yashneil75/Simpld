@@ -133,14 +133,6 @@ MODELS = {
         # token embeddings stay on the GPU. llama-server keeps only the last -ot,
         # so more patterns go in one, comma-separated.
         "server_args": ["-ot", "per_layer_token_embd=CPU"],
-        # Eco mode runs the same weights on QuestWend (qw-server), streaming both
-        # the routed experts and the n-gram table from the SSD with a 7 GB GPU
-        # budget: about 8 GB of process memory in total, text only, 8K context.
-        "eco": {
-            "vram_budget_gb": 7,
-            "ctx": 8192,
-            "args": ["--experts", "ssd", "--ngram", "disk", "--ssd-direct"],
-        },
     },
 
 }

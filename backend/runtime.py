@@ -1,8 +1,4 @@
-"""Find and start the inference servers: llama.cpp's llama-server and QuestWend's qw-server.
-
-llama-server comes from the environment override, bundle, or PATH. qw-server
-(Eco mode) also checks SIMPLD_QUESTWEND_SERVER, then runtime/questwend.
-"""
+"""Find and start mainline llama.cpp's llama-server from the environment override, bundle, or PATH."""
 
 from __future__ import annotations
 
@@ -15,27 +11,18 @@ from pathlib import Path
 
 _EXE = ".exe" if os.name == "nt" else ""
 LLAMA_NAME = "llama-server" + _EXE
-QUESTWEND_NAME = "qw-server" + _EXE
-
-
-def _find(env: str, folder: str, name: str, command: str) -> Path | None:
-    candidates = []
-    if configured := os.environ.get(env):
-        candidates.append(Path(configured))
-    if getattr(sys, "frozen", False):
-        candidates.append(Path(sys.executable).parent / folder / name)
-    candidates.append(Path(__file__).resolve().parents[1] / "runtime" / folder / name)
-    if found := shutil.which(command):
-        candidates.append(Path(found))
-    return next((path.resolve() for path in candidates if path.is_file()), None)
 
 
 def executable() -> Path | None:
-    return _find("SIMPLD_LLAMA_SERVER", "llama", LLAMA_NAME, "llama-server")
-
-
-def questwend_executable() -> Path | None:
-    return _find("SIMPLD_QUESTWEND_SERVER", "questwend", QUESTWEND_NAME, "qw-server")
+    candidates = []
+    if configured := os.environ.get("SIMPLD_LLAMA_SERVER"):
+        candidates.append(Path(configured))
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).parent / "llama" / LLAMA_NAME)
+    candidates.append(Path(__file__).resolve().parents[1] / "runtime" / "llama" / LLAMA_NAME)
+    if found := shutil.which("llama-server"):
+        candidates.append(Path(found))
+    return next((path.resolve() for path in candidates if path.is_file()), None)
 
 
 def library_dir() -> Path | None:
@@ -101,7 +88,11 @@ def _windows_job():
     return _job
 
 
-def _spawn(path: Path, arguments: list[str], log_path: Path) -> subprocess.Popen:
+def start(arguments: list[str], log_path: Path) -> subprocess.Popen:
+    path = executable()
+    if path is None:
+        raise RuntimeError("Simpld's AI engine (llama-server) is missing. Reinstall Simpld, "
+                           "or run `npm run runtime:bundle` in a source checkout.")
     with log_path.open("wb") as log:
         process = subprocess.Popen(
             [str(path), *arguments], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
@@ -117,19 +108,3 @@ def _spawn(path: Path, arguments: list[str], log_path: Path) -> subprocess.Popen
         except OSError:
             pass  # Shutdown still stops it; this only covers a crashed backend.
     return process
-
-
-def start(arguments: list[str], log_path: Path) -> subprocess.Popen:
-    path = executable()
-    if path is None:
-        raise RuntimeError("Simpld's AI engine (llama-server) is missing. Reinstall Simpld, "
-                           "or run `npm run runtime:bundle` in a source checkout.")
-    return _spawn(path, arguments, log_path)
-
-
-def start_questwend(arguments: list[str], log_path: Path) -> subprocess.Popen:
-    path = questwend_executable()
-    if path is None:
-        raise RuntimeError("Simpld's Eco mode engine (qw-server) is missing. Reinstall Simpld, "
-                           "set SIMPLD_QUESTWEND_SERVER, or put it in runtime/questwend.")
-    return _spawn(path, arguments, log_path)

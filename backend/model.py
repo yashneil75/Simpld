@@ -118,26 +118,9 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict,
     ]
 
 
-def eco_arguments(path: Path, port: int, spec: dict) -> list[str]:
-    """Build the command line for QuestWend's qw-server (Eco mode)."""
-    eco = spec["eco"]
-    return [
-        "-m", str(path),
-        "--host", "127.0.0.1", "--port", str(port),
-        "--n-ctx", str(eco["ctx"]),
-        "--vram-budget", str(eco["vram_budget_gb"]),
-        *eco["args"],
-        # The vision tower would take GPU memory from the expert cache; Eco
-        # mode keeps the measured text-only budget and says images are left out.
-        "--no-mmproj",
-    ]
-
-
 class ModelManager:
     def __init__(self):
         self.name = config.DEFAULT_MODEL
-        # Eco mode runs models with an "eco" spec on QuestWend instead of llama.cpp.
-        self.eco_mode = False
         self.phase = Phase.UNLOADED
         self.error: str | None = None
         self._load_task: asyncio.Task | None = None
@@ -145,32 +128,6 @@ class ModelManager:
         self._client: httpx.AsyncClient | None = None
         self._runtime_lock = asyncio.Lock()
         self._projector = False
-        self._questwend = False
-        # QuestWend has no /metrics route; its stream's final timings feed these.
-        self._eco_metrics: dict[str, float] = {}
-        self._eco_active = 0
-
-    def _uses_eco(self, spec: dict | None = None) -> bool:
-        spec = config.MODELS[self.name] if spec is None else spec
-        return bool(self.eco_mode and spec.get("eco"))
-
-    async def set_eco_mode(self, enabled: bool) -> dict:
-        if enabled == self.eco_mode:
-            return self.status()
-        spec = config.MODELS[self.name]
-        if self._uses_eco(spec) == bool(enabled and spec.get("eco")):
-            self.eco_mode = enabled
-            return self.status()
-        if self.phase in {Phase.LOADING, Phase.UNLOADING} or self._runtime_lock.locked():
-            raise RuntimeError("Please wait for Simpld to finish what it is doing, then try switching again.")
-        self.phase = Phase.UNLOADING
-        try:
-            async with self._runtime_lock:
-                await self._close_runtime()
-                self.eco_mode = enabled
-        finally:
-            self.phase, self.error = Phase.UNLOADED, None
-        return self.status()
 
     def _check_runtime(self) -> None:
         if self.phase == Phase.READY and (self._process is None or self._process.poll() is not None):
@@ -185,7 +142,6 @@ class ModelManager:
             "error": self.error,
             "running": self.phase == Phase.READY,
             "loading": self.phase == Phase.LOADING,
-            "eco_mode": self.eco_mode,
             # Lets the UI say "downloading" only when the file is really missing.
             "downloaded": download.is_downloaded(self.name),
             "mock": False,
@@ -196,29 +152,11 @@ class ModelManager:
             ],
         }
 
-    @staticmethod
-    def _timing(timings: dict, key: str) -> float:
-        value = timings.get(key)
-        return value if isinstance(value, (int, float)) and math.isfinite(value) and value >= 0 else 0
-
-    def _record_eco_timings(self, timings: dict) -> None:
-        prefilled = self._timing(timings, "prompt_n")
-        if not prefilled:
-            prefilled = max(self._timing(timings, "prompt_tokens") - self._timing(timings, "cached_tokens"), 0)
-        completion = self._timing(timings, "completion_tokens")
-        metrics = self._eco_metrics
-        metrics["prefill_tokens"] = metrics.get("prefill_tokens", 0) + prefilled
-        metrics["prefill_seconds"] = metrics.get("prefill_seconds", 0) + self._timing(timings, "prompt_ms") / 1000
-        metrics["decode_tokens"] = metrics.get("decode_tokens", 0) + completion
-        metrics["decode_seconds"] = metrics.get("decode_seconds", 0) + self._timing(timings, "predicted_ms") / 1000
-        peak = self._timing(timings, "prompt_tokens") + completion
-        metrics["peak_context_tokens"] = max(metrics.get("peak_context_tokens", 0), peak)
-
     async def stats(self) -> dict:
         self._check_runtime()
         client = self._client
         metrics = {}
-        if self.phase == Phase.READY and client is not None and not self._questwend:
+        if self.phase == Phase.READY and client is not None:
             try:
                 response = await client.get("/metrics", timeout=2.5)
                 response.raise_for_status()
@@ -227,10 +165,7 @@ class ModelManager:
                 # The server may be busy, unavailable, or closing during a model switch.
                 pass
         self._check_runtime()
-        if self._questwend:
-            if client is not None and self.phase == Phase.READY:
-                metrics = {**self._eco_metrics, "active_requests": self._eco_active}
-        elif client is not self._client or self.phase != Phase.READY:
+        if client is not self._client or self.phase != Phase.READY:
             metrics = {}
         return {"model": config.MODELS[self.name]["label"], "phase": self.phase, "metrics": metrics}
 
@@ -263,16 +198,10 @@ class ModelManager:
         projector = download.projector_path(self.name, path)
         if projector is not None and not projector.is_file():
             projector = None
-        if self._uses_eco(spec):
-            self._projector, self._questwend = False, True
-            self._eco_metrics, self._eco_active = {}, 0
-            self._process = runtime.start_questwend(
-                eco_arguments(path, port, spec), config.MODEL_DIR / LOG_NAME)
-        else:
-            self._projector, self._questwend = projector is not None, False
-            arguments = await asyncio.to_thread(
-                server_arguments, path, spec["ctx"], port, key, spec, projector)
-            self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
+        self._projector = projector is not None
+        arguments = await asyncio.to_thread(
+            server_arguments, path, spec["ctx"], port, key, spec, projector)
+        self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",
             headers={"Authorization": f"Bearer {key}"},
@@ -290,8 +219,6 @@ class ModelManager:
         raise RuntimeError(START_ERROR + (f"\n\n{detail}" if detail else ""))
 
     async def _close_runtime(self) -> None:
-        self._questwend = False
-        self._eco_metrics, self._eco_active = {}, 0
         if self._client is not None:
             await self._client.aclose()
             self._client = None
@@ -364,37 +291,19 @@ class ModelManager:
                 # A level this model lacks (chosen for another model): use its default.
                 reasoning_level = next(level for level in ("medium", "high", *levels) if level in levels)
             thinking = reasoning_level != "off"
-            # "off" is not sent as reasoning_effort="off": Qwen4's llama-server
-            # template rejects it in chat_template_kwargs.
+            template_options = {"enable_thinking": thinking, "preserve_thinking": True}
+            # "off" is sent as enable_thinking=False alone: Qwen4's template rejects
+            # reasoning_effort="off" in chat_template_kwargs.
             if levels and thinking:
-                template_options = {"enable_thinking": True, "preserve_thinking": True,
-                                    "reasoning_effort": reasoning_level}
-            else:
-                template_options = {"enable_thinking": thinking, "preserve_thinking": True}
+                template_options["reasoning_effort"] = reasoning_level
             sampling = spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))
-            messages = with_images(history, self._projector)
-            if self._questwend:
-                # QuestWend takes OpenAI's top-level reasoning_effort or
-                # enable_thinking instead of llama.cpp's chat_template_kwargs.
-                body = {"messages": messages, "stream": True,
-                        **({"tools": tools} if tools else {}), **sampling}
-                if thinking:
-                    body["reasoning_effort"] = reasoning_level
-                else:
-                    body["enable_thinking"] = False
-                self._eco_active += 1
-                try:
-                    async for text in _chat_stream(self._client, body, self._record_eco_timings):
-                        yield text
-                finally:
-                    self._eco_active -= 1
-                return
             # The chat route renders the model's own template, keeps the
             # conversation's KV cache and prefills only what is new, and takes images.
-            body = {"messages": messages,
-                    "chat_template_kwargs": template_options, "stream": True,
-                    **({"tools": tools} if tools else {}), **sampling}
-            async for text in _chat_stream(self._client, body):
+            async for text in _chat_stream(self._client, {
+                "messages": with_images(history, self._projector),
+                "chat_template_kwargs": template_options, "stream": True,
+                **({"tools": tools} if tools else {}), **sampling,
+            }):
                 yield text
 
     @property
@@ -492,13 +401,9 @@ def with_images(history: list[dict], sees_images: bool) -> list[dict]:
     return result
 
 
-async def _chat_stream(client: httpx.AsyncClient, body: dict, on_timings=None):
+async def _chat_stream(client: httpx.AsyncClient, body: dict):
     """Stream /v1/chat/completions as raw model text: <think>reasoning</think>,
-    the answer, then tool calls as Qwen XML, as tool_chat parses it.
-
-    A server that reports llama.cpp-style timings in its final chunk (QuestWend)
-    passes them to on_timings.
-    """
+    the answer, then tool calls as Qwen XML, as tool_chat parses it."""
     calls: dict[int, dict] = {}
     thinking = closed = False
     async with client.stream("POST", "/v1/chat/completions", json=body,
@@ -515,8 +420,6 @@ async def _chat_stream(client: httpx.AsyncClient, body: dict, on_timings=None):
             chunk = json.loads(data)
             if chunk.get("error"):
                 raise RuntimeError(_error_text(chunk["error"]))
-            if on_timings is not None and isinstance(chunk.get("timings"), dict):
-                on_timings(chunk["timings"])
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
                 for field in ("reasoning_content", "content"):
