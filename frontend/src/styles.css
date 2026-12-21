@@ -1926,6 +1926,11 @@ a.md-image-link { color: var(--accent-ink); }
 .set-row.is-top .set-row-side { min-height: 32px; }
 .set-row.is-toggle { cursor: pointer; }
 .set-row.is-clickable:hover, .set-row.is-toggle:hover { background: var(--hover); }
+.set-row.is-inline {
+  min-height: 0; margin-top: 10px; padding: 10px 12px;
+  border: 1px solid var(--line); background: var(--surface-2);
+}
+.set-row.is-inline .set-row-side { min-height: 0; }
 .set-row-main {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
   margin: -10px 0 -10px -12px; padding: 10px 0 10px 12px; min-height: 58px;

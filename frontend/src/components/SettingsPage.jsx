@@ -41,7 +41,7 @@ function compatibility(model, system) {
   return ram >= model.min_ram_gb ? ['Works, but slowly here', 'may-be-slow'] : ['Too big for this computer', 'insufficient-memory'];
 }
 
-function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
+function ModelRow({ model, library, system, busy, run, onUsed, confirm, ecoMode, onToggleEcoMode }) {
   const [expanded, setExpanded] = useState(false);
   const current = model.id === library.current;
   const phase = current ? library.phase : 'unloaded';
@@ -80,6 +80,14 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
             </button>
           )}
         </span>
+
+        {model.eco && (
+          <Row as="label" className="is-toggle is-inline" title="Eco mode"
+            desc="Streams the weights from your SSD so Simpld XL runs in about 8 GB of memory, with an 8K context and no images. Answers come more slowly.">
+            <input className="switch" type="checkbox" role="switch" checked={!!ecoMode} disabled={busy || loading}
+              onChange={(event) => run(() => onToggleEcoMode(event.target.checked))} />
+          </Row>
+        )}
 
         {downloading && (
           <span className="progress-block">
@@ -170,7 +178,7 @@ function VersionRow({ update }) {
 }
 
 export default function SettingsPopup({
-  tab: asked, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, theme, onThemeChange, intent, onUseSkill,
+  tab: asked, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, ecoMode, onToggleEcoMode, update, theme, onThemeChange, intent, onUseSkill,
 }) {
   const [library, setLibrary] = useState(null);
   const [system, setSystem] = useState(null);
@@ -258,7 +266,8 @@ export default function SettingsPopup({
                 <ul className="set-list" aria-label="AI models">
                   {library.models.map((model) => (
                     <ModelRow key={model.id} model={model} library={library} system={system}
-                      busy={busy} run={run} onUsed={onUsed} confirm={confirm} />
+                      busy={busy} run={run} onUsed={onUsed} confirm={confirm}
+                      ecoMode={ecoMode} onToggleEcoMode={onToggleEcoMode} />
                   ))}
                 </ul>
               )}

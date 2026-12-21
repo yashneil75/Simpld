@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
@@ -36,6 +36,23 @@ class HistoryTest(unittest.IsolatedAsyncioTestCase):
         settings = (await self.client.get('/api/settings')).json()
         self.assertEqual(settings['permission_mode'], 'accept_edits')
         self.assertNotIn('speculative_mode', settings)
+
+    async def test_eco_mode_is_validated_saved_and_reported(self):
+        invalid = await self.client.put('/api/settings/eco_mode', json={'value': 'yes'})
+        self.assertEqual(invalid.status_code, 400)
+        enabled = await self.client.put('/api/settings/eco_mode', json={'value': True})
+        self.assertEqual(enabled.status_code, 200)
+        self.assertTrue((await self.client.get('/api/settings')).json()['eco_mode'])
+        self.assertTrue(backend.manager.eco_mode)
+        # A busy switch reports 409 and leaves the saved setting alone.
+        with patch.object(backend.manager, "set_eco_mode", AsyncMock(side_effect=RuntimeError("busy"))):
+            busy = await self.client.put('/api/settings/eco_mode', json={'value': False})
+        self.assertEqual(busy.status_code, 409)
+        self.assertTrue((await self.client.get('/api/settings')).json()['eco_mode'])
+        disabled = await self.client.put('/api/settings/eco_mode', json={'value': False})
+        self.assertEqual(disabled.status_code, 200)
+        self.assertFalse((await self.client.get('/api/settings')).json()['eco_mode'])
+        self.assertFalse(backend.manager.eco_mode)
 
     async def asyncSetUp(self):
         temp = tempfile.TemporaryDirectory()

@@ -143,6 +143,7 @@ def library() -> list[dict]:
             "arch": spec["arch"],
             "quant": spec["quant"],
             "repo": spec["repo"],
+            "eco": bool(spec.get("eco")),
         })
     return entries
 

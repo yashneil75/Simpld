@@ -27,7 +27,8 @@
     ],
     "resources": {
       "../dist-backend/simpld-backend/": "backend/",
-      "../runtime/llama/": "backend/llama/"
+      "../runtime/llama/": "backend/llama/",
+      "../runtime/questwend/": "backend/questwend/"
     },
     "windows": {
       "nsis": {
