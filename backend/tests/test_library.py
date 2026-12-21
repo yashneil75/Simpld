@@ -20,6 +20,7 @@ PROJECTOR = "mmproj-Qwen4-35B-A3B-BF16.gguf"
 LARGE_REPO = "https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF/resolve/main/"
 SMALL = "MiniCPM5-15B-A2.5B-Q3_K_XL"
 SPARK = "Spark-X2.6-4B-uncensored-i1-Q4_K_M"
+GEMMA = "gemma-4-12B-it-qat-heretic-v3-Q4_0"
 
 
 class LibraryTest(unittest.TestCase):
@@ -38,10 +39,10 @@ class LibraryTest(unittest.TestCase):
 
     def test_catalogue_displays_exact_requested_artifact(self):
         self.extras.stop()
-        self.assertEqual(list(config.MODELS), [SPARK, LARGE])
+        self.assertEqual(list(config.MODELS), [SPARK, GEMMA, LARGE])
         spec = config.MODELS[LARGE]
         self.assertEqual(spec["repo"], "oracomputing/Qwen4-35B-A3B-Ora-GGUF")
-        small, large = download.library()
+        small, medium, large = download.library()
         self.assertEqual(large["label"], "Simpld Large")
         self.assertFalse(large["downloaded"])
         self.assertEqual(large["quant"], "Ora 2.6bpw")
@@ -55,6 +56,21 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(small["ctx"], 131_072)
         self.assertEqual(download.remote_files(SPARK), ["Spark-X2.6-4B-uncensored.i1-Q4_K_M.gguf"])
         self.assertIsNone(download.find_local("loyal-6gb"))
+        self.assertEqual((medium["label"], medium["quant"], medium["ctx"]), ("Simpld Medium", "QAT Q4_0", 200_000))
+
+    def test_medium_is_gemma_4_12b_with_its_q8_projector(self):
+        spec = config.MODELS[GEMMA]
+        self.assertEqual(spec["repo"], "OS-Software/gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-GGUF")
+        self.assertEqual(download.remote_files(GEMMA), [
+            "gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-Q4_0.gguf",
+            "mmproj-Q8_0.gguf",
+        ])
+        self.assertEqual(download.projector_path(GEMMA, download.local_path(GEMMA)).name, "mmproj-Q8_0.gguf")
+        # An 8 GB card with a 200K context; no effort levels beyond thinking on or off.
+        self.assertEqual((spec["min_vram_gb"], spec["ctx"]), (8, 200_000))
+        self.assertEqual(spec["reasoning_levels"], ["off", "high"])
+        self.assertEqual(spec["sampling"]["top_k"], 64)
+        self.assertNotIn("mtp", spec)
 
     @patch("backend.download.requests.get")
     def test_projector_can_come_from_another_repo(self, get):

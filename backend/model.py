@@ -28,6 +28,9 @@ from backend import config, download, hardware, runtime
 LOAD_TIMEOUT = 600
 LOG_NAME = "llama-server.log"
 START_ERROR = "The AI model could not start. Try restarting Simpld."
+# GPU memory llama-server's --fit leaves free (MiB). It puts every layer it can on
+# the GPU and moves the rest to the CPU; the context size we pass stays as it is.
+FIT_TARGET_MIB = 2048
 
 
 class Phase(StrEnum):
@@ -106,7 +109,9 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict,
         "--threads", str(tuned["n_threads"]), "--threads-batch", str(tuned["n_threads_batch"]),
         "--parallel", "1", "--flash-attn", "on", "--jinja",
         "--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
-        "--no-webui", "--metrics", "--load-mode", "mmap", "-ngl", "999",
+        "--no-webui", "--metrics", "--load-mode", "mmap",
+        # No -ngl: --fit only adjusts what isn't set, so it chooses the GPU layers.
+        "--fit", "on", "--fit-target", str(FIT_TARGET_MIB),
         *(["--mmproj", str(projector)] if projector else []),
         *speculative,
         *spec.get("server_args", []),

@@ -43,6 +43,32 @@ MODELS = {
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
 
+    "gemma-4-12B-it-qat-heretic-v3-Q4_0": {
+        "label": "Simpld Medium",
+        "repo": "OS-Software/gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-GGUF",
+        "file": "gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-Q4_0.gguf",
+        "mmproj": "mmproj-Q8_0.gguf",
+        # 200K of the model's 256K trained context. Only 8 of its 48 layers are
+        # full attention (one KV head each); the rest keep a 1,024-token sliding
+        # window, so the Q4_0 cache is about 1 GB here.
+        "ctx": 200_000,
+        "kv_cache_bytes": int(1.1 * 1024**3),
+        "reasoning": True,
+        # Gemma 4 thinks or doesn't (enable_thinking); it has no effort levels.
+        "reasoning_levels": ["off", "high"],
+        # The Q4_0 weights (6.72 GB) and the Q8_0 vision projector (0.16 GB).
+        "size_gb": 6.88,
+        "resident_bytes": 6_716_000_000,
+        "min_vram_gb": 8,
+        "min_ram_gb": 8,
+        "arch": "Gemma 4 12B (dense)",
+        "quant": "QAT Q4_0",
+        "description": "The middle ground: sharper than Small and a much smaller download than Large. Sees images, and runs on an 8 GB graphics card.",
+        # The model card's (and the GGUF's) recommended sampling.
+        "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 64,
+                     "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+    },
+
     DEFAULT_MODEL: {
         "label": "Simpld Large",
         "repo": "oracomputing/Qwen4-35B-A3B-Ora-GGUF",

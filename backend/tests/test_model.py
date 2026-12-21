@@ -310,7 +310,9 @@ llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 10
         # llama.cpp finds the second shard beside the first; no inferSSD flags.
         self.assertNotIn("--shard", arguments)
         self.assertNotIn("--ssd-expert-source", arguments)
-        self.assertEqual(flags["-ngl"], "999")
+        # llama-server fits the layers to the GPU, leaving 2 GB free; nothing forces them all on.
+        self.assertNotIn("-ngl", arguments)
+        self.assertEqual((flags["--fit"], flags["--fit-target"]), ("on", "2048"))
         for flag in ("--jinja", "--metrics"):
             self.assertIn(flag, arguments)
         self.assertEqual(flags["--load-mode"], "mmap")

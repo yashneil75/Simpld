@@ -55,7 +55,9 @@ replacement, and `download.reap_retired()` (a thread started in `app.main()`, so
 
 **llama.cpp.** `runtime.py` locates `llama-server` through `SIMPLD_LLAMA_SERVER`,
 `resources/backend/llama`, `runtime/llama`, or PATH. `model.server_arguments`
-passes the fixed context to llama-server and uses `hardware.settings` for batches and threads.
+passes the fixed context to llama-server and uses `hardware.settings` for batches and threads. It passes no
+`-ngl`: llama-server's `--fit on` (which only adjusts unset arguments) puts as many layers on the GPU as leave
+`FIT_TARGET_MIB` (2 GB) free and runs the rest on the CPU; never pin `-ngl`, or the fitter can't move layers.
 `tokens()` yields raw text, which is the
 contract `tool_chat.py` relies on: `<think>…</think>`, the answer, then Qwen-XML tool calls.
 The server is driven through `POST /v1/chat/completions` (streamed, with `tools` and

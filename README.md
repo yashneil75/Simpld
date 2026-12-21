@@ -1,7 +1,7 @@
 # Simpld Desktop
 
 Desktop chat app with a React frontend, a FastAPI backend, and a Tauri shell.
-The backend runs Simpld Small and Simpld Large through mainline llama.cpp.
+The backend runs Simpld Small, Medium and Large through mainline llama.cpp.
 
 ```
 Simpld-Desktop/
@@ -54,6 +54,12 @@ Simpld Small ([Spark-X2.6-4B uncensored, mradermacher i1-Q4_K_M](https://hugging
 ~2.6 GB, text only) is the lighter option: 128K context with Q4_0 KV caching and a
 1.5 GiB KV budget. Its chat template accepts thinking `low` and `high` (default), plus off.
 Download it with `python -m backend.download Spark-X2.6-4B-uncensored-i1-Q4_K_M`.
+
+Simpld Medium ([Gemma 4 12B it QAT Q4_0, Heretic v3 decensored, OS-Software](https://huggingface.co/OS-Software/gemma-4-12B-it-qat-q4_0-uncensored-heretic-v3-GGUF),
+~6.9 GB with its Q8_0 vision projector) sits between them and needs about 8 GB of graphics memory:
+200K of its 256K context with Q4_0 KV caching (only 8 of its 48 layers are full attention, so
+the cache is about 1 GB). Gemma 4 thinks or doesn't, with no effort levels.
+Download it with `python -m backend.download gemma-4-12B-it-qat-heretic-v3-Q4_0`.
 
 Simpld Large uses a fixed 230,000-token context with Q4_0 KV caching. The backend
 budgets 3 GiB for the KV cache when choosing prompt batch sizes.
@@ -123,7 +129,9 @@ Run `npm ci` and `npm --prefix frontend ci` to install the Node dependencies,
 then run `npm run dev` to open the app (Rust stable is needed for the Tauri shell).
 The shell starts its Python sidecar; with `SIMPLD_PORT` set to a backend that is already
 running (`npm run backend`), it uses that one instead.
-llama-server runs with flash attention and Q4_0 KV caching. Each reply streams
+llama-server runs with flash attention and Q4_0 KV caching. It keeps each model's context and
+puts as many layers on the GPU as leave 2 GB of graphics memory free (`--fit`); the rest run on
+the CPU, so a model larger than the card still loads, just slower. Each reply streams
 from `/v1/chat/completions`, which renders the model's own chat template and keeps the
 conversation's KV cache between turns, so only a new message is prefilled. The backend
 rebuilds the raw text tool calls and reasoning need (`<think>`, the answer, Qwen-XML
