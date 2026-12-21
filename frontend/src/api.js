@@ -1,11 +1,12 @@
+import { native } from './native.js';
+
 // Backend access.
-// Packaged app (file://): Electron passes --backend-port, exposed synchronously
-// by preload.cjs as window.electron.backendPort. No localhost tabs involved.
-// Dev (Vite): same-origin /api, proxied to Python. Browser fallback: build-time
-// VITE_BACKEND_URL.
+// Desktop app: the Tauri shell hands the page the backend's port and token
+// (native.js). Dev in a plain browser: same-origin /api, proxied to Python by
+// Vite. Otherwise a build-time VITE_BACKEND_URL.
 function baseUrl() {
   if (typeof window !== 'undefined') {
-    const port = window.electron?.backendPort;
+    const port = native?.backendPort;
     if (port) return `http://127.0.0.1:${port}`;
   }
   return (import.meta.env.VITE_BACKEND_URL || '').replace(/\/$/, '');
@@ -14,7 +15,7 @@ function baseUrl() {
 const url = (path) => `${baseUrl()}${path}`;
 
 function jsonHeaders() {
-  const token = window.electron?.backendToken;
+  const token = native?.backendToken;
   return { 'Content-Type': 'application/json', ...(token ? { 'X-Simpld-Token': token } : {}) };
 }
 
@@ -155,11 +156,11 @@ export async function streamChat(content, { images = [], onToken, onTool, onRese
   }
 }
 
-// Use Electron's folder dialog in the desktop app.
+// Use the system folder dialog in the desktop app.
 export const desktop = {
-  isElectron: !!window.electron,
+  isApp: !!native,
   openFolder: async () => {
-    if (window.electron?.openFolder) return window.electron.openFolder();
+    if (native) return native.openFolder();
     // Browser fallback: a real, native folder-browse dialog via
     // <input webkitdirectory>. Browsers only expose the picked folder's name
     // (never absolute paths), which is all the backend needs to register the

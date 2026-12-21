@@ -621,7 +621,6 @@ def _tail(path: Path, chars: int = 800) -> str:
 class McpManager:
     def __init__(self):
         self.servers: dict[str, _Server] = {}
-        self.builtins: dict[str, _Server] = {}   # Simpld's own servers: not saved, listed or offered as mcp__ tools
         self.extra: dict = {}
         self.config_error: str | None = None
         self.names: dict[tuple[str, str], str] = {}
@@ -649,14 +648,8 @@ class McpManager:
             if srv.enabled:
                 self._restart(srv)
 
-    def start_builtin(self, name: str, entry: dict) -> None:
-        """Run one of Simpld's own servers (the browser's tools) like a configured stdio one."""
-        srv = _Server(name, entry)
-        self.builtins[name] = srv
-        self._restart(srv)
-
     async def close(self) -> None:
-        servers = list(self.servers.values()) + list(self.builtins.values())
+        servers = list(self.servers.values())
         await asyncio.gather(*(srv.runner.stop() for srv in servers if srv.runner), return_exceptions=True)
         if self._tasks:
             await asyncio.wait(set(self._tasks), timeout=20)
@@ -727,8 +720,7 @@ class McpManager:
                 await anyio.sleep(delay)
 
     def _log_path(self, srv: _Server) -> Path:
-        prefix = "simpld-" if self.builtins.get(srv.name) is srv else ""
-        return Path(config.MODEL_DIR) / "mcp-logs" / f"{prefix}{srv.name}.log"
+        return Path(config.MODEL_DIR) / "mcp-logs" / f"{srv.name}.log"
 
     def _describe(self, srv: _Server, exc: BaseException | None, connected: bool) -> str:
         exc = _leaf(exc) if exc is not None else None

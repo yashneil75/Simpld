@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { BROWSER, EDIT, FILE, GLOBE, IDEA, MEMORY, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
+import { EDIT, FILE, GLOBE, IDEA, MEMORY, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { describeBrowser, isBrowserTool, liveBrowser } from './browserTools.js';
 
 /* The "work" block above an answer: a summary pill ("Edited app.py, ran
  * 2 commands +4 −1") that opens into the list of steps. Each step reads
@@ -15,7 +14,6 @@ const ICONS = {
   add_memory: MEMORY, update_memory: MEMORY, delete_memory: MEMORY,
 };
 const isMemory = (run) => run.name?.endsWith('_memory');
-const isBrowser = (run) => isBrowserTool(run.name);
 
 // What a skill or connector call is, from the backend's `display` when it sent
 // one. Older saved messages and "composing" events may not have it, so fall
@@ -61,7 +59,6 @@ function summaryIcon(steps) {
   if (has('read_file')) return FILE;
   if (has('search_web')) return SEARCH;
   if (has('web_fetch')) return GLOBE;
-  if (steps.some(isBrowser)) return BROWSER;
   if (steps.some(isMemory)) return MEMORY;
   if (steps.some((run) => extensionOf(run)?.kind === 'mcp')) return PLUG;
   if (steps.some((run) => extensionOf(run)?.kind === 'skill')) return SKILL;
@@ -95,7 +92,7 @@ function describe(run) {
     case 'add_memory': return { verb: 'Remembered', target: clip(args.text, 120), title: args.text };
     case 'update_memory': return { verb: 'Updated a memory:', target: clip(args.text, 120), title: args.text };
     case 'delete_memory': return { verb: 'Forgot', target: run.result?.text ? clip(run.result.text, 120) : `memory ${args.id}` };
-    default: return isBrowser(run) ? describeBrowser(run) : { verb: 'Used', target: run.name };
+    default: return { verb: 'Used', target: run.name };
   }
 }
 
@@ -125,14 +122,12 @@ export function liveStatus({ runs = [], composing, thinkingOpen, answer }) {
   if (running) {
     const info = extensionOf(running);
     if (info) return `${extensionStatus(info)}…`;
-    if (isBrowser(running)) return `${liveBrowser(running.name, running.arguments)}…`;
     return `${(LIVE[running.name] ?? (() => 'Working'))(running.arguments?.[TARGET_ARG[running.name]])}…`;
   }
   if (composing) {
     // For a skill the target is the skill's name.
     const info = composing.name ? extension(composing.name, composing.display, { name: composing.target }) : null;
     if (info) return `${extensionStatus(info)}…`;
-    if (isBrowserTool(composing.name)) return `${liveBrowser(composing.name)}…`;
     return composing.name ? `${(LIVE[composing.name] ?? (() => 'Getting a tool ready'))(composing.target)}…` : 'Getting a tool ready…';
   }
   if (thinkingOpen || !answer) return 'Thinking…';
@@ -155,8 +150,6 @@ function summarize(steps, hasThinking) {
   if (count('shell')) parts.push(`ran ${plural(count('shell'), 'command')}`);
   if (count('search_web')) parts.push(count('search_web') === 1 ? 'searched the web' : `searched the web ${count('search_web')} times`);
   if (count('web_fetch')) parts.push(`read ${plural(count('web_fetch'), 'page')}`);
-  const browsing = tools.filter(isBrowser).length;
-  if (browsing) parts.push(browsing === 1 ? 'used the browser' : `used the browser ${browsing} times`);
   if (count('background_output', 'stop_background')) parts.push('checked on programs');
   if (tools.some(isMemory)) parts.push('updated memory');
   const infos = tools.map(extensionOf).filter(Boolean);
@@ -272,7 +265,7 @@ function Step({ run }) {
   const info = extensionOf(run);
   const expandable = hasDetail(run);
   const label = <>
-    {ICONS[run.name] ?? (isBrowser(run) ? BROWSER : info?.kind === 'mcp' ? PLUG : info?.kind === 'skill' ? SKILL : IDEA)}
+    {ICONS[run.name] ?? (info?.kind === 'mcp' ? PLUG : info?.kind === 'skill' ? SKILL : IDEA)}
     <span className="work-text"><span className="work-verb">{verb}</span>{' '}
     <span className={`work-target${code ? ' is-code' : ''}`} title={title}>{target}</span>
     {extra && <span className="work-verb">{extra}</span>}</span>

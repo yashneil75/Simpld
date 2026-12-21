@@ -1,5 +1,5 @@
 // Bundle the pinned mainline llama.cpp server into runtime/llama for development
-// and Electron packaging.
+// and Tauri packaging (tauri.conf.json copies it to resources/backend/llama).
 //
 //   node scripts/bundle-runtime.mjs [windows-cuda|windows-vulkan|macos-metal|linux-cuda|linux-vulkan]
 //
@@ -82,8 +82,10 @@ try {
     if (!entry.isFile() && !entry.isSymbolicLink()) continue;
     const file = relative(extracted, join(entry.parentPath ?? entry.path, entry.name));
     const name = entry.name;
+    // Only llama-server runs: the other tools' libraries (cli, bench, quantize, ...) are left out.
+    const otherTool = /^(?:lib)?llama-(?!server-impl\.)[\w-]+-impl\.(?:dll|dylib|so(?:\..*)?)$/i.test(name);
     const wanted = /^llama-server(?:\.exe)?$/i.test(name)
-      || /^.*\.(?:dll|dylib|so(?:\..*)?)$/i.test(name)
+      || (/^.*\.(?:dll|dylib|so(?:\..*)?)$/i.test(name) && !otherTool)
       || /^(LICENSE.*|NOTICE)$/i.test(name);
     if (wanted) engineFiles.push(file);
   }

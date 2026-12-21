@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import Popup, { PopupClose } from './Popup.jsx';
 import ModelStats from './ModelStats.jsx';
-import { api, desktop } from '../api.js';
-import { BACK, BROWSER, DIFF, FILE, FOLDER, STATS, TERMINAL } from './icons.jsx';
+import { api } from '../api.js';
+import { BACK, DIFF, FILE, FOLDER, STATS, TERMINAL } from './icons.jsx';
+import { native } from '../native.js';
 
 /* The workspace popup's views: programs Simpld left running in the
  * background, a file explorer for the current project, and the changes this
@@ -32,12 +33,7 @@ function Empty({ kind, title, text }) {
   return (
     <div className="empty">
       <div className={`empty-sketch is-${kind}`} aria-hidden="true">
-        {kind === 'browser' ? (
-          <>
-            <div className="sketch-bar"><i /><i /><i /><b /></div>
-            <div className="sketch-page"><b style={{ width: '46%' }} /><b style={{ width: '72%' }} /><b style={{ width: '58%' }} /></div>
-          </>
-        ) : SKETCH[kind].map(([key, main, side]) => (
+        {SKETCH[kind].map(([key, main, side]) => (
           <div key={key} className="sketch-row"><i /><b style={{ flex: main }} /><b style={{ flex: side }} /></div>
         ))}
       </div>
@@ -140,8 +136,8 @@ function Files({ project, refreshKey, onError }) {
 
   async function openFile(entry) {
     if (entry.dir) { setPath(entry.path); return; }
-    if (!window.electron?.openPath) { onError('Opening files works in the Simpld desktop app.'); return; }
-    const problem = await window.electron.openPath(absolute(entry.path));
+    if (!native) { onError('Opening files works in the Simpld desktop app.'); return; }
+    const problem = await native.openPath(absolute(entry.path));
     if (problem) onError(problem);
   }
 
@@ -172,7 +168,7 @@ function Files({ project, refreshKey, onError }) {
                 <span className="file-name">{entry.name}</span>
                 {!entry.dir && <span className="file-size">{size(entry.size)}</span>}
               </button>
-              {window.electron?.revealPath && <button type="button" className="file-reveal" title="Show in folder" aria-label={`Show ${entry.name} in folder`} onClick={() => window.electron.revealPath(absolute(entry.path))}>↗</button>}
+              {native && <button type="button" className="file-reveal" title="Show in folder" aria-label={`Show ${entry.name} in folder`} onClick={() => native.revealPath(absolute(entry.path)).catch(console.error)}>↗</button>}
             </li>
           ))}
         </ul>
@@ -247,15 +243,11 @@ const TABS = [
   { view: 'programs', icon: TERMINAL, label: 'Running' },
   { view: 'files', icon: FOLDER, label: 'Files' },
   { view: 'changes', icon: DIFF, label: 'Changes' },
-  // Only the desktop app can show web pages.
-  ...(desktop.isElectron ? [{ view: 'browser', icon: BROWSER, label: 'Browser' }] : []),
   { view: 'stats', icon: STATS, label: 'Stats' },
 ];
 
 /* One popup for the chat's surroundings: programs it left running, the
- * project's files, the changes this chat made, and its browser. The browser
- * itself is rendered by App (its webview must never move in the DOM) and laid
- * over this popup's body by CSS (.browser-panel.is-shown). */
+ * project's files and the changes this chat made. */
 export default function WorkspacePopup({ view, onView, onClose, project, conversation, refreshKey }) {
   // Errors show here: the app's own error line is hidden under the popup.
   const [error, onError] = useState('');
@@ -278,7 +270,6 @@ export default function WorkspacePopup({ view, onView, onClose, project, convers
         {view === 'programs' && <Programs onError={onError} />}
         {view === 'files' && <Files project={project} refreshKey={refreshKey} onError={onError} />}
         {view === 'changes' && <Changes conversation={conversation} refreshKey={refreshKey} onError={onError} />}
-        {view === 'browser' && conversation == null && <Empty kind="browser" title="No browser yet" text="Each chat has its own browser. Send a message and it opens here." />}
         {view === 'stats' && <ModelStats />}
       </div>
     </Popup>

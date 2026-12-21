@@ -241,7 +241,7 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
                 <input id={`popular-${field.key}`} className={`text-input${field.kind === 'folder' ? ' mono' : ''}`} data-autofocus={index === 0 ? '' : undefined}
                   type={field.kind === 'secret' ? 'password' : 'text'} value={form.values[field.key] ?? ''} onChange={(event) => setValue(field.key, event.target.value)}
                   placeholder={field.kind === 'folder' ? 'C:\\Users\\you\\Documents' : 'Paste it here'} autoComplete="off" spellCheck={false} aria-describedby={`popular-${field.key}-hint`} />
-                {field.kind === 'folder' && desktop.isElectron && <button type="button" className="btn" onClick={() => chooseFolder(field.key)}>{FOLDER}Choose folder</button>}
+                {field.kind === 'folder' && desktop.isApp && <button type="button" className="btn" onClick={() => chooseFolder(field.key)}>{FOLDER}Choose folder</button>}
               </div>
               <span className="field-hint" id={`popular-${field.key}-hint`}>
                 {field.hint}{field.link && <> <a href={field.link.href} target="_blank" rel="noreferrer">{field.link.text}</a></>}

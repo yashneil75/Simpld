@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Simpld Desktop: a local-LLM chat app. Electron shell → Python FastAPI backend (sidecar) → one inference
+Simpld Desktop: a local-LLM chat app. Tauri shell (Rust) → Python FastAPI backend (sidecar) → one inference
 server (mainline llama.cpp).
 The React (Vite) frontend talks only to the FastAPI backend.
 
@@ -12,9 +12,9 @@ The React (Vite) frontend talks only to the FastAPI backend.
 python -m pip install -r backend/requirements.txt   # Python 3.11
 npm ci; npm --prefix frontend ci
 npm run runtime:bundle            # bundle the pinned llama-server into runtime/ (not in git)
-npm run dev                       # Vite + Electron; Electron starts the Python sidecar
+npm run dev                       # tauri dev: Vite + the Rust shell, which starts the Python sidecar
 npm run backend                   # backend alone on :8000 (pair with npm run frontend:dev)
-npm run dist                      # frontend build + PyInstaller backend + runtimes + electron-builder → release/
+npm run dist                      # PyInstaller backend + runtimes + tauri build → src-tauri/target/release/bundle/
 ```
 
 Tests are `unittest` classes, run with pytest from the repo root:
@@ -23,15 +23,17 @@ Tests are `unittest` classes, run with pytest from the repo root:
 python -m pytest backend/tests -q
 python -m pytest backend/tests/test_model.py -q
 python -m pytest "backend/tests/test_model.py::ModelTest::test_qwen4_runs_on_llama_cpp_with_builtin_mtp"
-node --test electron/tests/github-release.test.cjs
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 There is no linter or formatter configured.
 
 ## Architecture
 
-**Process chain.** `electron/main.cjs` spawns the backend (frozen `simpld-backend` exe in a release,
-`python -m backend.app` in dev) on `SIMPLD_PORT` (default 8000) and polls its health. The backend
+**Process chain.** `src-tauri/src/backend.rs` spawns the backend (frozen `simpld-backend` exe from the app's
+resources in a release, `python -m backend.app` from the repo root in dev) on the first free port from
+`SIMPLD_PORT` (default 8000) with a random `SIMPLD_BACKEND_TOKEN`, polls `/api/health`, then `lib.rs` opens the
+window. It stops the backend by closing its stdin (`SIMPLD_WATCH_STDIN`), which also happens if the shell dies. The backend
 (`backend/model.py` `ModelManager`) in turn starts the inference server for the selected model on a
 random 127.0.0.1 port with a random API key, and kills it on shutdown (Windows job object / Linux
 `PR_SET_PDEATHSIG` in `backend/runtime.py`).
@@ -76,7 +78,8 @@ when it sets `sends_images`.
 Ora Computing's 2.6bpw split GGUF; its second shard is Unsloth's IQ4_NL engram table,
 shard 1 carries the built-in MTP head, and the repo also supplies the BF16 vision projector.
 llama.cpp finds the second shard beside the first. `server_args` keeps the engram table
-and BF16 token embeddings in system RAM with `-ot token_embd.weight=CPU -ot per_layer_token_embd=CPU`.
+in system RAM with `-ot per_layer_token_embd=CPU` (token embeddings stay on the GPU; llama-server keeps only
+the last `-ot`, so further patterns go comma-separated in one).
 The context is fixed at 230,000 tokens. `hardware.settings` budgets 3 GiB for the
 Q4_0 KV cache when choosing prompt batch sizes.
 The model always drafts with MTP when it ships a head (`--spec-type draft-mtp`); there is no
@@ -119,9 +122,8 @@ a tool before the model answers, written into `tool_history` like a model call) 
 - `backend/skills.py`: Agent Skills. Discovery is pure Python over `<project>/.agents/skills`,
   `<project>/.claude/skills`, `~/.agents/skills`, `~/.claude/skills`; one `skill` tool returns a skill's
   `SKILL.md` body and folder. Install/update/remove/inspect shell out to the pinned npm `skills` CLI with
-  `-a universal --copy` (never through a shell string), run by, in order: Electron as Node
-  (`SIMPLD_NODE` + `SIMPLD_SKILLS_CLI` from `electron/main.cjs`, `ELECTRON_RUN_AS_NODE=1`), a system
-  `node` >= 22, then `npx`. Telemetry is off in `_env()`, which also disables the CLI's audit.
+  `-a universal --copy` (never through a shell string), run by the computer's own `node` >= 22: the pinned
+  CLI from the checkout's `node_modules` in dev, `npx skills@<pinned>` otherwise. Telemetry is off in `_env()`, which also disables the CLI's audit.
   Search calls skills.sh's API directly.
 - `backend/mcp_servers.py`: MCP client on the official `mcp` SDK (2.x; HTTP goes through `httpx2`).
   `McpManager` owns one task per server (every SDK context manager is entered and exited in that task),
@@ -129,39 +131,20 @@ a tool before the model answers, written into `tool_history` like a model call) 
   `autoApprove`, `disabledTools`, `timeout` keys). Tools reach the model as `mcp__<server>__<tool>`
   within `MCP_TOOL_BUDGET` characters of schemas. Approval reads only the person's config, never
   anything a server sent. Tools only: no resources, prompts, sampling or OAuth.
-- `backend/browser.py`: the browser tools are chrome-devtools-mcp's (Google's Puppeteer-based DevTools MCP,
-  pinned in the root `package.json`), offered as `browser_<tool>`, only for a chat that exists and only in the
-  desktop app. `browser.start` runs it as a built-in MCP server (`McpManager.start_builtin`: not saved, listed
-  or offered as `mcp__` tools) with Electron as Node, `--wsEndpoint` on Electron's bridge, and
-  `--no-usage-statistics --no-performance-crux` (never drop those). Reading runs on its own (`READING`);
-  anything else asks unless allow-all or "always allow"; a file path argument asks like the file tools.
-  Before each call (one chat at a time) it POSTs `{action: "focus", conversation}` to Electron's endpoint
-  (`SIMPLD_BROWSER_URL`, Bearer `SIMPLD_BROWSER_TOKEN`); the tokens are popped from the environment at import.
-  `frontend/src/components/browserTools.js` describes the tools in the activity list and approval card.
 - Skills carry a `group` (`skills._group`: their lock-file source, or the package a linked skill lives in);
   `PUT /api/skills/enabled` switches many at once. `frontend/src/components/skillGroups.js` groups two or
   more for the Skills page and the Tools menu.
 
-**Browser (Electron).** `electron/browser.cjs` gives each chat its own browser with tabs: one `<webview>` per
-tab (`BrowserPanel.jsx`, rendered by `App.jsx` outside the workspace popup and laid over its body by CSS so the
-webviews never move in the DOM; tabs behind the selected one stay laid out under it so they still paint), all in
-partition `persist:simpld-chat-<id>`; `will-attach-webview` rejects any other partition and locks
-webPreferences down (and turns background throttling off: the AI works in tabs out of sight). Each tab's
-webview starts on `about:blank#simpld-tab=<id>`: `will-attach-webview` reads the id and swaps in the real first
-page (or none, to restore), and `did-attach-webview`, which follows it synchronously, registers the tab.
-`electron/cdp-bridge.cjs` is a DevTools
-browser endpoint (WebSocket on the same 127.0.0.1 port, Bearer `SIMPLD_BROWSER_CDP_TOKEN`, no remote-debugging
-port) that answers Puppeteer's browser-level `Target.*` commands itself and passes page sessions to each tab's
-`webContents.debugger`; its pages are the focused chat's tabs only, and each new connection gets fresh debugger
-sessions. CDP key input does nothing in an unfocused webview, so `Input.dispatchKeyEvent`/`insertText` are sent
-with `sendInputEvent`; viewport screenshots use `capturePage`; `Page.bringToFront` selects the tab in the panel.
-When an AI click gives an out-of-sight tab keyboard focus, `BrowserPanel.jsx` hands it back. New tabs (from `new_page` or a page's
-`window.open`) are asked of the renderer (`browser:new-tab`). A hidden chat's browser stays mounted behind the
-app (`.is-offstage`, in the viewport, so it still paints for screenshots). Tabs and their history are saved to
-`userData/browser-history/<id>.json` (`{active, tabs: [{id, index, entries}]}`) and restored with
-`navigationHistory.restore`, which only works on a webview that has loaded nothing, so a restored tab attaches
-with no src. Session cookies get a 30-day expiry so sign-ins survive restarts. Deleting a chat calls
-`browser:forget`; at start `browser:prune` drops the history and partitions of chats that are gone.
+**Desktop shell (Tauri).** `src-tauri/src/lib.rs` opens one window and sets `window.__SIMPLD__`
+(`backendPort`, `backendToken`, `platform` as `win32`/`darwin`/`linux`) with an initialization script, so the
+page knows the backend before its first fetch. `frontend/src/native.js` is the page's only way in: it calls the
+shell's commands (`open_folder`, `open_path`, `reveal_path`, `open_url`, `set_theme`, `get_keep_awake`,
+`set_keep_awake`), checks GitHub's latest release for updates (a newer one only offers the releases page: there
+is no auto-install), and sends web links to the system browser (`on_navigation` blocks any other page in the
+window). The window has no system title bar (`decorations(false)`): `TitleControls.jsx` renders
+tauri-controls' `WindowControls` for the OS (Windows/GNOME buttons at the top bar's right end, macOS traffic
+lights at its left; the platform is always passed, as its own detection calls a removed OS-plugin command), and
+`.bar-drag` is the `data-tauri-drag-region`. `capabilities/default.json` grants the window permissions it needs. There is no AI browser: the browser tools and panel were removed.
 
 **Persistence.** Everything lives under `SIMPLD_MODEL_DIR` (default `~/.simpld`): model weights (one folder
 per model id), `conversations.db` (SQLite via `backend/store.py`: projects, conversations, messages,
@@ -172,15 +155,13 @@ finished shards when a later one fails.
 **Frontend.** `frontend/src/api.js` wraps the backend's `/api/*` routes; `App.jsx` owns state. There is no
 sidebar: the window is one chat pane with a top bar whose right-hand menu (`AppMenu.jsx`) opens popups
 (`Popup.jsx`, a div overlay, not a native `<dialog>`): `ChatsPopup` (search, Ctrl+K), `Workspace.jsx` (Running,
-Files, Changes, Browser tabs) and `SettingsPage.jsx` (General with the version and updates, Models, Memory, Skills, Connectors; Ctrl+,). Every settings page is built from `SettingsBits.jsx`: flat `Section`s of `set-row` rows, page actions put in the header with `HeaderActions` (the primary button, plus a `MoreMenu` for the rest).
+Files, Changes, Stats tabs) and `SettingsPage.jsx` (General with the version and updates, Models, Memory, Skills, Connectors; Ctrl+,). Every settings page is built from `SettingsBits.jsx`: flat `Section`s of `set-row` rows, page actions put in the header with `HeaderActions` (the primary button, plus a `MoreMenu` for the rest).
 `SkillsPage`/`ConnectorsPage` render inside Settings over `/api/skills` and `/api/mcp`. The composer card holds
 the tools (+), model and effort pickers; the folder and permission pickers sit under it. `EffortMenu.jsx`
 renders the per-model reasoning levels from `/api/models` `tiers`; model fit labels come from
 `min_vram_gb`/`min_ram_gb`. `docs/` is the static marketing site (GitHub Pages), not documentation of the code.
 
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
-`macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; electron-builder copies
-`dist-backend/simpld-backend/` and `runtime/llama/` into `resources/backend/`.
-The `skills` CLI is a root dependency unpacked from the asar (`build.asarUnpack`, which must list its
-whole dependency set) and needs Electron's RunAsNode fuse left on. Electron >= 39 is required for it
-(Node 22+); CI builds on Node 24.
+`macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; `tauri build` copies
+`dist-backend/simpld-backend/` and `runtime/llama/` into the app's `backend/` resources (`tauri.conf.json`
+`bundle.resources`) and makes an NSIS installer, a DMG or an AppImage. CI builds on Node 24 and stable Rust.

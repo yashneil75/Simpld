@@ -2,9 +2,8 @@ import { useEffect, useRef } from 'react';
 import { CLOSE } from './icons.jsx';
 
 /* The app's popups (chats, workspace, settings): a window over a dimmed app.
- * Not a native <dialog>: the workspace's browser lives outside the popup (its
- * webview must never be re-parented) and is laid over the popup's body, which
- * the top layer would hide. Escape and a click on the backdrop close it, unless
+ * Not a native <dialog>, so the app's own dialogs (add a skill, confirm) can sit
+ * on top. Escape and a click on the backdrop close it, unless
  * a native dialog (add a skill, confirm) is open on top. Focus moves in on open,
  * Tab stays inside, and focus goes back to the opener on close. */
 export default function Popup({ label, className = '', onClose, children }) {

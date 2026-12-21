@@ -1,26 +1,26 @@
 import { useEffect, useState } from 'react';
 import { useMenuKeys } from '../hooks/useMenuKeys.js';
-import { BROWSER, CHATS, COFFEE, DIFF, DOWNLOAD, FOLDER, GEAR, MENU, STATS, TERMINAL } from './icons.jsx';
-import { desktop } from '../api.js';
+import { CHATS, COFFEE, DIFF, DOWNLOAD, FOLDER, GEAR, MENU, STATS, TERMINAL } from './icons.jsx';
+import { native } from '../native.js';
 
-const mod = desktop.isElectron && window.electron?.platform === 'darwin' ? '⌘' : 'Ctrl+';
+const mod = native?.platform === 'darwin' ? '⌘' : 'Ctrl+';
 
 /* The top-right menu: everything that isn't the chat itself. Each item opens a
  * popup; in the desktop app, a switch keeps the computer
- * from sleeping (electron/main.cjs keepAwake). */
-export default function AppMenu({ open, onToggle, onPick, update, busyBrowser }) {
+ * from sleeping (src-tauri keep_awake). */
+export default function AppMenu({ open, onToggle, onPick, update }) {
   const ref = useMenuKeys(open);
   const [awake, setAwake] = useState(null);
-  const canStayAwake = desktop.isElectron && !!window.electron?.setKeepAwake;
+  const canStayAwake = !!native;
   useEffect(() => {
-    if (open && canStayAwake) window.electron.getKeepAwake().then(setAwake, () => setAwake(false));
+    if (open && canStayAwake) native.getKeepAwake().then(setAwake, () => setAwake(false));
   }, [open, canStayAwake]);
   async function toggleAwake() {
     const want = !awake;
     setAwake(want);
-    try { setAwake(await window.electron.setKeepAwake(want)); } catch { setAwake(!want); }
+    try { setAwake(await native.setKeepAwake(want)); } catch { setAwake(!want); }
   }
-  const updateReady = ['available', 'downloading', 'ready'].includes(update.phase);
+  const updateReady = update.phase === 'preview';
   const item = (key, icon, label, hint) => (
     <button type="button" role="menuitem" className="app-menu-item" onClick={() => onPick(key)}>
       {icon}<span>{label}</span>{hint && <kbd>{hint}</kbd>}
@@ -39,7 +39,6 @@ export default function AppMenu({ open, onToggle, onPick, update, busyBrowser })
           {item('programs', TERMINAL, 'Running')}
           {item('files', FOLDER, 'Files')}
           {item('changes', DIFF, 'Changes')}
-          {desktop.isElectron && item('browser', BROWSER, busyBrowser ? 'Browser · in use' : 'Browser')}
           {item('stats', STATS, 'Stats')}
           <div className="app-menu-sep" role="separator" />
           {canStayAwake && (
@@ -49,7 +48,7 @@ export default function AppMenu({ open, onToggle, onPick, update, busyBrowser })
             </button>
           )}
           {item('settings', GEAR, 'Settings', `${mod},`)}
-          {updateReady && item('updates', DOWNLOAD, update.phase === 'ready' ? 'Restart to update' : 'Downloading update…')}
+          {updateReady && item('updates', DOWNLOAD, `Version ${update.version} is out`)}
         </div>
       )}
     </div>

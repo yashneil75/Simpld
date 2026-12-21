@@ -91,9 +91,8 @@ class LibraryTest(unittest.TestCase):
         self.assertNotIn("mtp_file", spec)  # shard 1 carries the built-in MTP head
         self.assertEqual(spec["resident_bytes"], 11_600_000_000)
         self.assertNotIn("engram_on_disk", spec)
-        # Keep the engram table and token embeddings in system RAM.
-        self.assertEqual(spec.get("server_args", []),
-                         ["-ot", "token_embd.weight=CPU", "-ot", "per_layer_token_embd=CPU"])
+        # Keep the engram table in system RAM; token embeddings stay on the GPU.
+        self.assertEqual(spec.get("server_args", []), ["-ot", "per_layer_token_embd=CPU"])
         # Nothing that changes what the model computes.
         self.assertFalse({"--n-expert-used", "--override-kv"} & set(spec.get("server_args", [])))
 

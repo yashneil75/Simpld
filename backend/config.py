@@ -62,8 +62,7 @@ MODELS = {
         # shared n-gram table).
         "size_gb": 24.3,
         # The weights on GPU per the model card: 11.1 GB, plus the built-in
-        # MTP head (0.49 GB). The engram table and token embeddings stay in
-        # system RAM via -ot.
+        # MTP head (0.49 GB). The engram table stays in system RAM via -ot.
         "resident_bytes": 11_600_000_000,
         "min_vram_gb": 16,
         "min_ram_gb": 18,
@@ -76,9 +75,10 @@ MODELS = {
         "sampling_off": {"temperature": 0.7, "top_p": 0.8, "top_k": 20,
                          "min_p": 0.0, "presence_penalty": 1.5, "repeat_penalty": 1.0},
         "mtp": True,
-        # Mainline llama.cpp: keep the 11.52 GB engram table and BF16 token
-        # embedding in system RAM instead of VRAM.
-        "server_args": ["-ot", "token_embd.weight=CPU", "-ot", "per_layer_token_embd=CPU"],
+        # Mainline llama.cpp: keep the 11.52 GB engram table in system RAM; the
+        # token embeddings stay on the GPU. llama-server keeps only the last -ot,
+        # so more patterns go in one, comma-separated.
+        "server_args": ["-ot", "per_layer_token_embd=CPU"],
     },
 
 }

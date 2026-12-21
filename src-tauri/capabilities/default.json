@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window: the app version and what the page's own title bar needs (tauri-controls' buttons, dragging, double-click to maximize). Everything else is Simpld's own commands.",
+  "windows": ["main"],
+  "permissions": [
+    "core:app:allow-version",
+    "core:event:default",
+    "core:window:default",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging"
+  ]
+}

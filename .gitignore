@@ -10,3 +10,7 @@ simpld-backend.spec
 .impeccable
 # llama.cpp runtime from npm run runtime:bundle
 runtime/
+
+# Tauri (Rust) build output
+src-tauri/target/
+src-tauri/gen/

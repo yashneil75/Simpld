@@ -361,30 +361,22 @@ class RunnerTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         base = Path(self.tmp.name)
-        self.cli = base / "skills" / "bin" / "cli.mjs"
+        self.repo = base / "repo"
+        self.cli = self.repo / "node_modules" / "skills" / "bin" / "cli.mjs"
         self.cli.parent.mkdir(parents=True)
         self.cli.write_text("")
-        (base / "skills" / "package.json").write_text('{"version": "1.10.1"}')
-        self.electron = base / "electron.exe"
-        self.electron.write_text("")
+        (self.cli.parent.parent / "package.json").write_text('{"version": "1.10.1"}')
 
-    def find(self, env, which, versions):
+    def find(self, env, which, versions, repo=None):
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(skills.shutil, "which", lambda name: which.get(name)), \
-                mock.patch.object(skills, "_node_version", lambda binary, electron=False: versions.get(binary)), \
-                mock.patch.object(skills, "REPO", Path(self.tmp.name) / "no-repo"):
+                mock.patch.object(skills, "_node_version", lambda binary: versions.get(binary)), \
+                mock.patch.object(skills, "REPO", repo or Path(self.tmp.name) / "no-repo"):
             return skills._find_runner()
 
-    def test_bundled_when_electron_node_is_new_enough(self):
-        env = {"SIMPLD_SKILLS_CLI": str(self.cli), "SIMPLD_NODE": str(self.electron)}
-        runner, problem = self.find(env, {}, {str(self.electron): (22, 20, 0)})
-        self.assertEqual((runner.kind, runner.prefix, runner.version), ("bundled", [str(self.electron), str(self.cli)], "1.10.1"))
-        self.assertEqual(runner.env, {"ELECTRON_RUN_AS_NODE": "1"})
-
-    def test_bundled_cli_with_system_node_when_electron_is_old(self):
-        env = {"SIMPLD_SKILLS_CLI": str(self.cli), "SIMPLD_NODE": str(self.electron)}
-        runner, _ = self.find(env, {"node": "node"}, {str(self.electron): (20, 18, 3), "node": (22, 14, 0)})
-        self.assertEqual((runner.kind, runner.prefix), ("node", ["node", str(self.cli)]))
+    def test_checkout_cli_with_system_node(self):
+        runner, _ = self.find({}, {"node": "node"}, {"node": (22, 14, 0)}, repo=self.repo)
+        self.assertEqual((runner.kind, runner.prefix, runner.version), ("node", ["node", str(self.cli)], "1.10.1"))
 
     def test_npx_when_no_cli_file(self):
         runner, _ = self.find({}, {"node": "/usr/bin/node", "npx": "/usr/bin/npx"}, {"/usr/bin/node": (22, 1, 0)})
@@ -660,13 +652,13 @@ class RouterTest(TempHome):
 class EnvTest(unittest.TestCase):
     def test_backend_token_is_not_passed_on(self):
         with mock.patch.dict(os.environ, {"SIMPLD_BACKEND_TOKEN": "secret", "KEEP_ME": "1"}):
-            env = skills._env({"ELECTRON_RUN_AS_NODE": "1"})
+            env = skills._env({"EXTRA": "1"})
             with mock.patch.object(skills.subprocess, "Popen") as popen:
                 popen.return_value.communicate.return_value = (b"", b"")
                 popen.return_value.returncode = 0
                 skills.run_cli(skills.Runner("node", ["node", "cli.mjs"]), ["--version"], ".", 5)
         self.assertNotIn("SIMPLD_BACKEND_TOKEN", env)
-        self.assertEqual((env["KEEP_ME"], env["ELECTRON_RUN_AS_NODE"], env["DISABLE_TELEMETRY"]), ("1", "1", "1"))
+        self.assertEqual((env["KEEP_ME"], env["EXTRA"], env["DISABLE_TELEMETRY"]), ("1", "1", "1"))
         self.assertNotIn("SIMPLD_BACKEND_TOKEN", popen.call_args.kwargs["env"])
 
 class RemoveSafetyTest(TempHome):

@@ -15,19 +15,19 @@ jobs:
         include:
           - os: windows-latest
             artifact: windows-cuda
-            builder_args: --win nsis
+            bundles: nsis
           - os: windows-latest
             artifact: windows-vulkan
-            builder_args: --win nsis
+            bundles: nsis
           - os: macos-latest
             artifact: macos-metal
-            builder_args: --mac dmg zip
+            bundles: dmg
           - os: ubuntu-latest
             artifact: linux-cuda
-            builder_args: --linux AppImage
+            bundles: appimage
           - os: ubuntu-latest
             artifact: linux-vulkan
-            builder_args: --linux AppImage
+            bundles: appimage
 
     steps:
       - name: Checkout
@@ -43,6 +43,20 @@ jobs:
         with:
           node-version: "24"
           cache: "npm"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libvulkan1
 
       - name: Install Python dependencies
         run: |
@@ -61,37 +75,31 @@ jobs:
       - name: Build backend
         run: npm run backend:build
 
-      - name: Install Linux Vulkan runtime
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libvulkan1
-
       - name: Bundle inference runtimes
         run: node scripts/bundle-runtime.mjs ${{ matrix.artifact }}
 
-      - name: Build Electron app
+      - name: Build Tauri app
         shell: bash
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
           RELEASE_VERSION: 0.1.${{ github.run_number }}
         run: |
-          npx electron-builder ${{ matrix.builder_args }} --publish never \
-            --config.extraMetadata.version="$RELEASE_VERSION" \
-            --config.publish.channel="${{ matrix.artifact }}" \
-            --config.artifactName='Simpld-${{ matrix.artifact }}.${ext}'
+          npx tauri build --bundles ${{ matrix.bundles }} \
+            --config "{\"version\": \"$RELEASE_VERSION\"}"
+
+      - name: Name the installer after its target
+        shell: bash
+        run: |
+          mkdir -p release
+          for file in src-tauri/target/release/bundle/*/*.{exe,dmg,AppImage}; do
+            [ -f "$file" ] && cp "$file" "release/Simpld-${{ matrix.artifact }}.${file##*.}"
+          done
+          ls -la release
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: |
-            release/*.exe
-            release/*.dmg
-            release/*.zip
-            release/*.AppImage
-            release/*.yml
-            release/*.blockmap
+          path: release/*
           if-no-files-found: error
 
   release:

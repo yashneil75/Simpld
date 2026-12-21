@@ -1,13 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Dev server proxies /api to the Python backend so the React code can use
-// relative URLs. Electron in dev loads this server; in prod it loads dist/.
+// Dev server proxies /api to the Python backend so a plain browser can use
+// relative URLs. The Tauri shell loads this server in dev and dist/ in prod.
 export default defineConfig({
   plugins: [react()],
-  // Relative asset paths: the packaged app loads dist/index.html over
-  // file://, where absolute "/assets/..." URLs resolve to the drive root
-  // and silently 404 (blank window). './' keeps dev and packaged identical.
+  // Relative asset paths, so dist/ works wherever it is served from.
   base: './',
   server: {
     port: 5173,

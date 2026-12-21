@@ -82,13 +82,6 @@ export const GLOBE = (
   </svg>
 );
 
-export const BROWSER = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="4" width="18" height="16" rx="2" />
-    <path d="M3 9h18M7 6.5h.01M10 6.5h.01" />
-  </svg>
-);
-
 export const IDEA = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M9 18h6M10 21h4" />

@@ -206,7 +206,12 @@ code, pre, kbd { font-family: var(--mono); }
 
 .project { position: relative; }
 .bar-drag { flex: 1; align-self: stretch; }
-.bar-drag.draggable { -webkit-app-region: drag; }
+/* The OS window buttons (TitleControls.jsx, tauri-controls): Windows' and GNOME's
+   fill the bar's height at its right end; macOS's traffic lights start it. */
+.window-controls { flex: none; align-self: stretch; display: flex; }
+.window-controls > * { height: 100%; }
+.window-controls.is-macos { align-items: center; padding: 0 6px 0 4px; }
+.window-controls.is-gnome { align-items: center; padding-right: 8px; }
 
 /* ===== Thread ===== */
 
@@ -1528,13 +1533,6 @@ a.md-image-link { color: var(--accent-ink); }
   min-width: 0; max-width: 40vw; padding-left: 6px;
   overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap;
 }
-.bar-pill {
-  display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px;
-  border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface);
-  color: var(--ink-2); font: 500 12.5px var(--sans); cursor: pointer;
-}
-.bar-pill:hover { border-color: var(--faint); }
-.bar-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-wash); }
 
 .app-menu-wrap { position: relative; }
 .app-menu-trigger {
@@ -1750,7 +1748,7 @@ a.md-image-link { color: var(--accent-ink); }
 .chats-delete:hover { background: var(--danger-wash); color: var(--danger); }
 .chats-empty { margin: 0; padding: 40px 16px; color: var(--muted); font-size: 13px; text-align: center; }
 
-/* Workspace: a fixed frame, so the browser (outside the popup) can sit on its body. */
+/* Workspace: a fixed frame, so switching tabs never resizes it. */
 .popup.workspace-popup { position: fixed; inset: var(--ws-top) var(--ws-x) var(--ws-y); flex-direction: column; }
 .workspace-head {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -1791,79 +1789,15 @@ a.md-image-link { color: var(--accent-ink); }
 .sketch-row i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .empty-sketch.is-changes .sketch-row i { border-radius: 2px; }
 .sketch-row b:first-of-type { height: 9px; }
-.sketch-bar { display: flex; align-items: center; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-.sketch-bar i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.sketch-bar b { flex: 1; height: 18px; margin-left: 8px; border-radius: 9px; background: var(--surface-2); }
-.sketch-page { display: flex; flex-direction: column; gap: 12px; padding: 18px 16px 40px; }
 .workspace-body .proc { background: var(--bg); box-shadow: 0 0 0 1px var(--line); border-radius: var(--r); }
 .workspace-body .diff { background: var(--bg); }
 
-/* Browser (BrowserPanel.jsx). Shown, it lies on the workspace popup's body.
-   Hidden, it stays mounted, tucked behind the app rather than moved off
-   screen: Chromium paints only what is in the viewport, and a page it doesn't
-   paint can't be screenshotted. */
-.browser-panel { display: flex; flex-direction: column; background: var(--surface); color: var(--ink-2); }
-.browser-panel.is-shown {
-  position: fixed; z-index: 101; top: calc(var(--ws-top) + var(--ws-head)); left: var(--ws-x); right: var(--ws-x); bottom: var(--ws-y);
-  overflow: hidden; border-radius: 0 0 var(--r-lg) var(--r-lg);
-}
-.browser-panel.is-offstage {
-  position: fixed; left: 0; top: 0; z-index: -1; width: 1280px; height: 720px;
-  pointer-events: none; visibility: visible;
-}
-.browser-bar { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.side-icon, .browser-bar .side-icon {
+.side-icon {
   display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: var(--r); background: none; color: var(--muted); font-size: 15px; cursor: pointer;
 }
-.side-icon svg, .browser-bar .side-icon svg { width: 15px; height: 15px; }
+.side-icon svg { width: 15px; height: 15px; }
 .side-icon:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
-.browser-bar .side-icon:disabled { opacity: .4; cursor: default; }
-.browser-forward svg { transform: scaleX(-1); }
-.browser-address {
-  flex: 1; min-width: 0; height: 30px; margin-left: 6px; padding: 0 12px;
-  border: 1px solid transparent; border-radius: var(--r); background: var(--surface-2);
-  color: var(--ink); font: 13px var(--sans); outline: none;
-}
-.browser-address:focus { border-color: var(--accent-border); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-wash); }
-.browser-page { position: relative; flex: 1; min-height: 0; background: #fff; }
-.browser-view { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; border: 0; }
-/* Tabs behind the selected one stay laid out under it, so they still paint. */
-.browser-view.is-background { z-index: 0; pointer-events: none; }
-.browser-tabs {
-  flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 8px 0;
-  overflow-x: auto; scrollbar-width: none;
-}
-.browser-tab {
-  flex: 0 1 180px; min-width: 72px; display: flex; align-items: center;
-  height: 30px; border-radius: var(--r) var(--r) 0 0; color: var(--muted);
-}
-.browser-tab:hover { background: var(--surface-2); }
-.browser-tab.is-selected { background: var(--surface-2); color: var(--ink); }
-.browser-tab-main {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 4px 0 10px;
-  border: 0; background: none; color: inherit; font: 12.5px var(--sans); text-align: left; cursor: pointer;
-}
-.browser-tab-main span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.browser-tab-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.browser-tab-close, .browser-tab-new {
-  flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-right: 4px; padding: 0;
-  border: 0; border-radius: var(--r); background: none; color: var(--muted); cursor: pointer;
-}
-.browser-tab-close svg, .browser-tab-new svg { width: 12px; height: 12px; }
-.browser-tab-close:hover, .browser-tab-new:hover { background: var(--surface-3, var(--line)); color: var(--ink); }
-.browser-tab-new { width: 28px; height: 28px; }
-.browser-empty {
-  position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; padding: 24px;
-  background: var(--surface); color: var(--muted); text-align: center; pointer-events: none;
-}
-.browser-empty strong { display: block; color: var(--ink); font-size: 14px; font-weight: 600; }
-.browser-empty p { max-width: 24rem; margin: 6px auto 0; font-size: 13px; line-height: 1.5; }
-.browser-progress {
-  position: absolute; z-index: 3; top: 0; left: 0; height: 2px; width: 40%;
-  background: var(--accent); animation: browser-progress 1.1s ease-in-out infinite;
-}
-@keyframes browser-progress { from { left: -40%; } to { left: 100%; } }
 
 /* Settings */
 .popup.settings-popup { width: min(58rem, 100%); height: min(40rem, 100%); }
@@ -1935,7 +1869,6 @@ a.md-image-link { color: var(--accent-ink); }
   .set-row { flex-wrap: wrap; }
   .bar-title { display: none; }
 }
-.browser-panel.is-offstage .browser-bar, .browser-panel.is-offstage .browser-tabs { visibility: hidden; }
 .workspace-error { flex: none; margin-bottom: 10px; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --knob: #8c8c8c; } }
 :root[data-theme="dark"] { --knob: #8c8c8c; }
@@ -2188,7 +2121,7 @@ html, .app, .pane { background: var(--frame); }
 .bar { gap: 4px; padding-left: max(var(--tl), 10px); }
 .bar .app-menu { left: 0; right: auto; transform-origin: top left; }
 .bar-title { max-width: 30vw; padding: 0 4px 0 6px; color: var(--body); font-size: 13px; }
-.header-project { min-width: 0; max-width: min(34vw, 17rem); -webkit-app-region: no-drag; }
+.header-project { min-width: 0; max-width: min(34vw, 17rem); }
 .folder-trigger {
   display: flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 7px;
   border: 0; border-radius: var(--r); background: transparent; color: var(--ink-2);

@@ -319,7 +319,7 @@ llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 10
         self.assertEqual((flags["--cache-type-k"], flags["--cache-type-v"]), ("q4_0", "q4_0"))
         self.assertEqual(flags["--ctx-size"], "230000")
         offloaded = [arguments[index + 1] for index, arg in enumerate(arguments) if arg == "-ot"]
-        self.assertEqual(offloaded, ["token_embd.weight=CPU", "per_layer_token_embd=CPU"])
+        self.assertEqual(offloaded, ["per_layer_token_embd=CPU"])
 
     async def test_qwen4_runs_on_llama_cpp_and_chats_through_its_chat_route(self):
         self.runtime.name = config.DEFAULT_MODEL

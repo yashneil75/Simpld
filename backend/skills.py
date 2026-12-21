@@ -587,7 +587,7 @@ def provider(store, project: str | None) -> SkillProvider:
 
 @dataclass
 class Runner:
-    kind: str                      # "bundled" | "node" | "npx"
+    kind: str                      # "node" | "npx"
     prefix: list[str]              # command that runs the CLI; its arguments follow
     env: dict = field(default_factory=dict)
     version: str | None = None
@@ -610,11 +610,10 @@ def _quiet_flags() -> dict:
     return {"creationflags": _NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
 
 
-def _node_version(binary: str, electron: bool = False) -> tuple[int, ...] | None:
-    env = {**_base_env(), **({"ELECTRON_RUN_AS_NODE": "1"} if electron else {})}
+def _node_version(binary: str) -> tuple[int, ...] | None:
     try:
         done = subprocess.run([binary, "-p", "process.versions.node"], stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=20, env=env, **_quiet_flags())
+                              capture_output=True, text=True, timeout=20, env=_base_env(), **_quiet_flags())
         return tuple(int(part) for part in done.stdout.strip().split(".")[:3])
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
@@ -644,16 +643,9 @@ def _env(extra: dict | None = None) -> dict:
 
 
 def _find_runner() -> tuple[Runner | None, str | None]:
-    """The best way to run the CLI here, or (None, why not)."""
-    bundled_cli = os.environ.get("SIMPLD_SKILLS_CLI", "").strip()
-    bundled_cli = Path(bundled_cli) if bundled_cli and Path(bundled_cli).is_file() else None
-    bundled_node = os.environ.get("SIMPLD_NODE", "").strip()
+    """The best way to run the CLI here, or (None, why not): the computer's own Node.js,
+    with the pinned CLI from node_modules in a checkout, otherwise through npx."""
     old = None
-    if bundled_cli and bundled_node and Path(bundled_node).is_file():
-        version = _node_version(bundled_node, electron=True)
-        if version and version >= MIN_NODE:
-            return Runner("bundled", [bundled_node, str(bundled_cli)], {"ELECTRON_RUN_AS_NODE": "1"},
-                          _package_version(bundled_cli)), None
     node = shutil.which("node")
     version = _node_version(node) if node else None
     if node and not version:
@@ -661,7 +653,7 @@ def _find_runner() -> tuple[Runner | None, str | None]:
     if node and version < MIN_NODE:
         old, node = ".".join(map(str, version)), None
     if node:
-        entry = bundled_cli or (REPO / "node_modules" / "skills" / "bin" / "cli.mjs")
+        entry = REPO / "node_modules" / "skills" / "bin" / "cli.mjs"
         if entry.is_file():
             return Runner("node", [node, str(entry)], {}, _package_version(entry)), None
         npx = shutil.which("npx")

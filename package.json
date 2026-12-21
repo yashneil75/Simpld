@@ -3,103 +3,27 @@
   "private": true,
   "version": "0.1.0",
   "author": "Yashneil Gajjala",
-  "description": "Simpld desktop app: React frontend + Python FastAPI backend + Electron shell",
-  "main": "electron/main.cjs",
+  "description": "Simpld desktop app: React frontend + Python FastAPI backend + Tauri shell",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
     "stickers:site": "node scripts/build-site-stickers.mjs",
     "backend": "python -m backend.app",
-    "backend:build": "pyinstaller --noconfirm --clean --name simpld-backend --collect-all ddgs --copy-metadata ddgs --onedir --console --distpath dist-backend --workpath build-backend --exclude-module torch --exclude-module torchvision --exclude-module torchaudio --exclude-module torchdata --exclude-module torchao --exclude-module triton --exclude-module bitsandbytes --exclude-module pygame --exclude-module django --exclude-module langchain --exclude-module langchain_classic --exclude-module langchain_community --exclude-module langchain_core --exclude-module transformers --exclude-module diffusers --exclude-module accelerate --exclude-module sklearn --exclude-module scipy --exclude-module pandas --exclude-module matplotlib --exclude-module nltk --exclude-module librosa --exclude-module datasets --exclude-module playwright --exclude-module onnxruntime --exclude-module numba --exclude-module llvmlite --exclude-module pyarrow --exclude-module duckdb --exclude-module pdfminer --exclude-module pypdfium2 --exclude-module imageio --exclude-module sqlalchemy --exclude-module psycopg2 --exclude-module grpc --exclude-module sentry_sdk --exclude-module gevent --exclude-module tkinter --exclude-module cv2 backend_main.py",
+    "backend:build": "pyinstaller --noconfirm --clean --name simpld-backend --collect-all ddgs --copy-metadata ddgs --onedir --console --distpath dist-backend --workpath build-backend --exclude-module torch --exclude-module torchvision --exclude-module torchaudio --exclude-module torchdata --exclude-module torchao --exclude-module triton --exclude-module bitsandbytes --exclude-module pygame --exclude-module django --exclude-module langchain --exclude-module langchain_classic --exclude-module langchain_community --exclude-module langchain_core --exclude-module transformers --exclude-module diffusers --exclude-module accelerate --exclude-module sklearn --exclude-module scipy --exclude-module pandas --exclude-module matplotlib --exclude-module nltk --exclude-module librosa --exclude-module datasets --exclude-module playwright --exclude-module onnxruntime --exclude-module numba --exclude-module llvmlite --exclude-module pyarrow --exclude-module duckdb --exclude-module pdfminer --exclude-module pypdfium2 --exclude-module imageio --exclude-module sqlalchemy --exclude-module psycopg2 --exclude-module grpc --exclude-module sentry_sdk --exclude-module gevent --exclude-module tkinter --exclude-module cv2 --exclude-module numpy --exclude-module mypy --exclude-module ast_serialize --exclude-module pytz backend_main.py",
     "frontend:install": "npm --prefix frontend install",
     "frontend:dev": "npm --prefix frontend run dev",
     "frontend:build": "npm --prefix frontend run build",
-    "electron:dev": "electron electron/main.cjs",
-    "dev": "concurrently -k -n FRONTEND,ELECTRON -c green,magenta \"npm run frontend:dev\" \"wait-on http://localhost:5173 && npm run electron:dev\"",
+    "dev": "tauri dev",
     "build": "npm run frontend:build",
     "runtime:bundle": "node scripts/bundle-runtime.mjs",
-    "dist": "npm run frontend:build && npm run backend:build && npm run runtime:bundle && electron-builder",
-    "dist:app": "npm run frontend:build && electron-builder"
+    "dist": "npm run backend:build && npm run runtime:bundle && tauri build",
+    "tauri": "tauri"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0",
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0",
-    "wait-on": "^8.0.0"
-  },
-  "build": {
-    "publish": {
-      "provider": "github",
-      "owner": "yashneil75",
-      "repo": "Simpld"
-    },
-    "appId": "com.simpld.desktop",
-    "productName": "Simpld",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "electron/",
-      "!electron/tests/**",
-      "frontend/dist/",
-      "package.json",
-      "Logo.png"
-    ],
-    "asarUnpack": [
-      "node_modules/skills/**",
-      "node_modules/chrome-devtools-mcp/**",
-      "node_modules/nostics/**",
-      "node_modules/yaml/**",
-      "node_modules/tar/**",
-      "node_modules/@isaacs/fs-minipass/**",
-      "node_modules/minipass/**",
-      "node_modules/minizlib/**",
-      "node_modules/chownr/**",
-      "node_modules/yallist/**"
-    ],
-    "extraResources": [
-      {
-        "from": "dist-backend/simpld-backend/",
-        "to": "backend"
-      },
-      {
-        "from": "runtime/llama/",
-        "to": "backend/llama"
-      }
-    ],
-    "win": {
-      "icon": "Logo.png",
-      "target": [
-        "portable",
-        "nsis"
-      ]
-    },
-    "mac": {
-      "icon": "Logo.png",
-      "target": [
-        "dmg"
-      ]
-    },
-    "linux": {
-      "icon": "Logo.png",
-      "target": [
-        "AppImage"
-      ]
-    },
-    "icon": "Logo.png",
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "shortcutName": "Simpld"
-    },
-    "portable": {}
+    "@tauri-apps/cli": "^2.13.1"
   },
   "dependencies": {
-    "chrome-devtools-mcp": "1.17.0",
-    "electron-updater": "^6.8.11",
-    "semver": "^7.8.6",
-    "skills": "1.10.1",
-    "ws": "8.18.3"
+    "skills": "1.10.1"
   }
 }

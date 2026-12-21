@@ -1,7 +1,7 @@
 """FastAPI backend for the Simpld desktop app.
 
 Replaces ui.py's pywebview Api with HTTP + SSE so a React frontend (served by
-Vite in dev, by Electron from dist/ in prod) can drive the same SQLite store
+Vite in dev, by the Tauri shell from dist/ in prod) can drive the same SQLite store
 and the same llama.cpp models.
 
 Run:  python -m backend.app            -> http://127.0.0.1:8000
@@ -30,7 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import browser, changes, config, download as download_mod, images as images_mod, memory, processes, skills
+from backend import changes, config, download as download_mod, images as images_mod, memory, processes, skills
 from backend.mcp_servers import McpManager, router as mcp_router
 from backend.model import Phase, manager
 from backend.tool_chat import events as tool_events
@@ -45,7 +45,6 @@ async def lifespan(_app):
     try:
         # Returns at once; connectors come up in the background.
         await mcp_manager.start()
-        browser.start(mcp_manager)  # the browser tools: a built-in server, in the desktop app only
         yield
     finally:
         await asyncio.to_thread(processes.stop_all)
@@ -59,7 +58,8 @@ async def lifespan(_app):
 _desktop_token = os.environ.get("SIMPLD_BACKEND_TOKEN", "")
 _origins = {"http://localhost:5173", "http://127.0.0.1:5173"}
 if _desktop_token:
-    _origins.add("null")  # Packaged Electron renderer uses file://.
+    # The packaged Tauri window: tauri://localhost on macOS and Linux, http://tauri.localhost on Windows.
+    _origins.update({"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"})
 
 
 async def _authorize(request: Request):
@@ -222,9 +222,7 @@ async def _tool_providers(project: str, conversation: int | None = None) -> list
     # Finding skills reads folders, which can be slow (a network drive): keep it off
     # the event loop. The connectors' snapshot is taken on the loop that owns them.
     found = await asyncio.to_thread(skills.provider, store, project)
-    # Each chat has its own browser, so the browser tools act on this chat's.
-    return [memory.provider(store, conversation), browser.provider(store, mcp_manager, lambda: manager.sees_images, conversation), found,
-            mcp_manager.provider(MCP_TOOL_BUDGET)]
+    return [memory.provider(store, conversation), found, mcp_manager.provider(MCP_TOOL_BUDGET)]
 
 
 async def _toolbox(project: str, conversation: int | None = None) -> Toolbox:
@@ -655,7 +653,7 @@ def main() -> None:
     ))
     if os.environ.get("SIMPLD_WATCH_STDIN") == "1":
         def watch_parent():
-            # Electron owns the write end and closes it when quitting.
+            # The desktop shell owns the write end and closes it when quitting (or dies).
             sys.stdin.buffer.read()
             server.should_exit = True
 

@@ -1,5 +1,5 @@
 import { Component } from 'react';
-import { desktop } from '../api.js';
+import TitleControls from './TitleControls.jsx';
 
 /* Keeps one page's crash (say, a connector saved in a shape nobody expected)
  * from blanking the whole app: the page is replaced by a calm note and a way
@@ -22,7 +22,7 @@ export default class PageBoundary extends Component {
     if (!this.state.failed) return this.props.children;
     return (
       <div className="pane lib-pane">
-        <div className="bar"><div className={`bar-drag${desktop.isElectron ? ' draggable' : ''}`} /></div>
+        <div className="bar"><TitleControls side="start" /><div className="bar-drag" data-tauri-drag-region /><TitleControls side="end" /></div>
         <div className="lib-scroll">
           <div className="lib">
             <div className="lib-empty">

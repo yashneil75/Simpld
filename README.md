@@ -1,6 +1,6 @@
 # Simpld Desktop
 
-Desktop chat app with a React frontend, a FastAPI backend, and an Electron shell.
+Desktop chat app with a React frontend, a FastAPI backend, and a Tauri shell.
 The backend runs Simpld Small and Simpld Large through mainline llama.cpp.
 
 ```
@@ -14,26 +14,25 @@ Simpld-Desktop/
     test_store.py   SQLite store tests (15 tests)
   backend_main.py   PyInstaller entry point (freezes backend/ to an exe)
   frontend/         React + Vite app (src/, public/fonts/, dist/ after build)
-  electron/         main.cjs (window + backend sidecar), preload.cjs (bridge)
+  src-tauri/        Rust shell: window, backend sidecar, folder dialog, keep awake
   runtime/llama/    llama-server and its libraries (npm run runtime:bundle, not in git)
   dist-backend/     Frozen backend (build artifact, not in git)
-  release/          Installer + portable exe (build artifact, not in git)
+  src-tauri/target/ Installers under release/bundle/ (build artifact, not in git)
 ```
 
-## The desktop app (installer / portable exe)
+## The desktop app (installer)
 
 ```
 npm run dist
 ```
 
-This builds the frontend, freezes the Python backend, bundles mainline llama.cpp, and packages
-the app into `release/`. llama.cpp ships in `resources/backend/llama` and uses
+This freezes the Python backend, bundles mainline llama.cpp, builds the frontend, and packages
+the app with Tauri into `src-tauri/target/release/bundle/` (an NSIS installer on Windows, a
+DMG on macOS, an AppImage on Linux). Building needs Rust (stable) as well as Python and Node.
+llama.cpp ships in `backend/llama` beside the frozen backend and uses
 Vulkan on Windows and Linux, and Metal on macOS.
 
-- `Simpld-0.1.0-setup.exe` — installer (Start Menu shortcut, uninstaller)
-- `Simpld-0.1.0-portable.exe` — single file, runs anywhere
-
-Double-click either to open Simpld. The backend starts `llama-server` on a private
+Install it and open Simpld. The backend starts `llama-server` on a private
 127.0.0.1 port with a random API key, and stops it when the app quits (or if the
 backend crashes). Launching again focuses the existing window.
 
@@ -44,8 +43,8 @@ In **Settings → Models**, there is no speed option: MTP runs whenever the mode
 prediction head, and Simpld Large's head is built into shard 1.
 
 Large runs on mainline llama.cpp's server (`llama-server`, pinned to ggml-org/llama.cpp
-`b13522`). The engram table and BF16 token embeddings stay in system RAM via `-ot`,
-while the rest of the weights load on the GPU.
+`b13522`). The engram table stays in system RAM via `-ot`,
+while the rest of the weights, token embeddings included, load on the GPU.
 
 ```
 python -m backend.download Qwen4-35B-A3B-Ora-2.6bpw
@@ -92,8 +91,8 @@ Simpld finds skills in `<project>/.agents/skills`, `<project>/.claude/skills`,
 too. The model sees a short list of the enabled ones and a single `skill` tool that
 returns a skill's instructions; typing `/skill-name` in a message loads one directly.
 Adding, updating and removing skills goes through the npm
-[`skills`](https://github.com/vercel-labs/skills) CLI, which ships inside the app and
-runs on Electron's own Node, so no Node.js install is needed. Its telemetry is turned
+[`skills`](https://github.com/vercel-labs/skills) CLI, run with the computer's own
+Node.js 22 or newer (through `npx`), so adding skills needs Node.js installed. Its telemetry is turned
 off (`DISABLE_TELEMETRY`), which also turns off the CLI's skills.sh audit: only add
 skills from sources you trust. Most GitHub sources need Git installed.
 
@@ -121,7 +120,9 @@ into `runtime/llama`. Set `SIMPLD_LLAMA_SERVER` to use a different llama-server 
 Install `pyinstaller` to build the desktop bundle.
 
 Run `npm ci` and `npm --prefix frontend ci` to install the Node dependencies,
-then run `npm run dev` to open Electron. Electron starts its Python sidecar.
+then run `npm run dev` to open the app (Rust stable is needed for the Tauri shell).
+The shell starts its Python sidecar; with `SIMPLD_PORT` set to a backend that is already
+running (`npm run backend`), it uses that one instead.
 llama-server runs with flash attention and Q4_0 KV caching. Each reply streams
 from `/v1/chat/completions`, which renders the model's own chat template and keeps the
 conversation's KV cache between turns, so only a new message is prefilled. The backend
@@ -154,7 +155,9 @@ Replies have no output token limit beyond the model's context size.
 - `GET /api/mcp`, `POST /api/mcp/servers`, `PUT|DELETE /api/mcp/servers/{name}`, `…/enabled`, `…/auto_approve`,
   `…/tools/{tool}`, `…/reconnect`, `POST /api/mcp/import`
 
-Electron provides the folder picker and update controls. The title bar uses
-native window controls and a draggable header.
+The Tauri shell provides the folder picker, opening files, keep awake and the update check
+(it tells you about a newer GitHub release; downloading it is up to you). The window draws its
+own title bar, with each OS's window buttons from
+[tauri-controls](https://github.com/agmmnn/tauri-controls).
 
 # TODO migrate to Atlassian Design System

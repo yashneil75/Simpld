@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, desktop } from '../api.js';
+import { api } from '../api.js';
 import Popup, { PopupClose } from './Popup.jsx';
 import PageBoundary from './PageBoundary.jsx';
 import SkillsPage from './SkillsPage.jsx';
@@ -7,6 +7,7 @@ import ConnectorsPage from './ConnectorsPage.jsx';
 import MemoryPage from './MemoryPage.jsx';
 import { Row, Section } from './SettingsBits.jsx';
 import { CHECK, CHIP, GEAR, MEMORY, PLUG, SKILL } from './icons.jsx';
+import { native } from '../native.js';
 
 const tabs = [['General', GEAR], ['Models', CHIP], ['Memory', MEMORY], ['Skills', SKILL], ['Connectors', PLUG]];
 const tabSubtitles = {
@@ -144,30 +145,22 @@ function VersionRow({ update }) {
   const [checkError, setCheckError] = useState('');
   const message = ({
     checking: 'Checking for updates…',
-    available: 'A new version is available. Downloading it now…',
     current: 'You have the newest version.',
-    downloading: `Downloading the new version: ${update.progress}%`,
-    ready: 'The new version is ready. Install it to restart Simpld with it.',
     failed: 'Couldn’t check for a new version. Check your internet and try again.',
     preview: `Version ${update.version} is out. Download it from the website to update.`,
   })[update.phase];
   const checked = update.checkedAt ? ` Last checked ${new Date(update.checkedAt).toLocaleString()}.` : '';
-  const desc = checkError || (desktop.isElectron ? `${message || 'Check for a newer version.'}${update.phase === 'current' ? checked : ''}` : 'Updates come through the desktop app.');
+  const desc = checkError || (native ? `${message || 'Check for a newer version.'}${update.phase === 'current' ? checked : ''}` : 'Updates come through the desktop app.');
   return (
     <Row title={`Simpld${update.currentVersion ? ` ${update.currentVersion}` : ''}`} desc={<span role="status">{desc}</span>} wrap>
-      {desktop.isElectron && update.phase === 'ready' && (
-        <button type="button" className="btn btn-primary" onClick={() => window.electron.installUpdate().catch((err) => setCheckError(err.message))}>
-          Install and restart
-        </button>
+      {native && update.phase === 'preview' && (
+        <button type="button" className="btn btn-primary" onClick={() => native.openReleases().catch((err) => setCheckError(err.message))}>Get it</button>
       )}
-      {desktop.isElectron && update.phase === 'preview' && (
-        <button type="button" className="btn" onClick={() => window.electron.openReleases().catch((err) => setCheckError(err.message))}>Get it</button>
-      )}
-      {desktop.isElectron && !['ready', 'preview'].includes(update.phase) && (
-        <button type="button" className="btn" disabled={['checking', 'available', 'downloading'].includes(update.phase)}
+      {native && update.phase !== 'preview' && (
+        <button type="button" className="btn" disabled={update.phase === 'checking'}
           onClick={async () => {
             setCheckError('');
-            try { await window.electron.checkForUpdates(); } catch (err) { setCheckError(err.message); }
+            try { await native.checkForUpdates(); } catch (err) { setCheckError(err.message); }
           }}>
           Check for updates
         </button>
