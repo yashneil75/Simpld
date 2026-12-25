@@ -45,10 +45,14 @@ pub fn healthy(port: u16) -> bool {
     status.starts_with("HTTP/1.1 200") || status.starts_with("HTTP/1.0 200")
 }
 
-/// The packaged backend: resources/backend/simpld-backend, or BACKEND_BIN.
+/// The packaged backend: resources/backend/simpld-backend, or BACKEND_BIN. A dev build
+/// ignores the resources: they hold whatever `npm run dist` last built, not the source.
 fn bundled(app: &AppHandle) -> Option<PathBuf> {
     if let Some(bin) = std::env::var_os("BACKEND_BIN") {
         return Some(PathBuf::from(bin));
+    }
+    if cfg!(debug_assertions) {
+        return None;
     }
     let exe = if cfg!(windows) { "simpld-backend.exe" } else { "simpld-backend" };
     let resources = app.path().resource_dir().ok()?;
