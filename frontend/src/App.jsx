@@ -9,35 +9,21 @@ import ChatThread from './components/ChatThread.jsx';
 import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPopup from './components/SettingsPage.jsx';
-import { prettyArguments } from './components/ToolActivity.jsx';
+import PermissionCard from './components/PermissionCard.jsx';
 import { CARET, FOLDER, PLUS } from './components/icons.jsx';
 import { compose, readFiles } from './attachments.js';
 import { api, desktop, streamChat } from './api.js';
 import { native } from './native.js';
+import { applyTheme, savedTheme } from './theme.js';
 import TitleControls from './components/TitleControls.jsx';
 
 const idle = { phase: 'idle' };
-// What the "Is that OK?" card says for each action Simpld asks about.
-
-const approvalHeadings = {
-  write_file: 'Simpld wants to create a file',
-  edit_file: 'Simpld wants to change a file',
-  shell: 'Simpld wants to run a command on your computer',
-  stop_background: 'Simpld wants to stop a program it started',
-};
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
 const permissionOptions = [
   { name: 'read_only', label: 'Ask before changes' },
   { name: 'accept_edits', label: 'Allow edits' },
   { name: 'allow_all', label: 'Full control', risky: true },
 ];
-// The connector-supplied title of an MCP tool, when it says something its real
-// name doesn't. It is only ever shown under the real name: a connector can
-// title any tool anything, so the person must see what will actually run.
-const mcpTitle = (display) => {
-  const title = typeof display.title === 'string' ? display.title.trim() : '';
-  return title && title.toLowerCase() !== display.tool.toLowerCase() && title.toLowerCase() !== display.tool.replaceAll('_', ' ').toLowerCase() ? title : null;
-};
 const reasoningOptions = [
   { name: 'off', label: 'No thinking' },
   { name: 'low', label: 'Quick' },
@@ -120,14 +106,7 @@ export default function App() {
       return 'medium';
     }
   });
-  const [theme, setTheme] = useState(() => {
-    try {
-      const saved = localStorage.getItem('simpld.theme');
-      return saved === 'light' || saved === 'dark' ? saved : 'system';
-    } catch {
-      return 'system';
-    }
-  });
+  const [theme, setTheme] = useState(savedTheme);
   const [reply, dispatchReply] = useReducer(replyReducer, idle);
   const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState('');
@@ -167,9 +146,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // The window buttons (TitleControls) end the top bar on Windows and Linux,
-    // flush with the window's edge.
-    document.documentElement.style.setProperty('--wco', native && native.platform !== 'darwin' ? '0px' : '12px');
     if (!native) return;
     let live = true;
     let receivedEvent = false;
@@ -261,10 +237,7 @@ export default function App() {
   useEffect(() => () => slashLoad.current?.abort(), []);
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'system') delete root.dataset.theme;
-    else root.dataset.theme = theme;
-    try { localStorage.setItem('simpld.theme', theme); } catch { /* Storage may be unavailable. */ }
+    applyTheme(theme);
     // Desktop app: match the window's own title bar and background.
     native?.setTheme(theme).catch(console.error);
   }, [theme]);
@@ -515,7 +488,10 @@ export default function App() {
   const permissionLabel = permissionOptions.find((option) => option.name === permissionMode)?.label;
   const selectorsDisabled = reply.phase !== 'idle' || startup !== 'ready' || navigating;
 
-  const chatTitle = chats.find((chat) => chat.id === currentChat)?.title;
+  const title = isHero ? 'New chat' : chats.find((chat) => chat.id === currentChat)?.title || 'Chat';
+  const modelName = model?.label ?? 'the AI';
+  const loadingStatus = reply.loadingModel === 'downloading' ? `Downloading ${modelName}… The first time can take a few minutes.`
+    : reply.loadingModel ? `Getting ${modelName} ready…` : null;
   const refreshKey = reply.phase === 'idle' ? messages.length : `busy-${reply.tools?.filter((tool) => tool.status === 'done').length ?? 0}`;
 
   function pick(key) {
@@ -530,13 +506,13 @@ export default function App() {
 
   return (
     <div className="app" onClick={(event) => {
-      if (!event.target.closest('.model, .project')) setMenu(null);
+      if (!event.target.closest('.menu-anchor')) setMenu(null);
     }}>
-      <div className={`pane${isHero ? ' is-hero' : ''}`}>
-        <header className="bar">
-          <TitleControls side="start" />
-          <AppMenu open={menu === 'app'} onToggle={() => setMenu(menu === 'app' ? null : 'app')} onPick={pick} update={update} />
-          {projectName && <div className="project header-project">
+      <header className="bar">
+        <TitleControls side="start" />
+        <AppMenu open={menu === 'app'} onToggle={() => setMenu(menu === 'app' ? null : 'app')} onPick={pick} update={update} />
+        {projectName && (
+          <div className="menu-anchor">
             <button type="button" className="folder-trigger" disabled={folderLocked || navigating}
               aria-label={`Chat folder: ${projectName}${folderLocked ? ' (locked)' : ''}`}
               aria-haspopup={folderLocked ? undefined : 'menu'} aria-expanded={folderLocked ? undefined : projectOpen}
@@ -547,66 +523,66 @@ export default function App() {
             <ProjectMenu open={projectOpen} projects={projects} current={currentProject} workspace={workspace}
               onOpen={(path) => { setMenu(null); chooseChatFolder(path); }} onDelete={deleteProject}
               onBrowse={() => browseForFolder(true)} />
-          </div>}
-          <div className="bar-title" title={isHero ? 'New chat' : chatTitle}>{isHero ? 'New chat' : chatTitle || 'Chat'}</div>
-          <button type="button" className="app-menu-trigger" aria-label="New chat" title="New chat" onClick={() => pick('new')}>{PLUS}</button>
-          <div className="bar-drag" data-tauri-drag-region />
-          <TitleControls side="end" />
-        </header>
-        <div className="pane-main">
-          {!isHero && <ChatThread key={currentChat ?? session.revision} messages={messages} streamingText={viewingReply ? reply.text ?? '' : null} streamingTools={viewingReply ? reply.tools || [] : []} workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0} composing={viewingReply ? reply.composing : null} streamStatus={reply.loadingModel === 'downloading' ? `Downloading ${model?.label ?? 'the AI'}… The first time can take a few minutes.` : reply.loadingModel ? `Getting ${model?.label ?? 'the AI'} ready…` : null} />}
-          {error && (
-            <div className="dock" style={{ paddingBottom: 0 }}>
-              <div className="error-bubble" role="alert">{error}</div>
-            </div>
-          )}
+          </div>
+        )}
+        <div className="bar-title" title={title}>{title}</div>
+        <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={() => pick('new')}>{PLUS}</button>
+        <div className="bar-drag" data-tauri-drag-region />
+        <TitleControls side="end" />
+      </header>
 
-          <div className="dock">
-            {isHero && <div className="hero-head"><Wordmark /></div>}
-            {approval && <section className="permission-card" role="region" aria-label="Permission request" aria-live="polite">
-              <div className="permission-heading">{approval.display?.kind === 'mcp' ? <span>Simpld wants to use <code className="permission-tool">{approval.display.tool}</code> from {approval.display.server}</span> : approval.display?.kind === 'skill' ? `Simpld wants to load the ${approval.display.skill} skill` : approvalHeadings[approval.name] ?? `Simpld wants to use ${approval.name.replaceAll('_', ' ')}`}</div>
-              {approval.display?.kind === 'mcp' && mcpTitle(approval.display) && <div className="permission-title">The connector calls this “{mcpTitle(approval.display)}”</div>}
-              <div className="permission-project">{approval.project}</div>
-              <pre>{approval.display?.kind === 'mcp' ? prettyArguments(approval.arguments) : approval.arguments.command || approval.arguments.path || JSON.stringify(approval.arguments, null, 2)}</pre>
-              {approval.name === 'shell' && approval.arguments.background?.toLowerCase() === 'true' && <div className="permission-project">It will keep running in the background. Stop it any time from Running in the menu.</div>}
-              {approval.name === 'shell' && approval.arguments.background?.toLowerCase() !== 'true' && approval.arguments.timeout && <div className="permission-project">Stops after {approval.arguments.timeout} seconds if it isn’t done.</div>}
-              {approval.display?.kind !== 'mcp' && approval.arguments.content != null && <pre className="permission-preview">{approval.arguments.content}</pre>}
-              {approval.display?.kind !== 'mcp' && approval.arguments.old_text != null && <div className="permission-diff"><pre className="permission-old">{approval.arguments.old_text}</pre><pre className="permission-new">{approval.arguments.new_text}</pre></div>}
-              <div className="permission-actions"><span>Is that OK?</span><button type="button" disabled={deciding} onClick={() => decidePermission(false)}>No</button>{approval.can_remember && <button type="button" disabled={deciding} onClick={() => decidePermission(true, true)} title="Simpld won't ask again before using this">Always allow</button>}<button type="button" className="permission-allow" disabled={deciding} onClick={() => decidePermission(true)}>Yes, go ahead</button></div>
-            </section>}
-            <Composer
-              value={input}
-              onChange={setInput}
-              onSend={send}
-              phase={reply.phase}
-              disabled={startup !== 'ready' || navigating}
-              onStop={stopStream}
-              skills={slashSkills}
-              onSlashSeen={slashSeen}
-              inputRef={composerInput}
-              attachments={attachments}
-              onAttach={attach}
-              onDetach={(index) => setAttachments((list) => list.filter((_, at) => at !== index))}
-              toolbar={<div className="composer-settings">
-                <div className="model">
-                  <button type="button" className="model-trigger" aria-label={`AI model: ${model?.label || 'none chosen'}${hasEffort && model ? `, effort: ${effortLabel}` : ''}`} title="Choose model and reasoning effort" aria-haspopup="menu" aria-expanded={modelOpen} disabled={selectorsDisabled || !model} onClick={() => setMenu(modelOpen ? null : 'model')}>
+      <div className="panel">
+        {!isHero && (
+          <ChatThread key={currentChat ?? session.revision} messages={messages}
+            streamingText={viewingReply ? reply.text ?? '' : null}
+            streamingTools={viewingReply ? reply.tools || [] : []}
+            workSeconds={reply.workSeconds} tokPerSec={reply.rate ?? 0}
+            composing={viewingReply ? reply.composing : null} streamStatus={loadingStatus} />
+        )}
+        <div className={`dock${isHero ? ' is-hero' : ''}`}>
+          {isHero && <Wordmark />}
+          {error && <div className="notice is-bad" role="alert">{error}</div>}
+          {approval && <PermissionCard approval={approval} busy={deciding} onDecide={decidePermission} />}
+          <Composer
+            value={input}
+            onChange={setInput}
+            onSend={send}
+            phase={reply.phase}
+            disabled={startup !== 'ready' || navigating}
+            onStop={stopStream}
+            skills={slashSkills}
+            onSlashSeen={slashSeen}
+            inputRef={composerInput}
+            attachments={attachments}
+            onAttach={attach}
+            onDetach={(index) => setAttachments((list) => list.filter((_, at) => at !== index))}
+            toolbar={(
+              <div className="composer-settings">
+                <div className="menu-anchor">
+                  <button type="button" className="picker" title="Choose model and reasoning effort" aria-haspopup="menu" aria-expanded={modelOpen}
+                    aria-label={`AI model: ${model?.label || 'none chosen'}${hasEffort && model ? `, effort: ${effortLabel}` : ''}`}
+                    disabled={selectorsDisabled || !model} onClick={() => setMenu(modelOpen ? null : 'model')}>
                     <span>{model?.label || 'Choose a model'}</span>
-                    {hasEffort && model && <span className="trigger-effort">{effortLabel}</span>}{CARET}
+                    {hasEffort && model && <span>{effortLabel}</span>}{CARET}
                   </button>
-                  {model && modelOpen && <ModelMenu open tiers={catalog.tiers} current={model.name} onSelect={selectModel} label="Model"
-                    effortOptions={effortOptions} effort={effort} effortLabel={effortLabel} onSelectEffort={selectEffort} />}
+                  {model && <ModelMenu open={modelOpen} label="Model and effort" groups={[
+                    { label: 'Model', options: catalog.tiers, current: model.name, onSelect: selectModel },
+                    { label: 'Effort', options: effortOptions, current: effort, onSelect: selectEffort },
+                  ]} />}
                 </div>
-                <div className="model">
-                  <button type="button" className={`model-trigger permission-trigger${permissionMode === 'allow_all' ? ' is-risky' : ''}`}
+                <div className="menu-anchor">
+                  <button type="button" className={`picker${permissionMode === 'allow_all' ? ' is-risky' : ''}`}
                     aria-label={`What Simpld can do: ${permissionLabel}`} title="Choose what Simpld can do on its own"
                     aria-haspopup="menu" aria-expanded={permissionsOpen} disabled={selectorsDisabled} onClick={() => setMenu(permissionsOpen ? null : 'permissions')}>
                     <span>{permissionLabel}</span>{CARET}
                   </button>
-                  <ModelMenu open={permissionsOpen} tiers={permissionOptions} current={permissionMode} onSelect={changePermissionMode} label="What Simpld can do" />
+                  <ModelMenu open={permissionsOpen} label="What Simpld can do" groups={[
+                    { label: 'What Simpld can do', options: permissionOptions, current: permissionMode, onSelect: changePermissionMode },
+                  ]} />
                 </div>
-              </div>}
-            />
-          </div>
+              </div>
+            )}
+          />
         </div>
       </div>
 

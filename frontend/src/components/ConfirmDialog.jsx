@@ -19,27 +19,25 @@ export default function ConfirmDialog({ ask, onResolve }) {
   return (
     <dialog
       ref={ref}
-      className="ask"
+      className="dialog is-confirm"
       aria-labelledby="confirm-title"
       aria-describedby="confirm-body"
       onClose={() => onResolve(ref.current?.returnValue === 'delete', never.current?.checked)}
     >
       <form method="dialog">
-        <h2 id="confirm-title">{ask?.title}</h2>
-        <p id="confirm-body">{ask?.text}</p>
-        {ask?.allowOptOut && (
-          <label className="ask-opt">
-            <input ref={never} type="checkbox" />
-            Don't ask me again
-          </label>
-        )}
-        <div className="ask-actions">
-          <button type="submit" value="cancel" autoFocus>
-            Cancel
-          </button>
-          <button type="submit" className="ask-delete" value="delete">
-            {ask?.action ?? 'Delete'}
-          </button>
+        <div className="confirm-body">
+          <h2 id="confirm-title">{ask?.title}</h2>
+          <p id="confirm-body">{ask?.text}</p>
+          {ask?.allowOptOut && (
+            <label className="check-row">
+              <input ref={never} type="checkbox" />
+              Don’t ask me again
+            </label>
+          )}
+        </div>
+        <div className="confirm-actions">
+          <button type="submit" className="btn" value="cancel" autoFocus>Cancel</button>
+          <button type="submit" className="btn btn-danger" value="delete">{ask?.action ?? 'Delete'}</button>
         </div>
       </form>
     </dialog>

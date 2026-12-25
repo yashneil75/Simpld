@@ -1,0 +1,37 @@
+/* A window frame holding the title bar, with the chat inset as one raised panel. */
+
+.app { display: flex; flex-direction: column; height: 100%; background: var(--frame); }
+
+.bar { position: relative; z-index: 3; flex: none; display: flex; align-items: center; gap: 4px; height: var(--bar-h); padding: 0 12px 0 10px; }
+.bar:has(.window-controls:not(.is-macos)) { padding-right: 0; }
+.bar .icon-btn:hover:not(:disabled), .bar .icon-btn[aria-expanded="true"],
+.folder-trigger:is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--surface-3); }
+:root[data-theme="dark"] .bar :is(.icon-btn, .folder-trigger):is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--surface-2); }
+.bar-title { min-width: 0; max-width: 30vw; padding: 0 4px 0 6px; overflow: hidden; color: var(--body); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.bar-drag { flex: 1; align-self: stretch; }
+
+.app-menu { top: calc(100% + 6px); left: 0; width: 224px; transform-origin: top left; }
+
+.folder-trigger { display: flex; align-items: center; gap: 6px; max-width: min(34vw, 17rem); height: 30px; padding: 0 8px; border-radius: var(--r); color: var(--ink-2); font-size: var(--text-sm); white-space: nowrap; }
+.folder-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.folder-trigger > svg { width: 15px; height: 15px; color: var(--muted); }
+.folder-trigger:disabled { color: var(--muted); }
+.project-menu { top: calc(100% + 6px); left: 0; width: min(22rem, calc(100vw - 7.5rem)); max-height: calc(100vh - var(--bar-h) - 24px); overflow-y: auto; transform-origin: top left; }
+
+/* The OS window buttons (TitleControls.jsx, tauri-controls): Windows' and GNOME's
+   fill the bar's height at its right end; macOS's traffic lights start it. */
+.window-controls { flex: none; align-self: stretch; display: flex; }
+.window-controls > * { height: 100%; }
+.window-controls.is-macos { align-items: center; padding: 0 6px 0 4px; }
+.window-controls.is-gnome { align-items: center; padding-right: 8px; }
+
+.panel {
+  position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 12px 12px; overflow: hidden;
+  border: 1px solid var(--panel-line); border-top-color: var(--edge); border-radius: var(--r-lg);
+  background: var(--bg); box-shadow: var(--shadow-card);
+}
+
+@media (max-width: 720px) {
+  .bar-title { display: none; }
+  .panel { margin: 0 6px 6px; }
+}

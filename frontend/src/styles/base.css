@@ -1,0 +1,83 @@
+/* tauri-controls ships a global Tailwind reset (no bullets, plain headings), and
+   its styles load before these. Everything the app needs is stated here, so the
+   UI does not depend on that reset, and .md below puts Markdown's own look back. */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+html { background: var(--frame); }
+
+body {
+  margin: 0;
+  color: var(--body);
+  font: var(--text-md)/1.5 var(--sans);
+  caret-color: var(--accent);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, h5, h6, p, ul, ol, dl, dd, pre, fieldset { margin: 0; }
+ul, ol, fieldset, legend { padding: 0; }
+ul, ol { list-style: none; }
+fieldset { border: 0; min-width: 0; }
+button, input, textarea { margin: 0; color: inherit; font: inherit; }
+button { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+button:disabled { cursor: default; }
+svg { display: block; flex: none; }
+[hidden] { display: none !important; }
+
+code, pre, kbd { font-family: var(--mono); }
+kbd { padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 5px; color: var(--ink-2); font-size: 11px; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+::selection { background: var(--accent-ring); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--line-strong) padding-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--faint) padding-box; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(.98); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+
+/* ===== Rendered Markdown: answers, thinking, a skill's instructions ===== */
+
+.md { overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: .75em 0; white-space: pre-wrap; }
+.md :is(h1, h2, h3, h4, h5, h6) { margin: 1.4em 0 .5em; color: var(--ink); font-weight: 600; line-height: 1.35; }
+.md h1 { font-size: 1.4em; letter-spacing: -.015em; }
+.md h2 { font-size: 1.2em; letter-spacing: -.01em; }
+.md h3 { font-size: 1.07em; }
+.md :is(h4, h5, h6) { font-size: 1em; }
+.md :is(ul, ol) { margin: .75em 0; padding-left: 1.5em; }
+.md ul { list-style: disc; }
+.md ul ul { list-style: circle; }
+.md ol { list-style: decimal; }
+.md li { margin: .25em 0; }
+.md li > :is(ul, ol, p) { margin: .25em 0; }
+.md li::marker { color: var(--muted); }
+.md ul.contains-task-list { padding-left: 0; list-style: none; }
+.md .task-list-item input { width: 14px; height: 14px; margin: 0 8px 0 0; vertical-align: -2px; accent-color: var(--accent); }
+.md a { color: var(--accent-ink); text-decoration: underline; text-decoration-color: var(--accent-ring); text-underline-offset: 3px; }
+.md a:hover { text-decoration-color: currentColor; }
+.md strong { color: var(--ink); font-weight: 600; }
+.md blockquote { margin: .75em 0; padding-left: 14px; border-left: 2px solid var(--line-strong); color: var(--body); }
+.md img { max-width: 100%; border-radius: var(--r); }
+.md code { padding: 1px 5px; border-radius: 5px; background: var(--surface-2); color: var(--ink); font-size: .86em; }
+.md pre { margin: .75em 0; padding: 12px 14px; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink-2); font-size: 12.5px; line-height: 1.65; }
+.md pre code { padding: 0; background: none; color: inherit; font-size: inherit; }
+.md table { display: block; width: max-content; max-width: 100%; margin: .75em 0; overflow-x: auto; border-collapse: collapse; font-size: .93em; }
+.md :is(th, td) { padding: 7px 12px; border: 1px solid var(--line); text-align: left; overflow-wrap: normal; }
+.md th { background: var(--surface); color: var(--ink); font-weight: 600; }
+.md hr { margin: 1.4em 0; border: 0; border-top: 1px solid var(--line); }
+.md .image-link { font-style: italic; }

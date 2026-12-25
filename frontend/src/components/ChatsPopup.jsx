@@ -41,9 +41,7 @@ export default function ChatsPopup({ chats, projects, current, onOpen, onDelete,
           onChange={(event) => { setQuery(event.target.value); setActive(0); }} onKeyDown={onKey}
           role="combobox" aria-expanded="true" aria-controls="chat-results"
           aria-activedescendant={flat[at] ? `chat-result-${flat[at].id}` : undefined} />
-      </div>
-      <div className="chats-actions">
-        <button type="button" className="chats-action" onClick={onBrowse}>{FOLDER}<span>Open a folder</span></button>
+        <button type="button" className="btn btn-small btn-ghost" onClick={onBrowse}>{FOLDER}Open a folder</button>
       </div>
       <div className="chats-results" id="chat-results" role="listbox" aria-label="Chats">
         {order.map((path) => (
@@ -59,7 +57,7 @@ export default function ChatsPopup({ chats, projects, current, onOpen, onDelete,
                     <span>{chat.title}</span>
                     {chat.id === current && <span className="chats-here">Open</span>}
                   </button>
-                  <button type="button" className="chats-delete" aria-label={`Delete chat: ${chat.title}`} title="Delete"
+                  <button type="button" className="icon-btn is-small is-danger" aria-label={`Delete chat: ${chat.title}`} title="Delete"
                     onClick={async () => { await onDelete(chat.id, chat.title); input.current?.focus(); }}>{BIN}</button>
                 </div>
               );

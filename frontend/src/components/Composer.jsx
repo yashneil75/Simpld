@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAutosize } from '../hooks/useAutosize.js';
 import ComposerAvatar from './ComposerAvatar.jsx';
-import { CLOSE, FILE, PLUS } from './icons.jsx';
+import { CLOSE, FILE, PLUS, SEND, STOP } from './icons.jsx';
 
 const clip = (text = '', size = 90) => (text.length > size ? `${text.slice(0, size - 1)}…` : text);
 
@@ -98,12 +98,12 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
     >
       <ComposerAvatar />
       {open && (
-        <ul className="slash-menu" id={menuId} role="listbox" aria-label="Skills">
+        <ul className="menu slash-menu" id={menuId} role="listbox" aria-label="Skills">
           {items.map((skill, index) => (
-            <li key={skill.id} id={optionId(index)} role="option" aria-selected={index === current} className={`slash-item${index === current ? ' is-active' : ''}`}
+            <li key={skill.id} id={optionId(index)} role="option" aria-selected={index === current} className={`menu-item slash-item${index === current ? ' is-active' : ''}`}
               onMouseDown={(e) => e.preventDefault()} onMouseMove={() => setActive(index)} onClick={() => complete(skill)}>
-              <span className="slash-name">/{skill.name}</span>
-              {skill.description && <span className="slash-desc" title={skill.description}>{clip(skill.description)}</span>}
+              <span>/{skill.name}</span>
+              {skill.description && <span className="menu-label" title={skill.description}>{clip(skill.description)}</span>}
             </li>
           ))}
         </ul>
@@ -112,9 +112,9 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
         <ul className="attachments" aria-label="Attached files">
           {attachments.map((item, index) => (
             <li key={`${item.name}-${index}`} className={`attachment is-${item.kind}`} title={item.name}>
-              {item.kind === 'image' ? <img src={item.url} alt={item.name} /> : <span className="attachment-icon">{FILE}</span>}
-              {item.kind !== 'image' && <span className="attachment-name">{item.name}</span>}
-              <button type="button" className="attachment-remove" aria-label={`Remove ${item.name}`} title="Remove" onClick={() => onDetach?.(index)}>{CLOSE}</button>
+              {item.kind === 'image' ? <img src={item.url} alt={item.name} /> : FILE}
+              {item.kind !== 'image' && <span>{item.name}</span>}
+              <button type="button" className="icon-btn is-small" aria-label={`Remove ${item.name}`} title="Remove" onClick={() => onDetach?.(index)}>{CLOSE}</button>
             </li>
           ))}
         </ul>
@@ -135,8 +135,7 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
         onKeyDown={onKeyDown}
       />
       <div className="composer-bar">
-      <div className="composer-tools">
-        <button type="button" className="tool-button" aria-label="Attach files" title="Attach pictures or text files" disabled={disabled}
+        <button type="button" className="icon-btn" aria-label="Attach files" title="Attach pictures or text files" disabled={disabled}
           onClick={() => picker.current?.click()}>{PLUS}</button>
         <input ref={picker} type="file" multiple hidden tabIndex={-1} onChange={(e) => {
           const files = [...e.target.files];
@@ -144,22 +143,12 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
           if (files.length) onAttach?.(files);
         }} />
         {toolbar}
-      </div>
-      <button type="submit" className="send" aria-label="Send" hidden={showStop} disabled={disabled || !hasText}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 19V5" />
-          <path d="m5 12 7-7 7 7" />
-        </svg>
-      </button>
-      {showStop && (
-        <button type="button" className="stop" aria-label={phase === 'stopping' ? 'Stopping…' : 'Stop'}
-          disabled={phase === 'stopping'} onClick={onStop}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="12" cy="12" r="9" />
-            <rect x="9.5" y="9.5" width="5" height="5" rx="1" stroke="none" fill="currentColor" />
-          </svg>
-        </button>
-      )}
+        {showStop ? (
+          <button key="stop" type="button" className="send" aria-label={phase === 'stopping' ? 'Stopping…' : 'Stop'} title="Stop"
+            disabled={phase === 'stopping'} onClick={onStop}>{STOP}</button>
+        ) : (
+          <button key="send" type="submit" className="send" aria-label="Send" title="Send" disabled={disabled || !hasText}>{SEND}</button>
+        )}
       </div>
     </form>
   );

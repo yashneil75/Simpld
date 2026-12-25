@@ -25,10 +25,10 @@ const slugify = (text) => text.toLowerCase().replace(/[\s_]+/g, '-').replace(/[^
 
 function Unavailable({ cli }) {
   return (
-    <div className="sheet-empty">
-      <p className="sheet-empty-title">Adding shared skills doesn’t work on this computer yet</p>
+    <div className="dialog-empty">
+      <p><strong>Adding shared skills doesn’t work on this computer yet</strong></p>
       <p>{cli?.problem || 'Simpld couldn’t find the tool it uses to add skills.'}</p>
-      <p className="lib-muted">You can still write your own skill.</p>
+      <p className="hint">You can still write your own skill.</p>
     </div>
   );
 }
@@ -78,41 +78,38 @@ function Browse({ installed, busy, install }) {
   }
 
   return (
-    <div className="browse">
-      <label className="sheet-search">
+    <div>
+      <label className="search-field">
         {searching ? <span className="spinner" /> : SEARCH}
         <input ref={input} type="search" data-autofocus aria-label="Search for skills" placeholder="What should the AI get better at?" value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
       {!text && (
-        <div className="topic-block">
-          <div className="detail-label">Try a topic</div>
+        <>
+          <h3 className="label">Try a topic</h3>
           <div className="topics">
             {TOPICS.map((topic) => (
-              <button key={topic} type="button" className="topic" onClick={() => { setQuery(topic); input.current?.focus(); }}>{topic}</button>
+              <button key={topic} type="button" className="btn" onClick={() => { setQuery(topic); input.current?.focus(); }}>{topic}</button>
             ))}
           </div>
-        </div>
+        </>
       )}
-      {error && <div className="lib-error" role="alert">{error}</div>}
-      {results && results.length === 0 && !searching && <div className="sheet-empty"><p>Nothing found for “{text}”. Try a different word.</p></div>}
+      {error && <div className="notice is-bad" role="alert">{error}</div>}
+      {results && results.length === 0 && !searching && <div className="dialog-empty"><p>Nothing found for “{text}”. Try a different word.</p></div>}
       {results?.length > 0 && (
-        <ul className="pick-results" aria-label="Search results" aria-busy={searching}>
+        <ul className="rows" aria-label="Search results" aria-busy={searching}>
           {results.map((item) => {
             const key = keyOf(item);
             const isAdding = busy === key;
             const done = added.includes(key) || have.has(item.name);
             const count = installCount(item.installs);
             return (
-              <li key={key} className="pick-result">
-                <div className="pick-result-text">
-                  <div className="pick-result-name">{item.name}</div>
-                  <div className="pick-result-meta">
-                    <span className="pick-result-source">{item.source}</span>
-                    {count && <span className="pick-result-count">{count}</span>}
-                  </div>
-                  {rowError?.key === key && <div className="lib-row-error" role="alert">{rowError.text}</div>}
+              <li key={key} className="row">
+                <div className="row-text">
+                  <div className="row-title">{item.name}</div>
+                  <div className="row-desc">{item.source}{count && ` · ${count}`}</div>
+                  {rowError?.key === key && <div className="error-text" role="alert">{rowError.text}</div>}
                 </div>
-                <button type="button" className={`btn btn-small${done ? ' is-done' : ''}`} disabled={done || (busy != null && !isAdding)} aria-busy={isAdding}
+                <button type="button" className="btn btn-small" disabled={done || (busy != null && !isAdding)} aria-busy={isAdding}
                   onClick={() => !isAdding && add(item)} aria-label={done ? `${item.name} is added` : `Add ${item.name}`}>
                   {isAdding && <span className="spinner" />}{done ? 'Added' : isAdding ? 'Adding…' : 'Add'}
                 </button>
@@ -130,7 +127,7 @@ function FromLink({ link, setLink, busy, onLook }) {
   const adding = busy === 'link';
   const all = offer && picked.length === offer.skills.length;
   return (
-    <div className="from-link">
+    <div className="form">
       <form className="field" onSubmit={onLook}>
         <label className="field-label" htmlFor="skill-source">Where does the skill live?</label>
         <div className="field-row">
@@ -142,24 +139,24 @@ function FromLink({ link, setLink, busy, onLook }) {
         </div>
         <span className="field-hint">For example <code>vercel-labs/agent-skills</code>. You’ll see what’s there before anything is added.</span>
       </form>
-      {error && <div className="lib-error" role="alert">{error}</div>}
-      {done && <div className="lib-notice" role="status">{done}</div>}
-      {offer && offer.skills.length === 0 && <div className="sheet-empty"><p>No skills were found there.</p></div>}
+      {error && <div className="notice is-bad" role="alert">{error}</div>}
+      {done && <div className="notice is-ok" role="status">{done}</div>}
+      {offer && offer.skills.length === 0 && <div className="dialog-empty"><p>No skills were found there.</p></div>}
       {offer?.skills.length > 0 && (
-        <fieldset className="pick-list" disabled={adding}>
-          <legend className="pick-legend">
+        <fieldset disabled={adding}>
+          <legend className="label pick-legend">
             <span>{offer.skills.length === 1 ? 'It has one skill' : `It has ${offer.skills.length} skills`}</span>
             {offer.skills.length > 1 && (
-              <button type="button" className="link-button" onClick={() => setLink({ picked: all ? [] : offer.skills.map((skill) => skill.name) })}>{all ? 'Clear all' : 'Choose all'}</button>
+              <button type="button" className="link-btn is-accent" onClick={() => setLink({ picked: all ? [] : offer.skills.map((skill) => skill.name) })}>{all ? 'Clear all' : 'Choose all'}</button>
             )}
           </legend>
           {offer.skills.map((skill) => (
-            <label key={skill.name} className="pick-row">
+            <label key={skill.name} className="row">
               <input type="checkbox" checked={picked.includes(skill.name)}
                 onChange={(event) => setLink({ picked: event.target.checked ? [...picked, skill.name] : picked.filter((name) => name !== skill.name) })} />
-              <span className="pick-row-text">
-                <span className="pick-result-name">{skill.name}</span>
-                {skill.description && <span className="pick-row-desc">{skill.description}</span>}
+              <span className="row-text">
+                <span className="row-title">{skill.name}</span>
+                {skill.description && <span className="row-desc is-clamped">{skill.description}</span>}
               </span>
             </label>
           ))}
@@ -171,7 +168,7 @@ function FromLink({ link, setLink, busy, onLook }) {
 
 function WriteOwn({ draft, setDraft, error, onSubmit }) {
   return (
-    <form className="write-own" onSubmit={onSubmit}>
+    <form className="form" onSubmit={onSubmit}>
       <div className="field">
         <label className="field-label" htmlFor="skill-name">Name</label>
         <input id="skill-name" className="text-input" data-autofocus placeholder="meeting-notes" maxLength={64} value={draft.name}
@@ -190,7 +187,7 @@ function WriteOwn({ draft, setDraft, error, onSubmit }) {
           placeholder={'Explain it the way you would to a new colleague. For example:\n\nStart with a one-line summary. Then list the decisions, and who does what by when. Keep it under a page.'}
           value={draft.instructions} onChange={(event) => setDraft({ instructions: event.target.value })} />
       </div>
-      {error && <div className="lib-error" role="alert">{error}</div>}
+      {error && <div className="notice is-bad" role="alert">{error}</div>}
     </form>
   );
 }
@@ -298,25 +295,25 @@ export default function AddSkillDialog({ initialTab = 'browse', cli, project, in
       title="Add a skill"
       onClose={onClose}
       tabs={(
-        <div className="sheet-tabs" role="tablist" aria-label="How to add a skill" onKeyDown={onTabKey}>
+        <div className="tabs" role="tablist" aria-label="How to add a skill" onKeyDown={onTabKey}>
           {TABS.map((item) => (
             <button key={item.id} ref={(node) => { tabRefs.current[item.id] = node; }} type="button" role="tab" id={`skill-tab-${item.id}`}
               aria-selected={tab === item.id} aria-controls={`skill-panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1}
-              className="sheet-tab" onClick={() => setTab(item.id)}>{item.label}</button>
+              className="tab" onClick={() => setTab(item.id)}>{item.label}</button>
           ))}
         </div>
       )}
       footer={<>
         <div className="scope-pick">
-          <span className="scope-pick-label" id="skill-scope-label">Use in</span>
-          <div className="segmented is-small" role="radiogroup" aria-labelledby="skill-scope-label">
+          <span className="hint" id="skill-scope-label">Use in</span>
+          <div className="segmented" role="radiogroup" aria-labelledby="skill-scope-label">
             {[['global', 'All projects'], ['project', 'This project']].map(([id, label]) => (
               <button key={id} type="button" role="radio" aria-checked={scope === id} className="segment" disabled={busy != null}
                 title={id === 'project' && project ? `Only when ${projectName} is open` : 'In every project you open'} onClick={() => setScope(id)}>{label}</button>
             ))}
           </div>
         </div>
-        <span className="sheet-foot-gap" />
+        <span className="spacer" />
         {(tab === 'browse' || (tab === 'link' && !(offer?.skills.length > 0))) && <button type="button" className="btn" onClick={onClose}>Done</button>}
         {tab === 'link' && offer?.skills.length > 0 && (
           <button type="button" className="btn btn-primary" disabled={picked.length === 0 || (busy != null && !linkAdding)} aria-busy={linkAdding} onClick={addPicked}>
@@ -332,17 +329,17 @@ export default function AddSkillDialog({ initialTab = 'browse', cli, project, in
       </>}
     >
       {/* All three stay mounted so a search or a half-written skill survives a tab switch. */}
-      <div role="tabpanel" id="skill-panel-browse" aria-labelledby="skill-tab-browse" className="sheet-panel" hidden={tab !== 'browse'}>
+      <div role="tabpanel" id="skill-panel-browse" aria-labelledby="skill-tab-browse" hidden={tab !== 'browse'}>
         {cliOff ? <Unavailable cli={cli} /> : <Browse installed={installed} busy={busy} install={install} />}
       </div>
-      <div role="tabpanel" id="skill-panel-link" aria-labelledby="skill-tab-link" className="sheet-panel" hidden={tab !== 'link'}>
+      <div role="tabpanel" id="skill-panel-link" aria-labelledby="skill-tab-link" hidden={tab !== 'link'}>
         {cliOff ? <Unavailable cli={cli} /> : <FromLink link={link} setLink={setLink} busy={busy} onLook={look} />}
       </div>
-      <div role="tabpanel" id="skill-panel-write" aria-labelledby="skill-tab-write" className="sheet-panel" hidden={tab !== 'write'}>
+      <div role="tabpanel" id="skill-panel-write" aria-labelledby="skill-tab-write" hidden={tab !== 'write'}>
         <WriteOwn draft={draft} setDraft={setDraft} error={draftError} onSubmit={save} />
       </div>
       {tab !== 'write' && !cliOff && (
-        <p className="trust-note">Skills are shared by other people and can include scripts, so only add ones from sources you trust. Simpld still asks before it runs commands, unless you’ve turned that off.</p>
+        <p className="hint trust-note">Skills are shared by other people and can include scripts, so only add ones from sources you trust. Simpld still asks before it runs commands, unless you’ve turned that off.</p>
       )}
     </Modal>
   );

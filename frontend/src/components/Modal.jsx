@@ -18,7 +18,7 @@ export default function Modal({ title, subtitle, onClose, onBack, className = ''
     if (!dialog.open) dialog.showModal();
     // The first visible [data-autofocus] field, else the first control in the body.
     const visible = (selector) => [...dialog.querySelectorAll(selector)].find((node) => node.offsetParent !== null);
-    (visible('[data-autofocus]') ?? visible('.sheet-body button, .sheet-body input, .sheet-body textarea'))?.focus();
+    (visible('[data-autofocus]') ?? visible('.dialog-body button, .dialog-body input, .dialog-body textarea'))?.focus();
     return () => {
       if (dialog.open) dialog.close();
       if (opener?.isConnected) opener.focus?.();
@@ -28,7 +28,7 @@ export default function Modal({ title, subtitle, onClose, onBack, className = ''
   return (
     <dialog
       ref={ref}
-      className={`sheet ${className}`}
+      className={`dialog ${className}`}
       aria-labelledby={headingId}
       onCancel={(event) => { event.preventDefault(); close.current(); }}
       // A press that starts and ends on the backdrop (the dialog box itself,
@@ -36,17 +36,17 @@ export default function Modal({ title, subtitle, onClose, onBack, className = ''
       onMouseDown={(event) => { ref.current.pressedBackdrop = event.target === ref.current; }}
       onClick={(event) => { if (event.target === ref.current && ref.current.pressedBackdrop) close.current(); }}
     >
-      <div className="sheet-head">
-        {onBack && <button type="button" className="sheet-close sheet-back" aria-label="Back" title="Back" onClick={onBack}>{BACK}</button>}
-        <div className="sheet-heading">
+      <div className="dialog-head">
+        {onBack && <button type="button" className="icon-btn dialog-back" aria-label="Back" title="Back" onClick={onBack}>{BACK}</button>}
+        <div className="dialog-heading">
           <h2 id={headingId}>{title}</h2>
-          {subtitle && <div className="sheet-sub">{subtitle}</div>}
+          {subtitle && <div className="dialog-sub">{subtitle}</div>}
         </div>
-        <button type="button" className="sheet-close" aria-label="Close" title="Close" onClick={() => close.current()}>{CLOSE}</button>
+        <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => close.current()}>{CLOSE}</button>
       </div>
-      {tabs}
-      <div className="sheet-body">{children}</div>
-      {footer && <div className="sheet-foot">{footer}</div>}
+      {tabs && <div className="dialog-tabs">{tabs}</div>}
+      <div className="dialog-body">{children}</div>
+      {footer && <div className="dialog-foot">{footer}</div>}
     </dialog>
   );
 }

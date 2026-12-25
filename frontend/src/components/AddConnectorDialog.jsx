@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, desktop } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
 import Modal from './Modal.jsx';
-import { ConnectorTile, Gallery } from './ConnectorBits.jsx';
+import { Gallery } from './ConnectorBits.jsx';
 import { freeName, joinArgs, nameForCommand, nameForUrl, popularConnectors, readConfig, splitArgs } from './connectorCatalog.js';
 import { CHEVRON, CLOSE, FOLDER, GLOBE, PASTE, TERMINAL } from './icons.jsx';
 
@@ -35,16 +35,16 @@ function PairRows({ label, rows, onChange, keyHint, valueHint, addLabel }) {
     <div className="field">
       <span className="field-label">{label}</span>
       {rows.map((row, index) => (
-        <div key={index} className="pair-row">
+        <div key={index} className="field-row">
           <input className="text-input mono" aria-label={`${label}: name ${index + 1}`} placeholder={keyHint} value={row.key} onChange={(event) => update(index, { key: event.target.value })} autoComplete="off" spellCheck={false} />
           <span className="secret-input">
             <input className="text-input mono" aria-label={`${label}: value ${index + 1}`} placeholder={valueHint} type={row.show ? 'text' : 'password'} value={row.value} onChange={(event) => update(index, { value: event.target.value })} autoComplete="off" spellCheck={false} />
-            <button type="button" className="secret-toggle" aria-pressed={row.show} aria-label={row.show ? 'Hide value' : 'Show value'} onClick={() => update(index, { show: !row.show })}>{row.show ? 'Hide' : 'Show'}</button>
+            <button type="button" className="link-btn" aria-pressed={row.show} aria-label={row.show ? 'Hide value' : 'Show value'} onClick={() => update(index, { show: !row.show })}>{row.show ? 'Hide' : 'Show'}</button>
           </span>
-          <button type="button" className="icon-button" aria-label={`Remove ${label.toLowerCase()} ${index + 1}`} title="Remove" onClick={() => onChange(rows.filter((_, i) => i !== index))}>{CLOSE}</button>
+          <button type="button" className="icon-btn" aria-label={`Remove ${label.toLowerCase()} ${index + 1}`} title="Remove" onClick={() => onChange(rows.filter((_, i) => i !== index))}>{CLOSE}</button>
         </div>
       ))}
-      <div><button type="button" className="link-button" onClick={() => onChange([...rows, { key: '', value: '', show: false }])}>+ {addLabel}</button></div>
+      <div><button type="button" className="link-btn is-accent" onClick={() => onChange([...rows, { key: '', value: '', show: false }])}>+ {addLabel}</button></div>
     </div>
   );
 }
@@ -61,7 +61,7 @@ function NameField({ value, onChange, disabled, hint }) {
 }
 
 function NodeNote() {
-  return <p className="field-note">Needs Node.js on this computer. <a href={NODE_LINK} target="_blank" rel="noreferrer">Get Node.js</a></p>;
+  return <p className="field-hint">Needs Node.js on this computer. <a href={NODE_LINK} target="_blank" rel="noreferrer">Get Node.js</a></p>;
 }
 
 export default function AddConnectorDialog({ taken, editing, start, onClose, onSaved, onImported }) {
@@ -82,9 +82,9 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
   // A new step's first field gets focus, as if the dialog had just opened.
   useEffect(() => {
     if (firstStep.current) { firstStep.current = false; return; }
-    const dialog = document.querySelector('dialog.sheet[open]');
+    const dialog = document.querySelector('dialog.dialog[open]');
     const target = [...(dialog?.querySelectorAll('[data-autofocus]') ?? [])].find((node) => node.offsetParent !== null)
-      ?? dialog?.querySelector('.sheet-body button, .sheet-body input, .sheet-body textarea');
+      ?? dialog?.querySelector('.dialog-body button, .dialog-body input, .dialog-body textarea');
     target?.focus();
   }, [step]);
 
@@ -183,14 +183,14 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
   let footer = null;
   if (step === 'paste') {
     footer = <>
-      <p className="sheet-note">{SAFETY}</p>
+      <p className="hint">{SAFETY}</p>
       {result?.added.length > 0
         ? <button type="button" className="btn btn-primary" onClick={onClose}>Done</button>
         : <button type="button" className="btn btn-primary" disabled={saving || !paste.text.trim()} onClick={importPasted} aria-busy={saving}>{saving && <span className="spinner" />}{saving ? 'Adding…' : 'Add'}</button>}
     </>;
   } else if (step !== 'choose') {
     footer = <>
-      {local ? <p className="sheet-note">{SAFETY}</p> : <span className="sheet-foot-gap" />}
+      {local ? <p className="hint">{SAFETY}</p> : <span className="spacer" />}
       <button type="button" className="btn btn-primary" disabled={saving} onClick={save} aria-busy={saving}>
         {saving && <span className="spinner" />}{saving ? (editing ? 'Saving…' : 'Adding…') : editing ? 'Save changes' : 'Add'}
       </button>
@@ -208,16 +208,16 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
       footer={footer}
     >
       {step === 'choose' && (
-        <div className="chooser">
-          <h3 className="detail-label is-first">Popular</h3>
+        <div>
+          <h3 className="label">Popular</h3>
           <Gallery taken={taken} onPick={(item) => go('popular', item)} />
-          <h3 className="detail-label">Or set one up yourself</h3>
-          <ul className="option-list">
+          <h3 className="label">Or set one up yourself</h3>
+          <ul className="rows">
             {CUSTOM.map((item) => (
               <li key={item.step}>
-                <button type="button" className="option-row" onClick={() => go(item.step)}>
-                  <span className="conn-tile">{item.icon}</span>
-                  <span className="option-text"><span className="option-title">{item.title}</span><span className="option-hint">{item.hint}</span></span>
+                <button type="button" className="row" onClick={() => go(item.step)}>
+                  {item.icon}
+                  <span className="row-text"><span className="row-title">{item.title}</span><span className="row-desc">{item.hint}</span></span>
                   {CHEVRON}
                 </button>
               </li>
@@ -227,12 +227,9 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
       )}
 
       {step === 'popular' && (
-        <form className="conn-form" onSubmit={save}>
+        <form className="form" onSubmit={save}>
           {popular.fields.length === 0 && (
-            <div className="ready-note">
-              <ConnectorTile icon={popular.icon} size="large" />
-              <p>There’s nothing to fill in. Press Add and Simpld will start it.</p>
-            </div>
+            <p className="notice">There’s nothing to fill in. Press Add and Simpld will start it.</p>
           )}
           {popular.fields.map((field, index) => (
             <div key={field.key} className="field">
@@ -255,17 +252,17 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
               <NameField value={form.name} onChange={(value) => set({ name: value, nameTouched: true })} />
               <div className="field">
                 <span className="field-label">{popular.needsNode ? 'Command it runs' : 'Address'}</span>
-                <code className="code-preview">{preview}</code>
+                <code className="code-block code-line">{preview}</code>
               </div>
             </div>
           </details>
-          {error && <div className="lib-error" role="alert">{error}</div>}
+          {error && <div className="notice is-bad" role="alert">{error}</div>}
           <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
       )}
 
       {step === 'stdio' && (
-        <form className="conn-form" onSubmit={save}>
+        <form className="form" onSubmit={save}>
           <div className="field">
             <label className="field-label" htmlFor="connector-command">Command that starts it</label>
             <input id="connector-command" className="text-input mono" data-autofocus placeholder="npx -y @example/notes-server" value={form.command}
@@ -283,13 +280,13 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
               </div>
             </div>
           </details>
-          {error && <div className="lib-error" role="alert">{error}</div>}
+          {error && <div className="notice is-bad" role="alert">{error}</div>}
           <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
       )}
 
       {step === 'remote' && (
-        <form className="conn-form" onSubmit={save}>
+        <form className="form" onSubmit={save}>
           <div className="field">
             <label className="field-label" htmlFor="connector-url">Web address</label>
             <input id="connector-url" className="text-input mono" data-autofocus type="url" placeholder="https://example.com/mcp" value={form.url}
@@ -306,13 +303,13 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
               </label>
             </div>
           </details>
-          {error && <div className="lib-error" role="alert">{error}</div>}
+          {error && <div className="notice is-bad" role="alert">{error}</div>}
           <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
       )}
 
       {step === 'paste' && (
-        <form className="conn-form" onSubmit={importPasted}>
+        <form className="form" onSubmit={importPasted}>
           <div className="field">
             <label className="field-label" htmlFor="connector-paste">Setup text</label>
             <textarea id="connector-paste" className="text-input text-area mono" data-autofocus rows={9} spellCheck={false}
@@ -324,9 +321,9 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
             <input type="checkbox" checked={paste.overwrite} onChange={(event) => setPaste((current) => ({ ...current, overwrite: event.target.checked }))} />
             <span>Replace connectors that have the same name</span>
           </label>
-          {error && <div className="lib-error" role="alert">{error}</div>}
+          {error && <div className="notice is-bad" role="alert">{error}</div>}
           {result && (
-            <div className={`lib-notice${result.added.length ? '' : ' is-quiet'}`} role="status">
+            <div className={`notice${result.added.length ? ' is-ok' : ''}`} role="status">
               {result.added.length > 0 && <div>Added {result.added.join(', ')}. {result.added.length === 1 ? 'It’s' : 'They’re'} starting now.</div>}
               {result.skipped.length > 0 && <div>Skipped {result.skipped.join(', ')}{paste.overwrite ? '.' : result.skipped.length === 1 ? ': you already have one with that name.' : ': you already have ones with those names.'}</div>}
               {!result.added.length && !result.skipped.length && <div>There was nothing to add in that text.</div>}

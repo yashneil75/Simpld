@@ -10,21 +10,12 @@ const PLATFORM = { win32: 'windows', darwin: 'macos', linux: 'gnome' };
 
 // tauri-controls styles its dark buttons under a .dark ancestor.
 function useDarkTheme() {
-  const read = () => {
-    const chosen = document.documentElement.dataset.theme;
-    return chosen ? chosen === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-  };
+  const read = () => document.documentElement.dataset.theme === 'dark';
   const [dark, setDark] = useState(read);
   useEffect(() => {
-    const update = () => setDark(read());
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    media.addEventListener('change', update);
-    const observer = new MutationObserver(update);
+    const observer = new MutationObserver(() => setDark(read()));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => {
-      media.removeEventListener('change', update);
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, []);
   return dark;
 }

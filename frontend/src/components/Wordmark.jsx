@@ -1,7 +1,6 @@
 /* The empty chat's "simpld", in the style of the reference wordmark: lowercase
  * pixel glyphs one cell thick (letters 4 cells wide, 5 tall, with open
- * counters), square corners, one flat fill that fades from top to bottom
- * (the gradient stops are in styles.css). A ':' cell is the lower half of an
+ * counters), square corners, one flat fill (styles/composer.css). A ':' cell is the lower half of an
  * enclosed counter, filled in a second, deeper tone so the letters read as
  * recessed. Row 0 is the ascender row (the dot of the i, the top of the l and
  * d); the p reaches one row below the baseline. */
@@ -32,14 +31,8 @@ export default function Wordmark({ text = 'simpld' }) {
   const width = x - LETTER_GAP;
   return (
     <svg className="wordmark" viewBox={`0 0 ${width} ${ROWS}`} role="img" aria-label="Simpld">
-      <defs>
-        <linearGradient id="wordmark-fade" gradientUnits="userSpaceOnUse" x1="0" y1="1" x2="0" y2="6">
-          <stop offset="0" className="wordmark-top" />
-          <stop offset="1" className="wordmark-bottom" />
-        </linearGradient>
-      </defs>
       <g className="wordmark-shade">{shade}</g>
-      <g fill="url(#wordmark-fade)">{rects}</g>
+      <g>{rects}</g>
     </svg>
   );
 }

@@ -23,7 +23,7 @@ function lastLines(text = '') {
 function SkillRow({ skill, error, onOpen, onToggle }) {
   const inactive = skill.problem || skill.shadowed;
   return (
-    <li className={`set-row is-clickable${inactive ? ' is-inactive' : ''}`}>
+    <li className={`set-row${inactive ? ' is-inactive' : ''}`}>
       <button type="button" className="set-row-main" onClick={() => onOpen(skill)} aria-haspopup="dialog">
         <span className="set-row-text">
           <span className="set-row-title">
@@ -35,7 +35,7 @@ function SkillRow({ skill, error, onOpen, onToggle }) {
             : skill.shadowed
               ? <span className="set-row-desc is-warn">Not in use: a skill with the same name in this project takes its place.</span>
               : skill.description && <span className="set-row-desc">{skill.description}</span>}
-          {error && <span className="set-row-error" role="alert">{error}</span>}
+          {error && <span className="error-text" role="alert">{error}</span>}
         </span>
       </button>
       <span className="set-row-side">
@@ -55,8 +55,8 @@ function SkillGroup({ group, open, onOpenChange, error, rowErrors, onOpenSkill, 
   const switchRef = useRef(null);
   useEffect(() => { if (switchRef.current) switchRef.current.indeterminate = state === 'mixed'; }, [state]);
   return (
-    <li className={`set-group${open ? ' is-open' : ''}`}>
-      <div className="set-row is-clickable">
+    <li>
+      <div className="set-row">
         <button type="button" className="set-row-main" aria-expanded={open} onClick={() => onOpenChange(!open)}>
           <span className="set-row-text">
             <span className="set-row-title">{group.label}<span className="set-row-meta">{group.skills.length} skills</span></span>
@@ -64,7 +64,7 @@ function SkillGroup({ group, open, onOpenChange, error, rowErrors, onOpenSkill, 
               {state === 'mixed' ? `${on} of ${group.skills.length} on` : state === 'on' ? 'All on' : 'All off'}
               {group.from ? ` · from ${group.from}` : ''}
             </span>
-            {error && <span className="set-row-error" role="alert">{error}</span>}
+            {error && <span className="error-text" role="alert">{error}</span>}
           </span>
           {CHEVRON}
         </button>
@@ -124,18 +124,17 @@ function SkillDetails({ skill, onClose, onToggle, onRemove, onUse }) {
       labelId="skill-details-title"
       title={skill.name}
       subtitle={<>
-        <span className="lib-tag">{scopeLabel[skill.scope] ?? skill.scope}</span>
-        {skill.source && <span className="sheet-sub-text">From {skill.source}</span>}
+        {scopeLabel[skill.scope] ?? skill.scope}{skill.source && ` · from ${skill.source}`}
       </>}
       onClose={onClose}
       footer={<>
-        <button type="button" className="btn btn-ghost btn-danger-quiet" disabled={removing} onClick={remove}>
+        <button type="button" className="btn btn-ghost is-danger" disabled={removing} onClick={remove}>
           {removing ? <span className="spinner" /> : BIN}{removing ? 'Removing…' : 'Remove'}
         </button>
-        {removeError && <span className="sheet-error" role="alert">{removeError}</span>}
-        <span className="sheet-foot-gap" />
+        {removeError && <span className="error-text" role="alert">{removeError}</span>}
+        <span className="spacer" />
         {usable && (
-          <label className="sheet-switch">
+          <label className="check-row">
             <span>{skill.enabled ? 'On' : 'Off'}</span>
             <input className="switch" type="checkbox" role="switch" aria-label={`Use the ${skill.name} skill`} checked={skill.enabled} onChange={(event) => onToggle(skill, event.target.checked)} />
           </label>
@@ -145,37 +144,37 @@ function SkillDetails({ skill, onClose, onToggle, onRemove, onUse }) {
         )}
       </>}
     >
-      {skill.problem && <div className="lib-callout is-bad">This skill can’t be used: {skill.problem}</div>}
-      {skill.shadowed && <div className="lib-callout">Not in use: a skill called “{skill.name}” in this project takes its place. Remove that one to use this.</div>}
-      {usable && !skill.enabled && <div className="lib-callout">This skill is off, so the AI won’t use it. Turn it on below.</div>}
+      {skill.problem && <div className="notice is-bad">This skill can’t be used: {skill.problem}</div>}
+      {skill.shadowed && <div className="notice">Not in use: a skill called “{skill.name}” in this project takes its place. Remove that one to use this.</div>}
+      {usable && !skill.enabled && <div className="notice">This skill is off, so the AI won’t use it. Turn it on below.</div>}
       {skill.description && !skill.problem && (
-        <div className="detail-lede-wrap">
-          <p className={`detail-lede${longLede && !showLede ? ' is-clamped' : ''}`}>{skill.description}</p>
-          {longLede && <button type="button" className="link-button" aria-expanded={showLede} onClick={() => setShowLede(!showLede)}>{showLede ? 'Show less' : 'Show more'}</button>}
+        <div>
+          <p className={`lede${longLede && !showLede ? ' is-clamped' : ''}`}>{skill.description}</p>
+          {longLede && <button type="button" className="link-btn is-accent" aria-expanded={showLede} onClick={() => setShowLede(!showLede)}>{showLede ? 'Show less' : 'Show more'}</button>}
         </div>
       )}
 
-      <h3 className="detail-label">What it tells the AI</h3>
-      {error && <div className="lib-error" role="alert">{error}</div>}
-      {!detail && !error && <div className="lib-loading"><span className="spinner" /> One moment…</div>}
+      <h3 className="label">What it tells the AI</h3>
+      {error && <div className="notice is-bad" role="alert">{error}</div>}
+      {!detail && !error && <p className="hint">One moment…</p>}
       {detail && (detail.body?.trim()
-        ? <div className="skill-body msg"><Markdown noImages>{detail.body}</Markdown></div>
-        : <div className="lib-muted">There are no instructions written in this skill.</div>)}
+        ? <div className="skill-body md"><Markdown noImages>{detail.body}</Markdown></div>
+        : <p className="hint">There are no instructions written in this skill.</p>)}
 
       {files.length > 0 && <>
-        <h3 className="detail-label">Files that come with it</h3>
-        <ul className="detail-files">
+        <h3 className="label">Files that come with it</h3>
+        <ul className="file-names">
           {(showFiles ? files : files.slice(0, FEW_FILES)).map((file) => <li key={file}>{FILE}<span>{file}</span></li>)}
         </ul>
         {files.length > FEW_FILES && (
-          <button type="button" className="link-button detail-more" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}>
+          <button type="button" className="link-btn is-accent" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}>
             {showFiles ? 'Show fewer' : `Show all ${files.length} files`}
           </button>
         )}
       </>}
 
-      <h3 className="detail-label">Where it’s kept</h3>
-      <div className="detail-path">{detail?.path ?? skill.path}</div>
+      <h3 className="label">Where it’s kept</h3>
+      <div className="path">{detail?.path ?? skill.path}</div>
     </Modal>
   );
 }
@@ -302,9 +301,9 @@ export default function SkillsPage({ confirm, intent, onUseSkill, actions }) {
         <button type="button" className="btn btn-primary" onClick={() => setAdding('browse')}>{PLUS}Add a skill</button>
       </HeaderActions>
 
-      {notice && <div className={`lib-notice${notice.tone === 'bad' ? ' is-bad' : ''}`} role={notice.tone === 'bad' ? 'alert' : 'status'}>{notice.text}</div>}
-      {updating && !notice && <div className="lib-notice is-quiet" role="status">Checking your skills for updates…</div>}
-      {loadError && <div className="lib-error" role="alert">{loadError}</div>}
+      {notice && <div className={`notice is-${notice.tone}`} role={notice.tone === 'bad' ? 'alert' : 'status'}>{notice.text}</div>}
+      {updating && !notice && <div className="notice" role="status">Checking your skills for updates…</div>}
+      {loadError && <div className="notice is-bad" role="alert">{loadError}</div>}
       {!data && !loadError && <p className="set-empty">One moment…</p>}
 
       {data && skills.length === 0 && (
@@ -319,7 +318,7 @@ export default function SkillsPage({ confirm, intent, onUseSkill, actions }) {
 
       {skills.length > 0 && <>
         {skills.length > FILTER_AFTER && (
-          <label className="lib-filter">{SEARCH}<input type="search" aria-label="Filter your skills" placeholder="Filter your skills…" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
+          <label className="search-field">{SEARCH}<input type="search" aria-label="Filter your skills" placeholder="Filter your skills…" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
         )}
         <ul className="set-list" aria-label="Your skills">
           {groups.map((group) => (

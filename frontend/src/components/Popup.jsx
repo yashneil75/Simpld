@@ -49,5 +49,5 @@ export default function Popup({ label, className = '', onClose, children }) {
 }
 
 export function PopupClose({ onClose }) {
-  return <button type="button" className="popup-close" aria-label="Close" title="Close (Esc)" onClick={onClose}>{CLOSE}</button>;
+  return <button type="button" className="icon-btn" aria-label="Close" title="Close (Esc)" onClick={onClose}>{CLOSE}</button>;
 }

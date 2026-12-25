@@ -24,14 +24,14 @@ export function MoreMenu({ label = 'More actions', items }) {
   const shown = items.filter(Boolean);
   if (!shown.length) return null;
   return (
-    <div className="more-menu" ref={box} onKeyDown={(event) => {
+    <div className="menu-anchor" ref={box} onKeyDown={(event) => {
       if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); box.current?.querySelector('button')?.focus(); }
     }}>
-      <button type="button" className="icon-button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{MORE}</button>
+      <button type="button" className="icon-btn" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{MORE}</button>
       {open && (
-        <div className="more-menu-list" role="menu">
+        <div className="menu more-menu" role="menu">
           {shown.map((item) => (
-            <button key={item.label} type="button" role="menuitem" className={item.danger ? 'is-danger' : undefined} disabled={item.disabled}
+            <button key={item.label} type="button" role="menuitem" className={`menu-item${item.danger ? ' is-danger' : ''}`} disabled={item.disabled}
               onClick={() => { setOpen(false); item.onClick(); }}>
               {item.label}
             </button>
@@ -59,7 +59,7 @@ export function Row({ title, meta, desc, wrap, children, className = '', as: Tag
 export function Section({ label, aside, children }) {
   return (
     <section className="set-section">
-      {(label || aside) && <div className="set-label"><span>{label}</span>{aside && <span className="set-label-aside">{aside}</span>}</div>}
+      {(label || aside) && <div className="set-label"><span>{label}</span>{aside && <span>{aside}</span>}</div>}
       {children}
     </section>
   );

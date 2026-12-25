@@ -1,41 +1,30 @@
-import { useState } from 'react';
-import { CARET, CHECK } from './icons.jsx';
+import { CHECK } from './icons.jsx';
 import { useMenuKeys } from '../hooks/useMenuKeys.js';
 
-export default function ModelMenu({ open, tiers, current, onSelect, label = 'Model',
-  effortOptions = [], effort, effortLabel, onSelectEffort }) {
+const Choice = ({ option, checked, onSelect }) => (
+  <button type="button" className={`menu-item${option.risky ? ' is-risky' : ''}`} role="menuitemradio"
+    aria-checked={checked} onClick={() => onSelect(option.name)}>
+    <span className="menu-label">{option.label}</span>{CHECK}
+  </button>
+);
+
+/* A composer picker's menu: groups of choices, one checked in each.
+ * groups: [{ label, options: [{ name, label, risky }], current, onSelect }]. */
+export default function ModelMenu({ open, label, groups }) {
   const ref = useMenuKeys(open);
-  const [effortOpen, setEffortOpen] = useState(false);
   if (!open) return null;
+  const shown = groups.filter((group) => group.options.length > 0);
   return (
-    <div ref={ref} className={`model-menu menu selector-popover${effortOpen ? ' has-effort' : ''}`} role="menu" aria-label={label}>
-      <div className="selector-model-list">
-        {onSelectEffort && <div className="selector-heading" aria-hidden="true">Model</div>}
-        {tiers.map(({ name, label, risky }) => (
-          <button key={name} type="button" className={`menu-option${risky ? ' is-risky' : ''}`}
-            role="menuitemradio" aria-checked={name === current} onClick={() => onSelect(name)}>
-            <span className="opt-text"><span className="opt-name">{label}</span></span>
-            {CHECK}
-          </button>
-        ))}
-        {effortOptions.length > 0 && <>
-          <div className="selector-rule" role="separator" />
-          <button type="button" className="menu-option selector-effort" role="menuitem"
-            aria-expanded={effortOpen} onClick={() => setEffortOpen(!effortOpen)}>
-            <span className="opt-text"><span className="opt-name">Effort</span></span>
-            <span className="selector-effort-value">{effortLabel}</span>{CARET}
-          </button>
-        </>}
-      </div>
-      {effortOpen && <div className="selector-effort-list" role="group" aria-label="Reasoning effort">
-        {effortOptions.map(({ name, label }) => (
-          <button key={name} type="button" className="menu-option" role="menuitemradio"
-            aria-checked={name === effort} onClick={() => onSelectEffort(name)}>
-            <span className="opt-text"><span className="opt-name">{label}</span></span>
-            {CHECK}
-          </button>
-        ))}
-      </div>}
+    <div ref={ref} className="menu" role="menu" aria-label={label}>
+      {shown.map((group, index) => (
+        <div key={group.label} role="group" aria-label={group.label}>
+          {index > 0 && <div className="menu-sep" role="separator" />}
+          {shown.length > 1 && <div className="menu-heading" aria-hidden="true">{group.label}</div>}
+          {group.options.map((option) => (
+            <Choice key={option.name} option={option} checked={option.name === group.current} onSelect={group.onSelect} />
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

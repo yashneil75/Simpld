@@ -72,7 +72,7 @@ export default function MemoryPage({ confirm, actions }) {
     }
   }
 
-  if (!data) return error ? <div className="lib-error" role="alert">{error}</div> : <div className="set-empty">One moment…</div>;
+  if (!data) return error ? <div className="notice is-bad" role="alert">{error}</div> : <div className="set-empty">One moment…</div>;
 
   const { memories, enabled, tokens, limit, max_chars: maxChars } = data;
   const over = tokens > limit;
@@ -83,11 +83,11 @@ export default function MemoryPage({ confirm, actions }) {
         <MoreMenu label="More memory actions" items={[memories.length > 0 && { label: 'Delete all memories', danger: true, disabled: busy, onClick: clearAll }]} />
       </HeaderActions>
 
-      {error && <div className="lib-error" role="alert">{error}</div>}
+      {error && <div className="notice is-bad" role="alert">{error}</div>}
 
       <Section>
         <ul className="set-list">
-          <li><Row as="label" className="is-toggle" title="Remember things between chats" desc="Notes stay on this computer." wrap>
+          <li><Row as="label" title="Remember things between chats" desc="Notes stay on this computer." wrap>
             <input className="switch" type="checkbox" role="switch" checked={enabled} onChange={(event) => toggle(event.target.checked)} />
           </Row></li>
         </ul>
@@ -95,32 +95,31 @@ export default function MemoryPage({ confirm, actions }) {
 
       <Section label="Notes" aside={memories.length > 0 && (
         <span className="memory-usage">
-          <span className="memory-meter" role="img" aria-label={`About ${number(tokens)} of ${number(limit)} tokens used`}>
-            <span className={over ? 'is-over' : ''} style={{ width: `${Math.min(100, (100 * tokens) / limit)}%` }} />
+          <span className="progress" role="img" aria-label={`About ${number(tokens)} of ${number(limit)} tokens used`}>
+            <span className={`progress-fill${over ? ' is-over' : ''}`} style={{ width: `${Math.min(100, (100 * tokens) / limit)}%` }} />
           </span>
           About {number(tokens)} of {number(limit)} tokens
         </span>
       )}>
-        {over && <p className="set-note">Over the limit, so the AI will merge and trim notes as it goes.</p>}
-        {!enabled && memories.length > 0 && <p className="set-note">Memory is off, so the AI isn’t saving or reading these notes. They’re kept until you turn it back on.</p>}
+        {over && <p className="notice">Over the limit, so the AI will merge and trim notes as it goes.</p>}
+        {!enabled && memories.length > 0 && <p className="notice">Memory is off, so the AI isn’t saving or reading these notes. They’re kept until you turn it back on.</p>}
         <ul className={`set-list${enabled ? '' : ' is-off'}`} aria-label="Memories">
-          <li className="set-row is-input">
+          <li className="set-row">
             <form className="set-add" onSubmit={add}>
-              {PLUS}
-              <input type="text" aria-label="Add a memory" placeholder="Add a note, like “Prefers short answers”" value={draft} maxLength={maxChars}
+              <input type="text" className="text-input" aria-label="Add a memory" placeholder="Add a note, like “Prefers short answers”" value={draft} maxLength={maxChars}
                 onChange={(event) => setDraft(event.target.value)} />
-              {draft.trim() && <button type="submit" className="btn btn-small btn-primary" disabled={busy}>Add</button>}
+              <button type="submit" className="btn" disabled={busy || !draft.trim()}>{PLUS}Add</button>
             </form>
           </li>
           {memories.map((item) => (
             <li key={item.id} className="set-row">
               {editing?.id === item.id ? (
-                <form className="set-add is-editing" onSubmit={save}>
-                  <input ref={editor} type="text" aria-label="Edit memory" value={editing.text} maxLength={maxChars}
+                <form className="set-add" onSubmit={save}>
+                  <input ref={editor} type="text" className="text-input" aria-label="Edit memory" value={editing.text} maxLength={maxChars}
                     onChange={(event) => setEditing({ id: item.id, text: event.target.value })}
                     onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setEditing(null); } }} />
-                  <button type="submit" className="btn btn-small btn-primary" disabled={busy || !editing.text.trim()}>Save</button>
-                  <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+                  <button type="submit" className="btn btn-primary" disabled={busy || !editing.text.trim()}>Save</button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
                 </form>
               ) : (
                 <>

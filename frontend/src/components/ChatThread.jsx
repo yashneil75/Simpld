@@ -1,8 +1,6 @@
-import { useEffect, useRef } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import ToolActivity, { liveStatus } from './ToolActivity.jsx';
-import { FILE } from './icons.jsx';
+import { useEffect, useRef, useState } from 'react';
+import ToolActivity, { Markdown, liveStatus } from './ToolActivity.jsx';
+import { CHECK, COPY, FILE } from './icons.jsx';
 import { splitAttachments } from '../attachments.js';
 
 // A model may use either marker spelling, including across streamed chunks.
@@ -55,21 +53,22 @@ function formatDuration(total) {
   return units.filter(([value]) => value > 0).map(([value, unit]) => `${value} ${unit}${value === 1 ? '' : 's'}`).join(' ') || '0 seconds';
 }
 
+function CopyButton({ text }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = () => navigator.clipboard.writeText(text).then(() => setCopied(true), (err) => console.error('Copy failed:', err));
+  return (
+    <button type="button" className={`icon-btn is-small${copied ? ' is-copied' : ''}`} aria-label={copied ? 'Copied' : 'Copy'} title="Copy" onClick={copy}>
+      {copied ? CHECK : COPY}
+    </button>
+  );
+}
+
 function Message({ role, content, images = [], streaming, tokPerSec, streamStatus, composing, toolRuns = [], workSeconds }) {
-  const copyBtn = useRef(null);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(content);
-      const btn = copyBtn.current;
-      if (!btn) return;
-      btn.dataset.copied = '';
-      setTimeout(() => delete btn.dataset.copied, 1500);
-    } catch (err) {
-      console.error('Copy failed:', err);
-    }
-  };
-
   if (role === 'user') {
     const { text, files } = splitAttachments(content);
     return (
@@ -94,28 +93,12 @@ function Message({ role, content, images = [], streaming, tokPerSec, streamStatu
   return (
     <div className={`msg ${role}${streaming ? ' streaming' : ''}`}>
       <ToolActivity runs={toolRuns} thinking={thinking} streaming={streaming} thinkingOpen={thinkingOpen} status={status} statusTitle={statusTitle} />
-      {answer && (
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
-          a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
-        }}>{answer}</ReactMarkdown>
-      )}
-      {streaming && !hasActivity && (
-        <div className="stream-status">
-          <span className="tokps shimmer" role="status" title={statusTitle}>{status}</span>
-        </div>
-      )}
-      {!streaming && workSeconds != null && <div className="worked-for">Worked for {formatDuration(workSeconds)}</div>}
-      {!streaming && content && (
-        <div className="actions">
-          <button ref={copyBtn} type="button" data-copy aria-label="Copy" onClick={copy}>
-            <svg className="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="9" y="9" width="11" height="11" rx="2" />
-              <path d="M5 15V6a2 2 0 0 1 2-2h9" />
-            </svg>
-            <svg className="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 6 9 17l-5-5" />
-            </svg>
-          </button>
+      {answer && <div className="md"><Markdown>{answer}</Markdown></div>}
+      {streaming && !hasActivity && <span className="msg-status shimmer" role="status" title={statusTitle}>{status}</span>}
+      {!streaming && (content || workSeconds != null) && (
+        <div className="msg-foot">
+          {content && <CopyButton text={content} />}
+          {workSeconds != null && <span>Worked for {formatDuration(workSeconds)}</span>}
         </div>
       )}
     </div>

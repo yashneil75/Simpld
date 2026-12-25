@@ -4,7 +4,7 @@ import { useMounted } from '../hooks/useMounted.js';
 import AddConnectorDialog from './AddConnectorDialog.jsx';
 import { statusOf, whereOf } from './ConnectorBits.jsx';
 import { joinArgs, readConfig } from './connectorCatalog.js';
-import { HeaderActions } from './SettingsBits.jsx';
+import { HeaderActions, Row } from './SettingsBits.jsx';
 import { BIN, CHEVRON, EDIT, PLUS } from './icons.jsx';
 
 const POLL_MS = 1500;
@@ -32,19 +32,18 @@ function ToolRow({ server, tool, onChange }) {
   const always = server.auto_approve || tool.auto;
   const label = toolName(tool);
   return (
-    <li className={`tool-row${tool.enabled ? '' : ' is-off'}`}>
-      <div className="tool-text">
-        <div className="tool-name">{label}</div>
-        {tool.description && <div className="tool-desc" title={tool.description}>{tool.description}</div>}
-        {tool.omitted && tool.enabled && <div className="tool-warn">Not being sent to the AI right now, because too many tools are on. Turn off ones you don’t need.</div>}
-      </div>
-      <button type="button" className={`ask-pill${always ? ' is-always' : ''}`} aria-pressed={always} disabled={!tool.enabled || server.auto_approve}
+    <Row className={tool.enabled ? '' : 'is-inactive'} title={label} wrap
+      desc={<>
+        {tool.description && <span title={tool.description}>{tool.description}</span>}
+        {tool.omitted && tool.enabled && <span className="error-text"> Not being sent to the AI right now, because too many tools are on. Turn off ones you don’t need.</span>}
+      </>}>
+      {tool.enabled && <button type="button" className="link-btn" aria-pressed={always} disabled={server.auto_approve}
         aria-label={`Always allow ${label} without asking`} title={server.auto_approve ? 'Everything from this connector is always allowed' : always ? 'Simpld uses this without asking. Click to ask first.' : 'Simpld asks you first. Click to always allow.'}
         onClick={() => onChange({ auto: !tool.auto })}>
         {always ? 'Always allowed' : 'Asks first'}
-      </button>
+      </button>}
       <input className="switch" type="checkbox" role="switch" aria-label={`Let the AI use ${label}`} checked={tool.enabled} onChange={(event) => onChange({ enabled: event.target.checked })} />
-    </li>
+    </Row>
   );
 }
 
@@ -57,12 +56,12 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
   const technical = server.transport === 'stdio' ? joinArgs(config.command ? [config.command, ...config.args] : config.args) : config.url;
   const broken = server.state === 'failed' || server.state === 'needs_auth';
   return (
-    <li className={`set-group${open ? ' is-open' : ''}`} id={`conn-${server.name}`}>
-      <div className="set-row is-clickable">
+    <li id={`conn-${server.name}`}>
+      <div className="set-row">
         <button type="button" className="set-row-main" aria-expanded={open} aria-controls={bodyId} onClick={onToggleOpen}>
           <span className="set-row-text">
             <span className="set-row-title">{server.name}</span>
-            <span className={`set-row-desc conn-summary is-${status.tone}`}>
+            <span className={`set-row-desc is-${status.tone}`}>
               <span className="sr-only">{status.label}. </span>{summary(server)}
             </span>
           </span>
@@ -72,51 +71,48 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
           <input className="switch" type="checkbox" role="switch" aria-label={`Turn ${server.name} on`} checked={server.enabled} onChange={(event) => onEnable(event.target.checked)} />
         </span>
       </div>
-      {error && !open && <div className="set-row-error conn-row-error" role="alert">{error}</div>}
+      {error && !open && <div className="conn-body error-text" role="alert">{error}</div>}
       {open && (
         <div className="conn-body" id={bodyId}>
-          {error && <div className="lib-error" role="alert">{error}</div>}
+          {error && <div className="notice is-bad" role="alert">{error}</div>}
           {broken && (
-            <div className={`lib-callout ${server.state === 'needs_auth' ? 'is-warn' : 'is-bad'} has-action`}>
-              <span>{server.error || (server.state === 'needs_auth' ? 'It needs a key before it can connect.' : 'It couldn’t start or be reached.')}</span>
-              <span className="callout-actions">
+            <div className={`notice ${server.state === 'needs_auth' ? 'is-warn' : 'is-bad'}`}>
+              <span className="notice-text">{server.error || (server.state === 'needs_auth' ? 'It needs a key before it can connect.' : 'It couldn’t start or be reached.')}</span>
+              <span className="notice-actions">
                 {server.state === 'needs_auth' && <button type="button" className="btn btn-small" onClick={onEdit}>Add a key</button>}
                 <button type="button" className="btn btn-small" disabled={retrying} onClick={onRetry}>{retrying && <span className="spinner" />}{retrying ? 'Trying…' : 'Try again'}</button>
               </span>
             </div>
           )}
-          {server.state === 'connecting' && server.transport === 'stdio' && <p className="lib-muted">The first start can take a minute while it downloads.</p>}
+          {server.state === 'connecting' && server.transport === 'stdio' && <p className="hint">The first start can take a minute while it downloads.</p>}
 
           {tools.length > 0 && (
             <>
-              <label className="always-row">
-                <span className="always-text">
-                  <span className="always-title">Always allow everything from {server.name}</span>
-                  <span className="always-hint">Leave off for connectors that can change, delete or send things.</span>
-                </span>
-                <input className="switch" type="checkbox" role="switch" checked={server.auto_approve} onChange={(event) => onAutoApprove(event.target.checked)} />
-              </label>
-              <h3 className="detail-label">What it can do <span className="detail-count">{plural(tools.length, 'tool')}</span></h3>
-              {omitted > 0 && <div className="lib-callout is-warn">{omitted === 1 ? 'One tool isn’t' : `${omitted} tools aren’t`} being sent to the AI, because too many are turned on across your connectors.</div>}
-              <ul className="tool-list">
+              <ul className="set-list">
+                <li><Row as="label" title={`Always allow everything from ${server.name}`} desc="Leave off for connectors that can change, delete or send things." wrap>
+                  <input className="switch" type="checkbox" role="switch" checked={server.auto_approve} onChange={(event) => onAutoApprove(event.target.checked)} />
+                </Row></li>
+              </ul>
+              <h3 className="label">What it can do</h3>
+              {omitted > 0 && <div className="notice is-warn">{omitted === 1 ? 'One tool isn’t' : `${omitted} tools aren’t`} being sent to the AI, because too many are turned on across your connectors.</div>}
+              <ul className="set-list">
                 {tools.map((tool) => <ToolRow key={tool.name} server={server} tool={tool} onChange={(change) => onTool(tool.name, change)} />)}
               </ul>
             </>
           )}
-          {server.state === 'connected' && tools.length === 0 && <p className="lib-muted">It’s connected, but it doesn’t offer any tools.</p>}
+          {server.state === 'connected' && tools.length === 0 && <p className="hint">It’s connected, but it doesn’t offer any tools.</p>}
 
-          <div className="conn-actions">
-            <details className="disclosure is-inline">
+          <div className="conn-foot">
+            <details className="disclosure">
               <summary>Technical details</summary>
-              <div className="disclosure-body detail-path">
+              <div className="disclosure-body path">
                 <div>{server.transport === 'stdio' ? 'Runs' : server.transport === 'sse' ? 'Connects (SSE) to' : 'Connects to'}: {technical || 'nothing set'}</div>
                 {server.server_info?.name && <div>Reports itself as {String(server.server_info.name)}{server.server_info.version ? ` ${String(server.server_info.version)}` : ''}</div>}
                 {configPath && <div>Saved in {configPath}</div>}
               </div>
             </details>
-            <span className="sheet-foot-gap" />
             <button type="button" className="btn btn-small btn-ghost" onClick={onEdit}>{EDIT}Edit</button>
-            <button type="button" className="btn btn-small btn-ghost btn-danger-quiet" onClick={onRemove}>{BIN}Remove</button>
+            <button type="button" className="btn btn-small btn-ghost is-danger" onClick={onRemove}>{BIN}Remove</button>
           </div>
         </div>
       )}
@@ -275,12 +271,16 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
         <button type="button" className="btn btn-primary" onClick={() => setDialog({ start: 'choose' })}>{PLUS}Add a connector</button>
       </HeaderActions>
 
-      {notice && <div className="lib-notice" role="status">{notice}</div>}
-      {pollError && <div className="lib-error" role="alert">{pollError}</div>}
-      {data?.error && <div className="lib-error" role="alert">{data.error}</div>}
+      {notice && <div className="notice is-ok" role="status">{notice}</div>}
+      {pollError && <div className="notice is-bad" role="alert">{pollError}</div>}
+      {data?.error && <div className="notice is-bad" role="alert">{data.error}</div>}
       {!data && !pollError && <p className="set-empty">One moment…</p>}
 
-      {data && servers.length === 0 && <p className="set-empty">No connectors yet.</p>}
+      {data && servers.length === 0 && (
+        <div className="set-empty">
+          <p>No connectors yet. A connector gives the AI tools from another app or service, like your files, your notes or GitHub. It asks before using them unless you say otherwise.</p>
+        </div>
+      )}
 
       {servers.length > 0 && (
         <ul className="set-list" aria-label="Your connectors">

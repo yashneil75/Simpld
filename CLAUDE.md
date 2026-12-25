@@ -157,13 +157,18 @@ settings), `workspace/`, `mcp.json`, `mcp-logs/`, and the server logs. Skills li
 finished shards when a later one fails.
 
 **Frontend.** `frontend/src/api.js` wraps the backend's `/api/*` routes; `App.jsx` owns state. There is no
-sidebar: the window is one chat pane with a top bar whose right-hand menu (`AppMenu.jsx`) opens popups
+sidebar: the window is one chat panel with a top bar whose left-hand menu (`AppMenu.jsx`) opens popups
 (`Popup.jsx`, a div overlay, not a native `<dialog>`): `ChatsPopup` (search, Ctrl+K), `Workspace.jsx` (Running,
 Files, Changes, Stats tabs) and `SettingsPage.jsx` (General with the version and updates, Models, Memory, Skills, Connectors; Ctrl+,). Every settings page is built from `SettingsBits.jsx`: flat `Section`s of `set-row` rows, page actions put in the header with `HeaderActions` (the primary button, plus a `MoreMenu` for the rest).
 `SkillsPage`/`ConnectorsPage` render inside Settings over `/api/skills` and `/api/mcp`. The composer card holds
-the tools (+), model and effort pickers; the folder and permission pickers sit under it. `EffortMenu.jsx`
-renders the per-model reasoning levels from `/api/models` `tiers`; model fit labels come from
-`min_vram_gb`/`min_ram_gb`. `docs/` is the static marketing site (GitHub Pages), not documentation of the code.
+the tools (+), model and effort pickers; the folder and permission pickers sit under it. `ModelMenu.jsx`
+renders both pickers' menus, the model's with the per-model reasoning levels from `/api/models` `tiers`; model fit labels come from
+`min_vram_gb`/`min_ram_gb`. `PermissionCard.jsx` is the approval request.
+Styles live in `frontend/src/styles/`, one file per area (`index.css` says which): colours and sizes only as tokens
+from `tokens.css`, and the shared classes in `controls.css` (`.btn`, `.icon-btn`, `.link-btn`, `.switch`, `.tab`,
+`.menu`/`.menu-item`, `.notice`, `.code-block`, `.diff`) before a new one. `theme.js` resolves "system", so
+`data-theme` on `<html>` is always `light` or `dark`. tauri-controls brings a global Tailwind reset: rendered
+Markdown goes in a `.md` element, which restores bullets and headings. `docs/` is the static marketing site (GitHub Pages), not documentation of the code.
 
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
 `macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; `tauri build` copies

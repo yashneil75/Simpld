@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Popup, { PopupClose } from './Popup.jsx';
 import ModelStats from './ModelStats.jsx';
 import { api } from '../api.js';
-import { BACK, DIFF, FILE, FOLDER, STATS, TERMINAL } from './icons.jsx';
+import { BACK, DIFF, FILE, FOLDER, REFRESH, REVEAL, STATS, TERMINAL } from './icons.jsx';
 import { native } from '../native.js';
 
 /* The workspace popup's views: programs Simpld left running in the
@@ -32,13 +32,13 @@ const SKETCH = {
 function Empty({ kind, title, text }) {
   return (
     <div className="empty">
-      <div className={`empty-sketch is-${kind}`} aria-hidden="true">
+      <div className={"empty-sketch"} aria-hidden="true">
         {SKETCH[kind].map(([key, main, side]) => (
           <div key={key} className="sketch-row"><i /><b style={{ flex: main }} /><b style={{ flex: side }} /></div>
         ))}
       </div>
-      <div className="empty-title">{title}</div>
-      <p>{text}</p>
+      <h3>{title}</h3>
+      <p className="hint">{text}</p>
     </div>
   );
 }
@@ -83,28 +83,30 @@ function Programs({ onError }) {
     }
   }
 
-  if (list === null) return <p className="panel-empty">Loading…</p>;
+  if (list === null) return <p className="hint">Loading…</p>;
   if (!list.length) return <Empty kind="programs" title="Nothing running" text="Programs Simpld leaves running, like a website preview, show up here." />;
   return (
-    <ul className="proc-list">
+    <ul>
       {list.map((item) => (
         <li key={item.id} className={`proc is-${item.status}`}>
           <div className="proc-row">
             <button type="button" className="proc-main" aria-expanded={open === item.id} onClick={() => setOpen(open === item.id ? null : item.id)} title={item.command}>
               <span className="proc-dot" aria-hidden="true" />
-              <span className="proc-command">{item.command}</span>
+              <span>
+                <span className="proc-command">{item.command}</span>
+                <span className="proc-meta">
+                  {statusLabel[item.status] ?? item.status}
+                  {item.status === 'exited' && item.exit_code ? ` (code ${item.exit_code})` : ''}
+                  {' · '}{elapsed(item.started, item.finished)}
+                  {' · #'}{item.id}
+                </span>
+              </span>
             </button>
             {item.status === 'running'
-              ? <button type="button" className="proc-action is-stop" disabled={busy === item.id} onClick={() => act(item.id, 'stop')}>Stop</button>
-              : <button type="button" className="proc-action" disabled={busy === item.id} onClick={() => act(item.id, 'remove')}>Clear</button>}
+              ? <button type="button" className="btn btn-small" disabled={busy === item.id} onClick={() => act(item.id, 'stop')}>Stop</button>
+              : <button type="button" className="btn btn-small" disabled={busy === item.id} onClick={() => act(item.id, 'remove')}>Clear</button>}
           </div>
-          <div className="proc-meta">
-            {statusLabel[item.status] ?? item.status}
-            {item.status === 'exited' && item.exit_code ? ` (code ${item.exit_code})` : ''}
-            {' · '}{elapsed(item.started, item.finished)}
-            {' · #'}{item.id}
-          </div>
-          {open === item.id && <pre className="proc-output">{item.output || 'No output yet.'}</pre>}
+          {open === item.id && <pre className="code-block">{item.output || 'No output yet.'}</pre>}
         </li>
       ))}
     </ul>
@@ -147,33 +149,33 @@ function Files({ project, refreshKey, onError }) {
 
   return (
     <>
-      <div className="files-crumbs">
-        {path && <button type="button" className="side-icon" aria-label="Up one folder" title="Up one folder" onClick={() => setPath(crumbs.slice(0, -1).join('/'))}>{BACK}</button>}
+      <div className="workspace-tools">
+        {path && <button type="button" className="icon-btn is-small" aria-label="Up one folder" title="Up one folder" onClick={() => setPath(crumbs.slice(0, -1).join('/'))}>{BACK}</button>}
         <button type="button" className="crumb" onClick={() => setPath('')}>{project?.split(/[\\/]/).filter(Boolean).at(-1) || 'Project'}</button>
         {crumbs.map((part, index) => (
-          <span key={index} className="crumb-part">
+          <Fragment key={index}>
             <span className="crumb-sep">/</span>
             <button type="button" className="crumb" onClick={() => setPath(crumbs.slice(0, index + 1).join('/'))}>{part}</button>
-          </span>
+          </Fragment>
         ))}
-        <button type="button" className="crumb-refresh" title="Refresh" aria-label="Refresh files" onClick={() => setReload((n) => n + 1)}>↻</button>
+        <button type="button" className="icon-btn is-small" title="Refresh" aria-label="Refresh files" onClick={() => setReload((n) => n + 1)}>{REFRESH}</button>
       </div>
-      {data === null ? <p className="panel-empty">Loading…</p> : (
+      {data === null ? <p className="hint">Loading…</p> : (
         <ul className="file-list">
-          {!entries.length && <li className="panel-empty">This folder is empty.</li>}
+          {!entries.length && <li className="hint">This folder is empty.</li>}
           {entries.map((entry) => (
             <li key={entry.path}>
               <button type="button" className="file-row" onClick={() => openFile(entry)} title={entry.dir ? `Open ${entry.name}` : `Open ${entry.name} in its app`}>
-                <span className={`file-icon${entry.dir ? ' is-dir' : ''}`}>{entry.dir ? FOLDER : FILE}</span>
+                {entry.dir ? FOLDER : FILE}
                 <span className="file-name">{entry.name}</span>
-                {!entry.dir && <span className="file-size">{size(entry.size)}</span>}
+                {!entry.dir && <span className="file-meta">{size(entry.size)}</span>}
               </button>
-              {native && <button type="button" className="file-reveal" title="Show in folder" aria-label={`Show ${entry.name} in folder`} onClick={() => native.revealPath(absolute(entry.path)).catch(console.error)}>↗</button>}
+              {native && <button type="button" className="icon-btn is-small" title="Show in folder" aria-label={`Show ${entry.name} in folder`} onClick={() => native.revealPath(absolute(entry.path)).catch(console.error)}>{REVEAL}</button>}
             </li>
           ))}
         </ul>
       )}
-      {(hiddenCount > 0 || showHidden) && <button type="button" className="files-hidden-toggle" onClick={() => setShowHidden((v) => !v)}>
+      {(hiddenCount > 0 || showHidden) && <button type="button" className="link-btn" onClick={() => setShowHidden((v) => !v)}>
         {showHidden ? 'Hide hidden files' : `Show ${hiddenCount} hidden`}
       </button>}
     </>
@@ -209,25 +211,25 @@ function Changes({ conversation, refreshKey, onError }) {
 
   return (
     <>
-      <div className="files-crumbs">
+      <div className="workspace-tools">
         <span className="changes-total">
           {files?.length ? <>{files.length} {files.length === 1 ? 'file' : 'files'} <span className="diff-add">+{additions}</span> <span className="diff-del">−{deletions}</span></> : null}
         </span>
-        <button type="button" className="crumb-refresh" title="Refresh" aria-label="Refresh changes" onClick={() => setReload((n) => n + 1)}>↻</button>
+        <button type="button" className="icon-btn is-small" title="Refresh" aria-label="Refresh changes" onClick={() => setReload((n) => n + 1)}>{REFRESH}</button>
       </div>
-      {files === null ? <p className="panel-empty">Loading…</p> : !files.length ? (
+      {files === null ? <p className="hint">Loading…</p> : !files.length ? (
         <Empty kind="changes" title="No changes yet" text="Files Simpld writes or edits in this chat show up here." />
       ) : (
-        <ul className="change-list">
+        <ul className="file-list">
           {files.map((file) => (
-            <li key={file.path} className="change">
-              <button type="button" className="change-row" aria-expanded={open.has(file.path)} onClick={() => toggle(file.path)} title={file.path}>
+            <li key={file.path}>
+              <button type="button" className="file-row" aria-expanded={open.has(file.path)} onClick={() => toggle(file.path)} title={file.path}>
                 <span className={`change-status is-${file.status}`} title={file.status}>{statusMark[file.status]}</span>
-                <span className="change-name">{file.name}</span>
-                {!file.binary && <span className="change-count"><span className="diff-add">+{file.additions}</span> <span className="diff-del">−{file.deletions}</span></span>}
+                <span className="file-name">{file.name}</span>
+                {!file.binary && <span className="file-meta"><span className="diff-add">+{file.additions}</span> <span className="diff-del">−{file.deletions}</span></span>}
               </button>
               {open.has(file.path) && (file.binary
-                ? <p className="panel-empty">This file isn’t text, or is too big to show.</p>
+                ? <p className="hint">This file isn’t text, or is too big to show.</p>
                 : <pre className="diff">{file.diff.split('\n').filter((line, index, lines) => line || index < lines.length - 1).map((line, index) => (
                     <span key={index} className={line.startsWith('@@') ? 'diff-hunk' : line.startsWith('+') ? 'diff-line-add' : line.startsWith('-') ? 'diff-line-del' : undefined}>{line || ' '}{'\n'}</span>
                   ))}{file.truncated && <span className="diff-hunk">… diff cut short</span>}</pre>)}
@@ -266,7 +268,7 @@ export default function WorkspacePopup({ view, onView, onClose, project, convers
         <PopupClose onClose={onClose} />
       </div>
       <div className="workspace-body" role="tabpanel" aria-label={TABS.find((tab) => tab.view === view)?.label}>
-        {error && <div className="error-bubble workspace-error" role="alert">{error}</div>}
+        {error && <div className="notice is-bad" role="alert">{error}</div>}
         {view === 'programs' && <Programs onError={onError} />}
         {view === 'files' && <Files project={project} refreshKey={refreshKey} onError={onError} />}
         {view === 'changes' && <Changes conversation={conversation} refreshKey={refreshKey} onError={onError} />}

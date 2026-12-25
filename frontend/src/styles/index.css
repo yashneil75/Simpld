@@ -1,0 +1,21 @@
+/* Simpld desktop UI: quiet neutral grays, one slate-blue accent, Inter, hairline
+   borders. The chat is the only thing on screen; everything else opens over it.
+
+   tokens    colours, type, radii and shadows, light and dark
+   base      element defaults and rendered Markdown
+   controls  buttons, switches, fields, tabs, menus, notices: used everywhere
+   overlays  popups, dialogs and the chats popup
+   shell     the title bar and the inset chat panel
+   chat      messages, the work steps and permission requests
+   composer  the message box
+   settings  the settings popup and its pages
+   workspace the Running, Files, Changes and Stats tabs */
+@import './tokens.css';
+@import './base.css';
+@import './controls.css';
+@import './overlays.css';
+@import './shell.css';
+@import './chat.css';
+@import './composer.css';
+@import './settings.css';
+@import './workspace.css';

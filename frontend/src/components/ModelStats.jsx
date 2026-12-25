@@ -12,9 +12,9 @@ function format(value, formatter = count, unit = '') {
 function Speed({ label, tokens, seconds }) {
   return (
     <div className="stats-speed">
-      <dt>{label}</dt>
-      <dd>{format(seconds > 0 ? tokens / seconds : null, decimal, ' tok/s')}</dd>
-      <dd className="stats-detail">{format(tokens, count, ' tokens')} · {format(seconds, decimal, ' s')}</dd>
+      <dt className="hint">{label}</dt>
+      <dd className="stats-value">{format(seconds > 0 ? tokens / seconds : null, decimal, ' tok/s')}</dd>
+      <dd className="hint">{format(tokens, count, ' tokens')} · {format(seconds, decimal, ' s')}</dd>
     </div>
   );
 }
@@ -42,19 +42,19 @@ export default function ModelStats() {
     return () => { controller.abort(); clearTimeout(timer); };
   }, []);
 
-  if (unavailable) return <p className="panel-empty" role="status">Model stats are unavailable. Retrying…</p>;
-  if (!snapshot) return <p className="panel-empty" role="status">Loading model stats…</p>;
+  if (unavailable) return <p className="hint" role="status">Model stats are unavailable. Retrying…</p>;
+  if (!snapshot) return <p className="hint" role="status">Loading model stats…</p>;
 
   const { model, phase, metrics } = snapshot;
   const active = metrics.active_requests > 0;
   const available = phase === 'ready' && Object.keys(metrics).length > 0;
   return (
-    <section className="model-stats" aria-label="Model performance">
+    <section aria-label="Model performance">
       <div className="stats-heading">
-        <div><h3>{model}</h3>{available && <p>Average speeds since the model loaded</p>}</div>
-        {available && <span className="stats-status" role="status">{active ? 'Processing' : 'Ready'}</span>}
+        <div><h3>{model}</h3>{available && <p className="hint">Average speeds since the model loaded</p>}</div>
+        {available && <span className="hint" role="status">{active ? 'Processing' : 'Ready'}</span>}
       </div>
-      {!available ? <p className="panel-empty" role="status">
+      {!available ? <p className="hint" role="status">
         {phase === 'loading' || phase === 'unloading' ? 'Waiting for the model to load…'
           : phase === 'ready' ? 'Waiting for llama.cpp stats…'
           : 'Send a message to start the model and see its speeds.'}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EDIT, FILE, GLOBE, IDEA, MEMORY, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
+import { CHEVRON, EDIT, FILE, GLOBE, IDEA, MEMORY, PLUG, SEARCH, SKILL, TERMINAL } from './icons.jsx';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -179,8 +179,8 @@ const link = ({ node: _node, ...props }) => <a {...props} target="_blank" rel="n
 const imageAsLink = ({ src, alt }) => {
   const label = `Image: ${alt || 'untitled'}`;
   return typeof src === 'string' && /^https?:/i.test(src)
-    ? <a href={src} target="_blank" rel="noopener noreferrer" className="md-image-link">{label}</a>
-    : <span className="md-image-link">{label}</span>;
+    ? <a href={src} target="_blank" rel="noopener noreferrer" className="image-link">{label}</a>
+    : <span className="image-link">{label}</span>;
 };
 
 export function Markdown({ children, noImages = false }) {
@@ -192,38 +192,34 @@ function Counts({ add, del }) {
   return <span className="work-counts"><span className="diff-add">+{add}</span> <span className="diff-del">−{del}</span></span>;
 }
 
-function Chevron({ open }) {
-  return <svg className={`work-chevron${open ? ' is-open' : ''}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>;
-}
-
 // The opened-up body of one step.
 function Detail({ run }) {
   const args = run.arguments ?? {};
   const result = run.result ?? {};
   const info = extensionOf(run);
   if (info?.kind === 'skill') {
-    return <div className="work-note">{result.directory ? <>Skill folder: <span className="work-path">{result.directory}</span></> : 'Loaded its instructions.'}</div>;
+    return <div className="hint">{result.directory ? <>Skill folder: <span className="path">{result.directory}</span></> : 'Loaded its instructions.'}</div>;
   }
   if (info?.kind === 'mcp') {
     return <>
-      <div className="work-note">Tool <span className="work-path">{info.tool}</span> from {info.server}{info.title && info.title !== info.tool ? ` (the connector calls it “${info.title}”)` : ''}</div>
-      <div className="work-note">What it was asked</div>
-      <pre className="work-output">{prettyArguments(args)}</pre>
-      {run.result && !run.result.error && <><div className="work-note">What it answered</div><pre className="work-output">{cut(resultText(result))}</pre></>}
+      <div className="hint">Tool <span className="path">{info.tool}</span> from {info.server}{info.title && info.title !== info.tool ? ` (the connector calls it “${info.title}”)` : ''}</div>
+      <div className="hint">What it was asked</div>
+      <pre className="code-block">{prettyArguments(args)}</pre>
+      {run.result && !run.result.error && <><div className="hint">What it answered</div><pre className="code-block">{cut(resultText(result))}</pre></>}
     </>;
   }
   if (run.name === 'shell') {
     return <>
-      <pre className="work-command"><span className="work-prompt">$ </span>{args.command}</pre>
-      {result.output != null && <pre className="work-output">{result.output || '(no output)'}{result.truncated ? '\n[There was more, but it was cut short]' : ''}{result.timed_out ? `\n${result.note}` : result.exit_code ? `\nExited with code ${result.exit_code}` : ''}</pre>}
-      {result.id != null && result.background && <div className="work-note">Running in the background as program #{result.id}.</div>}
+      <pre className="code-block"><span className="work-prompt">$ </span>{args.command}</pre>
+      {result.output != null && <pre className="code-block">{result.output || '(no output)'}{result.truncated ? '\n[There was more, but it was cut short]' : ''}{result.timed_out ? `\n${result.note}` : result.exit_code ? `\nExited with code ${result.exit_code}` : ''}</pre>}
+      {result.id != null && result.background && <div className="hint">Running in the background as program #{result.id}.</div>}
     </>;
   }
   if (run.name === 'edit_file' || run.name === 'write_file') {
     const removed = run.name === 'edit_file' ? (args.old_text ?? '').replace(/\n$/, '').split('\n') : [];
     const added = (run.name === 'edit_file' ? args.new_text : args.content ?? '').replace(/\n$/, '').split('\n');
     const shown = added.slice(0, 400);
-    return <pre className="diff work-diff">
+    return <pre className="diff">
       <span className="diff-hunk">{args.path}</span>
       {removed.map((line, index) => <span key={`d${index}`} className="diff-line-del">-{line}</span>)}
       {shown.map((line, index) => <span key={`a${index}`} className="diff-line-add">+{line}</span>)}
@@ -232,18 +228,18 @@ function Detail({ run }) {
   }
   if (run.name === 'search_web' && result.results) {
     return <ul className="work-sources">{result.results.map((item, index) => (
-      <li key={index}><a href={item.url} target="_blank" rel="noopener noreferrer" title={item.url}><span className="work-source-title">{item.title || item.url}</span><span className="work-source-host">{host(item.url)}</span></a></li>
+      <li key={index}><a className="work-link" href={item.url} target="_blank" rel="noopener noreferrer" title={item.url}><span>{item.title || item.url}</span><span className="hint">{host(item.url)}</span></a></li>
     ))}</ul>;
   }
   if (run.name === 'web_fetch' && (result.url || args.url)) {
-    return <a className="work-link" href={result.url || args.url} target="_blank" rel="noopener noreferrer">{result.url || args.url}</a>;
+    return <a className="work-link" href={result.url || args.url} target="_blank" rel="noopener noreferrer"><span>{result.url || args.url}</span></a>;
   }
   if (run.name === 'read_file' && result.content != null) {
     const preview = result.content.split('\n').slice(0, 40).join('\n');
-    return <pre className="work-output">{preview}{result.next_offset ? `\n… continues at line ${result.next_offset} of ${result.total_lines}` : ''}</pre>;
+    return <pre className="code-block">{preview}{result.next_offset ? `\n… continues at line ${result.next_offset} of ${result.total_lines}` : ''}</pre>;
   }
   if (run.name === 'background_output' || run.name === 'stop_background') {
-    return <pre className="work-output">{result.output ?? JSON.stringify(result, null, 2)}</pre>;
+    return <pre className="code-block">{result.output ?? JSON.stringify(result, null, 2)}</pre>;
   }
   return null;
 }
@@ -266,18 +262,18 @@ function Step({ run }) {
   const expandable = hasDetail(run);
   const label = <>
     {ICONS[run.name] ?? (info?.kind === 'mcp' ? PLUG : info?.kind === 'skill' ? SKILL : IDEA)}
-    <span className="work-text"><span className="work-verb">{verb}</span>{' '}
+    <span className="work-text">{verb}{' '}
     <span className={`work-target${code ? ' is-code' : ''}`} title={title}>{target}</span>
-    {extra && <span className="work-verb">{extra}</span>}</span>
+    {extra}</span>
     <Counts add={add} del={del} />
     {STATUS[run.status] && <span className={`work-status is-${run.status}`}>{STATUS[run.status]}</span>}
-    {expandable && <Chevron open={open} />}
+    {expandable && CHEVRON}
   </>;
   return <li className="work-step">
     {expandable
       ? <button type="button" className="work-step-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{label}</button>
       : <div className="work-step-head">{label}</div>}
-    {run.result?.error && <div className="work-error">{run.result.error}</div>}
+    {run.result?.error && <div className="error-text">{run.result.error}</div>}
     {open && expandable && <div className="work-step-body"><Detail run={run} /></div>}
   </li>;
 }
@@ -287,10 +283,10 @@ function Thinking({ content, live }) {
   return <li className="work-step">
     <button type="button" className="work-step-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       {IDEA}
-      <span className="work-text"><span className="work-verb">{live ? 'Thinking' : 'Thought'}</span></span>
-      <Chevron open={open} />
+      <span className="work-text">{live ? 'Thinking' : 'Thought'}</span>
+      {CHEVRON}
     </button>
-    {open && <div className="work-step-body work-thinking"><Markdown>{content}</Markdown></div>}
+    {open && <div className="work-step-body"><div className="md"><Markdown>{content}</Markdown></div></div>}
   </li>;
 }
 
@@ -305,16 +301,16 @@ export default function ToolActivity({ runs = [], thinking = '', streaming = fal
   const waiting = runs.some((run) => run.status === 'awaiting_permission');
   const title = live ? status : summarize(runs, !!thinking) || 'Thinking';
   const clean = (text) => text.replace(/<\/?(?:think|thinking)>/g, '\n\n');
-  return <div className={`work${open ? ' is-open' : ''}`}>
+  return <div className="work">
     <button type="button" className="work-summary" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       {summaryIcon(tools)}
-      <span className={live && !waiting ? 'shimmer' : undefined} role={live ? 'status' : undefined} title={live ? statusTitle : undefined}>{title}</span>
+      <span className={`work-title${live && !waiting ? ' shimmer' : ''}`} role={live ? 'status' : undefined} title={live ? statusTitle : undefined}>{title}</span>
       <Counts add={add} del={del} />
-      <Chevron open={open} />
+      {CHEVRON}
     </button>
     {open && <ul className="work-steps">
       {runs.map((run) => run.type === 'message'
-        ? <li key={run.id} className="work-step work-message"><Markdown>{clean(run.content)}</Markdown></li>
+        ? <li key={run.id} className="work-step work-message md"><Markdown>{clean(run.content)}</Markdown></li>
         : <Step key={run.id} run={run} />)}
       {thinking && <Thinking content={clean(thinking)} live={streaming && thinkingOpen} />}
     </ul>}

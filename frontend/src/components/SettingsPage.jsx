@@ -25,8 +25,7 @@ function formatSize(bytes) {
   return `${(bytes / 1e9).toFixed(1)} GB`;
 }
 
-// [label, tone] where tone is the badge style: compatible, may-be-slow, or
-// insufficient-memory.
+// [label, tone] where tone is compatible, may-be-slow or insufficient-memory.
 function compatibility(model, system) {
   if (!system) return null;
   const { gpu_type: gpu, vram_available_gb: vram, ram_available_gb: ram } = system;
@@ -60,13 +59,13 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
   const size = formatSize(model.size_bytes ?? model.remote_bytes);
 
   return (
-    <li className={`set-row is-top${current ? ' is-current' : ''}`}>
+    <li className="set-row is-top">
       <div className="set-row-text">
         <span className="set-row-title">{model.label}</span>
         <span className="set-row-desc is-wrap">{model.description}</span>
-        <span className="set-row-facts">
+        <span className="model-facts">
           <span>{model.downloaded ? `${size} on disk` : `${size} download`}</span>
-          {compat && compat[1] !== 'compatible' && <span className={`fit is-${compat[1]}`}>{compat[0]}</span>}
+          {compat && compat[1] !== 'compatible' && <span className={`is-${compat[1]}`}>{compat[0]}</span>}
           <button type="button" className="link-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? 'Hide details' : 'Details'}
           </button>
@@ -82,7 +81,7 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
         </span>
 
         {downloading && (
-          <span className="progress-block">
+          <span className="model-progress">
             <span className="progress" role="progressbar" aria-label="Model download" aria-valuenow={percent}>
               <span className="progress-fill" style={{ width: `${percent ?? 0}%` }} />
             </span>
@@ -94,10 +93,10 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
           </span>
         )}
         {download?.status === 'error' && !model.downloaded && (
-          <span className="progress-error" role="alert">{download.error || 'The download didn’t work. Check your internet and try again.'}</span>
+          <span className="error-text" role="alert">{download.error || 'The download didn’t work. Check your internet and try again.'}</span>
         )}
-        {download?.status === 'cancelled' && !model.downloaded && <span className="progress-error">Download stopped</span>}
-        {phase === 'failed' && library.error && <span className="progress-error" role="alert">{library.error}</span>}
+        {download?.status === 'cancelled' && !model.downloaded && <span className="error-text">Download stopped</span>}
+        {phase === 'failed' && library.error && <span className="error-text" role="alert">{library.error}</span>}
 
         {expanded && (
           <dl className="model-details">
@@ -233,7 +232,7 @@ export default function SettingsPopup({
     <Popup label="Settings" className="settings-popup" onClose={onClose}>
       <nav className="settings-nav" aria-label="Settings">
         {tabs.map(([name, icon]) => (
-          <button key={name} type="button" className={`settings-nav-item${tab === name ? ' is-active' : ''}`}
+          <button key={name} type="button" className="settings-nav-item"
             aria-current={tab === name ? 'page' : undefined} onClick={() => onTabChange(name)}>
             {icon}<span>{name}</span>
           </button>
@@ -251,8 +250,8 @@ export default function SettingsPopup({
         <div className="settings-body" key={tab}>
           {tab === 'Models' ? (
             <>
-              {pollError && <div className="lib-error" role="alert">{pollError}</div>}
-              {actionError && <div className="lib-error" role="alert">{actionError}</div>}
+              {pollError && <div className="notice is-bad" role="alert">{pollError}</div>}
+              {actionError && <div className="notice is-bad" role="alert">{actionError}</div>}
               {!library && !pollError && <div className="set-empty">One moment…</div>}
               {library && (
                 <ul className="set-list" aria-label="AI models">
@@ -280,7 +279,7 @@ export default function SettingsPopup({
                       ))}
                     </span>
                   </Row>
-                  <li><Row as="label" className="is-toggle" title="Ask before deleting" desc="Confirm before a chat or folder is removed.">
+                  <li><Row as="label" title="Ask before deleting" desc="Confirm before a chat or folder is removed.">
                     <input className="switch" type="checkbox" role="switch" checked={confirmDelete} onChange={(event) => onToggleConfirmDelete(event.target.checked)} />
                   </Row></li>
                 </ul>

@@ -1,0 +1,71 @@
+/* The dock holds the message box and whatever sits on it: an error, a permission
+   request. Text fades out as it scrolls under it, behind the avatar. */
+.dock { position: relative; z-index: 1; width: 100%; max-width: calc(var(--chat-w) + 32px); margin-inline: auto; padding: 0 16px 16px; }
+.dock::before {
+  content: ""; position: absolute; inset: auto 0 100%; height: 44px;
+  background: linear-gradient(to bottom, transparent, var(--bg) 60%); pointer-events: none;
+}
+.dock > :is(.notice, .permission) { margin-bottom: 30px; }
+
+/* No messages yet: the wordmark over a wider message box, in the middle. */
+.dock.is-hero { max-width: calc(var(--hero-w) + 32px); margin-block: auto; padding-bottom: 12vh; }
+.dock.is-hero::before { display: none; }
+.wordmark { width: min(420px, 80%); height: auto; margin: 0 auto 18px; fill: var(--wordmark); }
+.wordmark-shade { fill: color-mix(in srgb, var(--wordmark) 68%, var(--bg)); }
+
+.composer {
+  position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px 10px 10px 16px;
+  border: 1px solid var(--line-strong); border-top-color: var(--edge); border-radius: var(--r-lg);
+  background: var(--surface); box-shadow: var(--shadow-card); transition: border-color .15s, box-shadow .15s;
+}
+.composer:focus-within { border-color: var(--faint); }
+.composer.is-dropping { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.composer textarea { width: 100%; max-height: 10rem; padding: 2px 6px 2px 0; overflow-y: auto; border: 0; outline: none; resize: none; background: none; color: var(--ink); font-size: var(--text-lg); line-height: 1.45; }
+
+.composer-bar { display: flex; align-items: center; gap: 6px; margin-left: -8px; }
+/* The model and permission menus open from one shared right edge. */
+.composer-settings { position: relative; display: flex; gap: 2px; min-width: 0; margin-left: auto; }
+.composer-settings .menu-anchor { position: static; }
+.composer-settings .menu { right: 0; bottom: calc(100% + 10px); width: 232px; max-width: calc(100vw - 78px); max-height: min(26rem, 45vh); overflow-y: auto; transform-origin: bottom right; }
+.picker { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 30px; padding: 0 8px; border-radius: var(--r); color: var(--body); font-size: var(--text-sm); white-space: nowrap; transition: background-color .12s, color .12s; }
+.picker > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.picker > :first-child:not(:nth-last-child(2)) { color: var(--ink); }
+.picker > span + span { flex: none; }
+.picker:hover:not(:disabled), .picker[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
+.picker:disabled { opacity: .5; }
+.picker.is-risky { color: var(--warn); }
+.caret { width: 14px; height: 14px; color: var(--muted); }
+
+.send { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r); background: var(--ink); color: var(--on-ink); transition: background-color .12s; }
+.send svg { width: 16px; height: 16px; }
+.send:hover:not(:disabled) { background: var(--ink-hover); }
+.send:disabled { background: var(--surface-3); color: var(--muted); }
+
+.slash-menu { right: 0; bottom: calc(100% + 8px); left: 0; z-index: 25; max-height: 15rem; overflow-y: auto; }
+.slash-item { align-items: baseline; cursor: pointer; }
+.slash-item.is-active { background: var(--surface-2); }
+.slash-item > :first-child { flex: none; color: var(--ink); font-weight: 500; }
+.slash-item > .menu-label { color: var(--muted); }
+
+/* Files to send with the next message */
+.attachments { display: flex; flex-wrap: wrap; gap: 6px; }
+.attachment { position: relative; display: flex; align-items: center; gap: 7px; max-width: 14rem; height: 44px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); color: var(--ink-2); font-size: var(--text-sm); }
+.attachment.is-image { width: 44px; overflow: hidden; }
+.attachment.is-image img { width: 100%; height: 100%; object-fit: cover; }
+.attachment:not(.is-image) { padding: 0 6px 0 10px; }
+.attachment > svg { width: 16px; height: 16px; color: var(--muted); }
+.attachment > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment.is-image .icon-btn { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; background: var(--ink); color: var(--on-ink); opacity: 0; }
+.attachment.is-image:hover .icon-btn, .attachment.is-image .icon-btn:focus-visible { opacity: 1; }
+
+/* The pixel avatar that sits on the message box (ComposerAvatar.jsx) */
+.composer-avatar-spot, .composer-avatar-floating { display: block; width: 32px; height: 22px; color: var(--avatar); }
+.composer-avatar-spot { position: absolute; bottom: calc(100% - 1px); left: 14px; cursor: grab; touch-action: none; user-select: none; }
+.composer-avatar-spot:active { cursor: grabbing; }
+.composer-avatar-floating { position: fixed; inset: 0 auto auto 0; z-index: 50; pointer-events: none; }
+.composer-avatar-sprite { position: relative; display: block; width: 100%; height: 100%; }
+.composer-avatar-pixels { position: absolute; inset: 0 auto auto 0; width: 2px; height: 2px; }
+.composer-avatar-exhaust { animation: composer-avatar-flicker 130ms steps(2, jump-none) infinite alternate; }
+@keyframes composer-avatar-flicker { from { opacity: .35; } to { opacity: 1; } }
+
+@media (max-width: 560px) { .picker > span + span { display: none; } }
