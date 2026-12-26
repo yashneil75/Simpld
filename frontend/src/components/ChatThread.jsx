@@ -8,7 +8,7 @@ const OPEN_MARKERS = ['<think>', '<thinking>'];
 const OPEN_MARKER = /<(?:think|thinking)>/;
 const CLOSE_MARKER = /<\/(?:think|thinking)>/;
 
-function splitThinking(content, isStreaming = false) {
+export function splitThinking(content, isStreaming = false) {
   const close = content.match(CLOSE_MARKER);
   if (close) {
     // Sequential passes also remove markers formed by removing nested markers.

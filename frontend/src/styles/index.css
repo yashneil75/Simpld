@@ -8,6 +8,7 @@
    shell     the title bar and the inset chat panel
    chat      messages, the work steps and permission requests
    composer  the message box
+   avatar    the character on it
    settings  the settings popup and its pages
    workspace the Running, Files, Changes and Stats tabs */
 @import './tokens.css';
@@ -17,5 +18,6 @@
 @import './shell.css';
 @import './chat.css';
 @import './composer.css';
+@import './avatar.css';
 @import './settings.css';
 @import './workspace.css';

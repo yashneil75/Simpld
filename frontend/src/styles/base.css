@@ -36,6 +36,13 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--line-strong) padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--faint) padding-box; }
 
+/* Scrolling stops at the end instead of rubber-banding. Only the outer scrollers stop
+   vertically: a code block or log inside one must still pass the wheel on to it.
+   (On Windows the shell also turns the effect off: src-tauri/src/lib.rs.) */
+* { overscroll-behavior-x: none; }
+html, body, .thread, .menu, .popup, .dialog, .dialog-body, .settings-nav, .settings-body,
+.workspace-body, .chats-results, .permission-body { overscroll-behavior: none; }
+
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @keyframes spin { to { transform: rotate(360deg); } }

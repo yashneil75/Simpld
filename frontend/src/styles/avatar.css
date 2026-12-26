@@ -1,0 +1,71 @@
+/* The avatar on the message box: ComposerAvatar.jsx places it, AvatarArt.jsx draws it.
+   It is pixel art, three screen pixels to a cell, and inside the drawing 1px is one cell:
+   movement goes in whole cells and jumps from frame to frame (step-end), like a sprite.
+   Every part already looks right standing still, so reduced motion (base.css) leaves a
+   sensible picture. */
+.composer-avatar-spot, .composer-avatar-floating { display: block; width: 60px; height: 48px; }
+.composer-avatar-spot { position: absolute; bottom: 100%; left: 14px; z-index: 1; cursor: grab; touch-action: none; user-select: none; }
+.composer-avatar-spot:active { cursor: grabbing; }
+.composer-avatar-floating { position: fixed; inset: 0 auto auto 0; z-index: 50; pointer-events: none; }
+
+.av { width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.av * { animation-timing-function: step-end; animation-iteration-count: infinite; }
+
+/* The whole body. Breathing and tapping leave the feet where they are. */
+.av.is-breathe .av-top { animation-name: av-down; animation-duration: 2.4s; }
+.av.is-sleep .av-top { animation-name: av-down; animation-duration: 4s; }
+.av.is-tap .av-top { animation-name: av-down; animation-duration: .4s; }
+.av.is-hop .av-body { animation-name: av-hop; animation-duration: .6s; }
+.av.is-squish .av-top { animation-name: av-squish; animation-duration: .5s; animation-iteration-count: 1; }
+.av.is-giggle .av-body { animation-name: av-side; animation-duration: .24s; }
+.av.is-sway .av-top { animation-name: av-side; animation-duration: 1s; }
+.av.is-dance .av-body { animation-name: av-dance; animation-duration: .8s; }
+.av.is-drift .av-body { animation-name: av-drift; animation-duration: 3s; }
+.av.is-roll .av-body { transform-origin: 10px 9px; animation-name: av-turn; animation-duration: .8s; }
+.av.is-dangle .av-body { animation-name: av-side; animation-duration: .5s; }
+
+/* Parts */
+.av-gaze { transform: translate(var(--gaze-x, 0), var(--gaze-y, 0)); }
+.av-blink { transform-origin: 0 8px; animation-name: av-blink; animation-duration: 4.6s; }
+.av-scan { animation-name: av-scan; animation-duration: 1.6s; }
+.av-talk { animation-name: av-hide; animation-duration: .36s; }
+.av-wave { animation-name: av-wave; animation-duration: .5s; }
+.av-lamp { animation-name: av-hide; animation-duration: 1s; }
+.av-float { animation-name: av-up; animation-duration: 1.6s; }
+.av-dot { animation-name: av-up; animation-duration: .9s; }
+.av-twinkle { animation-name: av-hide; animation-duration: .8s; }
+.av-rise { animation-name: av-rise; animation-duration: 1.8s; }
+.av-tear { animation-name: av-tear; animation-duration: 1.4s; }
+.av-ink { animation-name: av-ink; animation-duration: 1.6s; }
+.av-scribble { animation-name: av-scribble; animation-duration: 1.6s; }
+.av-cursor { animation-name: av-hide; animation-duration: .9s; }
+.av-search { animation-name: av-side; animation-duration: .9s; }
+.av-connect { animation-name: av-up; animation-duration: .8s; }
+.av-steam { animation-name: av-up; animation-duration: 1.2s; }
+.av-fall { animation-name: av-fall; animation-duration: 1s; }
+.av-orbit { animation-name: av-side; animation-duration: .5s; }
+.av-confetti { animation-name: av-confetti; animation-duration: 1.55s; }
+.av-flutter { animation-name: av-flutter; animation-duration: 6s; animation-iteration-count: 1; animation-fill-mode: both; }
+.av-juggle { animation-name: av-juggle; animation-duration: 1.2s; }
+.av-flame { animation-name: av-hide; animation-duration: .16s; }
+
+@keyframes av-down { 50% { transform: translateY(1px); } }
+@keyframes av-up { 50% { transform: translateY(-1px); } }
+@keyframes av-side { 0% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
+@keyframes av-hide { 50% { opacity: 0; } }
+@keyframes av-hop { 25% { transform: translateY(-2px); } 45% { transform: translateY(-3px); } 65% { transform: translateY(-1px); } 80% { transform: none; } }
+@keyframes av-squish { 0% { transform: translateY(2px); } 40% { transform: translateY(-1px); } 70% { transform: none; } }
+@keyframes av-dance { 0% { transform: translateX(-2px); } 25% { transform: translate(-1px, -2px); } 50% { transform: translateX(2px); } 75% { transform: translate(1px, -2px); } }
+@keyframes av-drift { 0% { transform: translateY(-1px); } 25% { transform: translateY(-2px); } 50% { transform: translateY(-3px); } 75% { transform: translateY(-2px); } }
+@keyframes av-turn { 25% { transform: rotate(90deg); } 50% { transform: rotate(180deg); } 75% { transform: rotate(270deg); } }
+@keyframes av-blink { 95% { transform: scaleY(.34); } }
+@keyframes av-scan { 0% { transform: translateX(-1px); } 33% { transform: none; } 66% { transform: translateX(1px); } }
+@keyframes av-wave { 50% { transform: translate(1px, -1px); } }
+@keyframes av-rise { 0% { transform: translateY(2px); opacity: 0; } 15% { transform: translateY(1px); opacity: 1; } 35% { transform: none; } 55% { transform: translateY(-1px); } 75% { transform: translateY(-2px); opacity: .5; } 90% { opacity: 0; } }
+@keyframes av-tear { 25% { transform: translateY(1px); } 45% { transform: translateY(2px); } 65% { transform: translateY(3px); } 80% { opacity: 0; } }
+@keyframes av-ink { 0% { clip-path: inset(0 100% 0 0); } 20% { clip-path: inset(0 75% 0 0); } 40% { clip-path: inset(0 50% 0 0); } 60% { clip-path: inset(0 25% 0 0); } 80% { clip-path: none; } }
+@keyframes av-scribble { 10% { transform: translateY(-1px); } 20% { transform: translateX(1px); } 30% { transform: translate(2px, -1px); } 40% { transform: translateX(3px); } 50% { transform: translate(4px, -1px); } 60% { transform: translateX(5px); } 80% { transform: translateX(6px); } }
+@keyframes av-fall { 0% { transform: translateY(-2px); } 25% { transform: none; } 50% { transform: translateY(2px); } 75% { transform: translateY(4px); opacity: .4; } }
+@keyframes av-confetti { 0% { transform: translateY(-3px); } 20% { transform: translateY(1px); } 40% { transform: translate(1px, 5px); } 60% { transform: translateY(9px); } 80% { transform: translate(-1px, 13px); } }
+@keyframes av-flutter { 0% { transform: translate(18px, -7px); } 6% { transform: translate(14px, -5px); } 12% { transform: translate(9px, -6px); } 18% { transform: translate(5px, -3px); } 24% { transform: translate(2px, -2px); } 30% { transform: none; } 76% { transform: translate(-3px, -3px); } 82% { transform: translate(-7px, -2px); } 88% { transform: translate(-12px, -6px); } 94%, 100% { transform: translate(-16px, -9px); opacity: 0; } }
+@keyframes av-juggle { 0% { transform: translate(-8px, 1px); } 17% { transform: translate(-5px, -4px); } 33% { transform: translate(0, -6px); } 50% { transform: translate(5px, -4px); } 67% { transform: translate(8px, 1px); } 83% { transform: none; } }

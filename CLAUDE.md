@@ -187,6 +187,9 @@ Files, Changes, Stats tabs) and `SettingsPage.jsx` (General with the version and
 the tools (+), model and effort pickers; the folder and permission pickers sit under it. `ModelMenu.jsx`
 renders both pickers' menus, the model's with the per-model reasoning levels from `/api/models` `tiers`; model fit labels come from
 `min_vram_gb`/`min_ram_gb`. `PermissionCard.jsx` is the approval request.
+The avatar on the message box: `avatarMood.js` picks an act from the reply state, the answer's newest words and the
+draft; `AvatarArt.jsx` draws every act (`ACTS`); `ComposerAvatar.jsx` handles dragging, poking and the easter eggs.
+A new tool needs an entry in `TOOL_ACTS`.
 Styles live in `frontend/src/styles/`, one file per area (`index.css` says which): colours and sizes only as tokens
 from `tokens.css`, and the shared classes in `controls.css` (`.btn`, `.icon-btn`, `.link-btn`, `.switch`, `.tab`,
 `.menu`/`.menu-item`, `.notice`, `.code-block`, `.diff`) before a new one. `theme.js` resolves "system", so

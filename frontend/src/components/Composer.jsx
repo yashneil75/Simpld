@@ -10,7 +10,7 @@ const clip = (text = '', size = 90) => (text.length > size ? `${text.slice(0, si
 // `attachments` are the files to send with the message (attachments.js); the +
 // button, dropping files on the box or pasting them adds more through `onAttach`.
 export default function Composer({ value, onChange, onSend, phase, disabled, onStop, skills = [], onSlashSeen, inputRef, toolbar,
-  attachments = [], onAttach, onDetach }) {
+  attachments = [], onAttach, onDetach, activity }) {
   const own = useRef(null);
   const picker = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -96,7 +96,7 @@ export default function Composer({ value, onChange, onSend, phase, disabled, onS
         onSend(value.trim());
       }}
     >
-      <ComposerAvatar />
+      <ComposerAvatar activity={activity} draft={value} feeding={dragging} />
       {open && (
         <ul className="menu slash-menu" id={menuId} role="listbox" aria-label="Skills">
           {items.map((skill, index) => (

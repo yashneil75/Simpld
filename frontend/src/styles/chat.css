@@ -3,7 +3,7 @@
 .thread {
   --gutter: max(16px, calc((100% - var(--chat-w)) / 2));
   flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 24px;
-  padding: 28px calc(var(--gutter) - 10px) 52px var(--gutter); scrollbar-gutter: stable;
+  padding: 28px calc(var(--gutter) - 10px) 72px var(--gutter); scrollbar-gutter: stable;
 }
 
 .msg { max-width: 100%; color: var(--ink-2); font-size: var(--text-lg); line-height: 1.65; }

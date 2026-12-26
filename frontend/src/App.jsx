@@ -6,6 +6,7 @@ import Wordmark from './components/Wordmark.jsx';
 import ProjectMenu from './components/ProjectMenu.jsx';
 import ModelMenu from './components/ModelMenu.jsx';
 import ChatThread from './components/ChatThread.jsx';
+import { activityOf } from './components/avatarMood.js';
 import Composer from './components/Composer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import SettingsPopup from './components/SettingsPage.jsx';
@@ -548,6 +549,7 @@ export default function App() {
             onChange={setInput}
             onSend={send}
             phase={reply.phase}
+            activity={activityOf(reply, { approval, error, startup })}
             disabled={startup !== 'ready' || navigating}
             onStop={stopStream}
             skills={slashSkills}

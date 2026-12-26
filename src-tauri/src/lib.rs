@@ -148,6 +148,12 @@ fn create_window(app: &AppHandle, port: u16, token: &str) -> tauri::Result<()> {
         // Below this the top bar runs out of room for its menu and chat folder.
         .min_inner_size(760.0, 520.0)
         .zoom_hotkeys_enabled(true)
+        // Windows only. ElasticOverscroll is the stretch when a touchpad or finger scrolls
+        // past an end. The rest are wry's defaults, which setting this replaces.
+        .additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,ElasticOverscroll \
+             --autoplay-policy=no-user-gesture-required",
+        )
         // No system title bar: the page draws its own, with each OS's window
         // buttons from tauri-controls (frontend/src/components/TitleControls.jsx).
         .decorations(false)

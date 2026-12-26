@@ -2,10 +2,10 @@
    request. Text fades out as it scrolls under it, behind the avatar. */
 .dock { position: relative; z-index: 1; width: 100%; max-width: calc(var(--chat-w) + 32px); margin-inline: auto; padding: 0 16px 16px; }
 .dock::before {
-  content: ""; position: absolute; inset: auto 0 100%; height: 44px;
+  content: ""; position: absolute; inset: auto 0 100%; height: 60px;
   background: linear-gradient(to bottom, transparent, var(--bg) 60%); pointer-events: none;
 }
-.dock > :is(.notice, .permission) { margin-bottom: 30px; }
+.dock > :is(.notice, .permission) { margin-bottom: 62px; }
 
 /* No messages yet: the wordmark over a wider message box, in the middle. */
 .dock.is-hero { max-width: calc(var(--hero-w) + 32px); margin-block: auto; padding-bottom: 12vh; }
@@ -57,15 +57,5 @@
 .attachment > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment.is-image .icon-btn { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; background: var(--ink); color: var(--on-ink); opacity: 0; }
 .attachment.is-image:hover .icon-btn, .attachment.is-image .icon-btn:focus-visible { opacity: 1; }
-
-/* The pixel avatar that sits on the message box (ComposerAvatar.jsx) */
-.composer-avatar-spot, .composer-avatar-floating { display: block; width: 32px; height: 22px; color: var(--avatar); }
-.composer-avatar-spot { position: absolute; bottom: calc(100% - 1px); left: 14px; cursor: grab; touch-action: none; user-select: none; }
-.composer-avatar-spot:active { cursor: grabbing; }
-.composer-avatar-floating { position: fixed; inset: 0 auto auto 0; z-index: 50; pointer-events: none; }
-.composer-avatar-sprite { position: relative; display: block; width: 100%; height: 100%; }
-.composer-avatar-pixels { position: absolute; inset: 0 auto auto 0; width: 2px; height: 2px; }
-.composer-avatar-exhaust { animation: composer-avatar-flicker 130ms steps(2, jump-none) infinite alternate; }
-@keyframes composer-avatar-flicker { from { opacity: .35; } to { opacity: 1; } }
 
 @media (max-width: 560px) { .picker > span + span { display: none; } }
