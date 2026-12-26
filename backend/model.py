@@ -1,4 +1,4 @@
-"""Local inference through a managed mainline llama.cpp server.
+"""Local inference through a managed llama.cpp server, or the Simpld runtime for models that say so.
 
 Simpld starts one llama-server per loaded model on a private 127.0.0.1 port with a
 random API key. Each reply streams from the OpenAI chat route,
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import secrets
 import socket
@@ -24,9 +25,15 @@ import httpx
 
 from backend import config, download, hardware, runtime
 
+log = logging.getLogger(__name__)
+
 # Loading a large model from a slow disk can take minutes.
 LOAD_TIMEOUT = 600
+# The Simpld runtime measures the computer the first time, which takes minutes on a slow disk.
+STREAMING_LOAD_TIMEOUT = 1200
 LOG_NAME = "llama-server.log"
+# The Simpld runtime's last failed start, when llama.cpp took over.
+FAILED_LOG_NAME = "simpld-runtime-failed.log"
 START_ERROR = "The AI model could not start. Try restarting Simpld."
 # GPU memory llama-server's --fit leaves free (MiB). It puts every layer it can on
 # the GPU and moves the rest to the CPU; the context size we pass stays as it is.
@@ -118,6 +125,22 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict,
     ]
 
 
+def streams_experts(spec: dict) -> bool:
+    """Whether the model runs on the Simpld runtime, which reads its experts from the SSD."""
+    return spec.get("runtime") == "simpld"
+
+
+def streaming_arguments(path: Path, ctx: int, port: int, projector: Path | None = None) -> list[str]:
+    """Build the command line for the Simpld runtime's `launch`, which chooses the rest by measuring."""
+    return [
+        "--model", str(path), "--port", str(port), "--context", str(ctx),
+        # It would keep prompts on disk, where deleting a chat doesn't reach them.
+        "--prompt-cache", "off",
+        *(["--mmproj", str(projector)] if projector else []),
+        *hardware.expert_cache_arguments(),
+    ]
+
+
 class ModelManager:
     def __init__(self):
         self.name = config.DEFAULT_MODEL
@@ -125,6 +148,7 @@ class ModelManager:
         self.error: str | None = None
         self._load_task: asyncio.Task | None = None
         self._process: subprocess.Popen | None = None
+        self._streaming = False
         self._client: httpx.AsyncClient | None = None
         self._runtime_lock = asyncio.Lock()
         self._projector = False
@@ -147,7 +171,9 @@ class ModelManager:
             "mock": False,
             "tiers": [
                 {"name": name, "label": spec["label"], "description": spec["description"],
-                 "reasoning_levels": spec.get("reasoning_levels", list(config.REASONING_LEVELS))}
+                 "reasoning_levels": spec.get("reasoning_levels", list(config.REASONING_LEVELS)),
+                 # Its first start on a computer takes minutes, to measure it.
+                 "slow_first_start": streams_experts(spec)}
                 for name, spec in config.MODELS.items()
             ],
         }
@@ -191,7 +217,7 @@ class ModelManager:
             self._load_task = asyncio.create_task(self._load())
         return self.status()
 
-    async def _open_runtime(self, path: Path) -> None:
+    async def _open_runtime(self, path: Path, streaming: bool) -> None:
         port, key = _free_port(), secrets.token_urlsafe(32)
         spec = config.MODELS[self.name]
         path = path.resolve()
@@ -199,16 +225,22 @@ class ModelManager:
         if projector is not None and not projector.is_file():
             projector = None
         self._projector = projector is not None
-        arguments = await asyncio.to_thread(
-            server_arguments, path, spec["ctx"], port, key, spec, projector)
-        self._process = runtime.start(arguments, config.MODEL_DIR / LOG_NAME)
+        log_path = config.MODEL_DIR / LOG_NAME
+        self._streaming = streaming
+        if self._streaming:
+            arguments = await asyncio.to_thread(streaming_arguments, path, spec["ctx"], port, projector)
+            self._process = runtime.start_streaming(arguments, log_path, config.RUNTIME_HOME, key)
+        else:
+            arguments = await asyncio.to_thread(
+                server_arguments, path, spec["ctx"], port, key, spec, projector)
+            self._process = runtime.start(arguments, log_path)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",
             headers={"Authorization": f"Bearer {key}"},
             timeout=httpx.Timeout(120, connect=2),
             trust_env=False,
         )
-        async with asyncio.timeout(LOAD_TIMEOUT):
+        async with asyncio.timeout(STREAMING_LOAD_TIMEOUT if self._streaming else LOAD_TIMEOUT):
             while self._process.poll() is None:
                 with suppress(httpx.RequestError, ValueError):
                     health = await self._client.get("/health", timeout=2)
@@ -224,7 +256,9 @@ class ModelManager:
             self._client = None
         if self._process is not None:
             process, self._process = self._process, None
-            if process.poll() is None:
+            if self._streaming:
+                await asyncio.to_thread(runtime.stop_streaming, process, config.RUNTIME_HOME)
+            elif process.poll() is None:
                 process.terminate()
                 try:
                     await asyncio.to_thread(process.wait, 10)
@@ -237,7 +271,18 @@ class ModelManager:
             path = await download.download_for_runtime(self.name)
             async with self._runtime_lock:
                 await self._close_runtime()
-                await self._open_runtime(path)
+                spec = config.MODELS[self.name]
+                try:
+                    await self._open_runtime(path, streams_experts(spec))
+                except Exception:
+                    if not (streams_experts(spec) and spec.get("llama_fallback")):
+                        raise
+                    log.exception("The Simpld runtime could not start %s; using llama.cpp.", self.name)
+                    # llama.cpp's log replaces this one, which says what went wrong.
+                    with suppress(OSError):
+                        (config.MODEL_DIR / LOG_NAME).replace(config.MODEL_DIR / FAILED_LOG_NAME)
+                    await self._close_runtime()
+                    await self._open_runtime(path, False)
                 self.phase = Phase.READY
         except asyncio.CancelledError:
             async with self._runtime_lock:

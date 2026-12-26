@@ -1,7 +1,8 @@
 # Simpld Desktop
 
 Desktop chat app with a React frontend, a FastAPI backend, and a Tauri shell.
-The backend runs Simpld Small, Medium, Large and XL through mainline llama.cpp.
+The backend runs Simpld Small, Medium and Large through mainline llama.cpp, and Simpld XL and XXL through the
+Simpld runtime, which reads their experts from the SSD.
 
 ```
 Simpld-Desktop/
@@ -16,6 +17,7 @@ Simpld-Desktop/
   frontend/         React + Vite app (src/, public/fonts/, dist/ after build)
   src-tauri/        Rust shell: window, backend sidecar, folder dialog, keep awake
   runtime/llama/    llama-server and its libraries (npm run runtime:bundle, not in git)
+  runtime/simpld-runtime/  the Simpld runtime's package, for Simpld XL and XXL (same command)
   dist-backend/     Frozen backend (build artifact, not in git)
   src-tauri/target/ Installers under release/bundle/ (build artifact, not in git)
 ```
@@ -42,9 +44,12 @@ including Unsloth’s bundled IQ4_NL engram table, built-in MTP head, and BF16 v
 In **Settings → Models**, there is no speed option: MTP runs whenever the model ships a
 prediction head, and Simpld XL's head is built into shard 1.
 
-XL runs on mainline llama.cpp's server (`llama-server`, pinned to ggml-org/llama.cpp
-`b13522`). The engram table stays in system RAM via `-ot`,
-while the rest of the weights, token embeddings included, load on the GPU.
+XL runs on the [Simpld runtime](https://github.com/yashneil75/simpld-runtimes), which reads its experts from
+the SSD through a cache (see Simpld XXL below). On a laptop with an Arc 140T and 32 GB of memory it writes about
+as fast as llama.cpp (17-21 tokens a second), and leaves several GB free where llama.cpp used nearly all of it.
+Where the runtime can't start, XL falls back to mainline llama.cpp's server (`llama-server`, pinned to
+ggml-org/llama.cpp `b13522`), with the engram table in system RAM via `-ot` and the rest of the weights on
+the GPU. The failed start's log is `simpld-runtime-failed.log`, beside the weights' folders.
 
 ```
 python -m backend.download Qwen4-35B-A3B-Ora-2.6bpw
@@ -68,8 +73,18 @@ the cache is about 1 GB). Its template offers `low`, `medium`, `high` and `xhigh
 with no thinking-off switch.
 Download it with `python -m backend.download Muse-Glimmer-1.5-30B-UD-IQ2_XXS`.
 
-Simpld XL uses a fixed 230,000-token context with Q4_0 KV caching. The backend
-budgets 3 GiB for the KV cache when choosing prompt batch sizes.
+Simpld XXL ([NemoChonk Nano 95B-A7B, ISTA-DASLab GSQ-RCO IQ3_XXS](https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF),
+~37 GB, text only) is the biggest and slowest: about 6 tokens a second on a laptop with an Arc 140T and 32 GB
+of memory. It has a 256K context, and its template offers `low` and `high` (its default) thinking.
+It runs on the [Simpld runtime](https://github.com/yashneil75/simpld-runtimes), pinned to `261226.854`:
+4 GB of it stays in memory, and its experts are read from the SSD through a cache. The cache takes the
+memory to spare, leaving 4 GB free where the GPU shares the computer's memory (integrated GPUs and Macs),
+or 2 GB of system memory and 2 GB of graphics memory with a graphics card. It shrinks when other programs need
+room. The first start on a computer takes a few minutes, to measure it.
+Download it with `python -m backend.download NemoChonk-Nano-95B-A7B-GSQ-RCO-IQ3_XXS`.
+
+Simpld XL uses a fixed 230,000-token context. On llama.cpp its KV cache is Q4_0, and the backend
+budgets 3 GiB for it when choosing prompt batch sizes.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
 The **Reasoning** selector beside the model offers only the levels that model's
 chat template accepts, and remembers your choice. It passes the model's native
@@ -129,7 +144,8 @@ npm run runtime:bundle
 ```
 
 `runtime:bundle` installs the llama.cpp build pinned in `scripts/bundle-runtime.mjs`
-into `runtime/llama`. Set `SIMPLD_LLAMA_SERVER` to use a different llama-server executable.
+into `runtime/llama`, and the Simpld runtime into `runtime/simpld-runtime`. Set `SIMPLD_LLAMA_SERVER` to use
+a different llama-server executable, or `SIMPLD_RUNTIME` a different Simpld runtime package folder.
 Install `pyinstaller` to build the desktop bundle.
 
 Run `npm ci` and `npm --prefix frontend ci` to install the Node dependencies,

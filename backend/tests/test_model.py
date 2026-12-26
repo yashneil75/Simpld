@@ -83,12 +83,19 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
                 return self.metrics
             return httpx.Response(404)
 
+        self.streaming_works = False
+        self.streamed = []
+
         real_client = httpx.AsyncClient
         patches = [
             patch.object(config, "MODEL_DIR", Path(directory.name)),
             # Models Simpld no longer ships still exercise MTP drafting, a projector and effort levels.
             patch.dict(config.MODELS, EXTRA_MODELS),
             patch("backend.model.runtime.start", side_effect=start),
+            # Off unless a test turns it on, so Qwen4 falls back to llama.cpp.
+            patch("backend.model.runtime.start_streaming", side_effect=self.start_streaming),
+            patch("backend.model.runtime.stop_streaming"),
+            patch("backend.model.hardware.expert_cache_arguments", return_value=[]),
             patch("backend.model.httpx.AsyncClient",
                   side_effect=lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs)),
             patch("backend.model.hardware.settings", return_value={
@@ -99,6 +106,13 @@ class ModelTest(unittest.IsolatedAsyncioTestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addAsyncCleanup(self.runtime.close)
+
+    def start_streaming(self, arguments, log_path, home, key):
+        self.streamed.append(arguments)
+        if not self.streaming_works:
+            log_path.write_text("no room", encoding="utf-8")
+            raise RuntimeError("The Simpld runtime could not start.")
+        return FakeProcess()
 
     async def load(self):
         self.runtime.load_in_background()
@@ -406,6 +420,30 @@ llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 10
         arguments = self.started[0]
         self.assertTrue(arguments[arguments.index("--mmproj") + 1].endswith("mmproj-Qwen4-35B-A3B-BF16.gguf"))
         self.assertEqual(arguments[arguments.index("--model") + 1], str(first.resolve()))
+
+        # The Simpld runtime was asked first, with the same pictures.
+        self.assertEqual(self.streamed[0][self.streamed[0].index("--mmproj") + 1],
+                         arguments[arguments.index("--mmproj") + 1])
+
+    async def test_qwen4_streams_from_the_ssd(self):
+        self.runtime.name = config.DEFAULT_MODEL
+        self.streaming_works = True
+        await self.load()
+        self.assertEqual((len(self.streamed), self.started), (1, []))
+        self.assertTrue(self.runtime._streaming)
+
+    async def test_qwen4_falls_back_to_llama_cpp_and_keeps_the_failed_log(self):
+        self.runtime.name = config.DEFAULT_MODEL
+        await self.load()
+        self.assertEqual((len(self.streamed), len(self.started)), (1, 1))
+        self.assertFalse(self.runtime._streaming)
+        self.assertEqual((config.MODEL_DIR / "simpld-runtime-failed.log").read_text(encoding="utf-8"), "no room")
+
+    async def test_nemochonk_has_no_fallback(self):
+        self.runtime.name = "NemoChonk-Nano-95B-A7B-GSQ-RCO-IQ3_XXS"
+        self.runtime.load_in_background()
+        await self.runtime._load_task
+        self.assertEqual((self.runtime.phase, self.started), (Phase.FAILED, []))
 
     async def test_images_from_tools_follow_the_tool_turns_in_a_user_message(self):
         await self.load()

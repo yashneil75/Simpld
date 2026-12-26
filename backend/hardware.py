@@ -1,9 +1,10 @@
-"""Discover llama.cpp's GPUs and choose prompt batch and thread settings."""
+"""Discover llama.cpp's GPUs and choose prompt batch, thread and expert cache settings."""
 
 from __future__ import annotations
 
 import ctypes
 import os
+import sys
 from pathlib import Path
 
 from backend import runtime
@@ -103,6 +104,25 @@ def _threads(on_gpu: bool) -> dict:
     # Leave a core free either way so the rest of the system stays responsive.
     count = min(4, max(physical // 2, 1)) if on_gpu else min(8, max(physical - 1, 1))
     return {"n_threads": count, "n_threads_batch": count}
+
+
+# What the expert cache leaves free (MiB): an integrated GPU shares the computer's memory with everything else.
+FREE_MIB, SHARED_FREE_MIB = 2048, 4096
+
+
+def expert_cache_arguments() -> list[str]:
+    """Let the Simpld runtime's expert cache fill memory up to what must stay free.
+
+    The runtime tracks free memory as it runs: the cache gives room back when other programs need it.
+    A graphics card has a cache of its own beside the one in system memory, so both keep room.
+    """
+    device = gpu()
+    # llama.cpp calls Apple's GPU a discrete one, but its memory is the computer's.
+    shared = device is not None and (device["type"] == "integrated" or sys.platform == "darwin")
+    arguments = ["--set", f"host.headroom_mib={SHARED_FREE_MIB if shared else FREE_MIB}"]
+    if device is not None and not shared:
+        arguments += ["--set", f"vram.reserve_mib={FREE_MIB}"]
+    return arguments
 
 
 def settings(*, resident_bytes: int, kv_cache_bytes: int, extra_bytes: int = 0) -> dict:

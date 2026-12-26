@@ -1,11 +1,13 @@
-// Bundle the pinned mainline llama.cpp server into runtime/llama for development
-// and Tauri packaging (tauri.conf.json copies it to resources/backend/llama).
+// Bundle the pinned mainline llama.cpp server into runtime/llama, and the pinned Simpld
+// runtime into runtime/simpld-runtime, for development and Tauri packaging
+// (tauri.conf.json copies them to resources/backend/).
 //
 //   node scripts/bundle-runtime.mjs [windows-cuda|windows-vulkan|macos-metal|linux-cuda|linux-vulkan]
 //
-// The Vulkan build is bundled for both the CUDA and Vulkan targets.
+// The Vulkan builds are bundled for both the CUDA and Vulkan targets.
 import { spawnSync } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
@@ -26,6 +28,16 @@ const llamaAsset = {
 if (!llamaAsset) {
   throw new Error(`Unknown llama.cpp build: ${target}`);
 }
+
+// The Simpld runtime: an InferSSD fork that reads a model's experts from the SSD.
+const simpldRelease = '261226.854';
+const simpldRepo = 'yashneil75/simpld-runtimes';
+const [simpldBuild, simpldSha256] = {
+  windows: ['windows-x64-vulkan.zip', '7fa9e1ffa05362948b8f23007a7835fac8a8b96d2afcdd8d1dba71cb9a1ad6f4'],
+  macos: ['macos-arm64.tar.gz', '057059f036194c8add4260f2188a098d11cb7e7c12e80612ef6e0471ca910b9d'],
+  linux: ['linux-x64-vulkan.tar.gz', 'ae3b177743012732491f00f62f8f225bb779e58da1d41c4f0fd6132544ad0562'],
+}[target.split('-')[0]];
+const simpldAsset = `inferssd-${simpldRelease}-${simpldBuild}`;
 
 // Windows' own bsdtar extracts zips; a GNU tar earlier on PATH cannot.
 const tar = process.platform === 'win32'
@@ -101,6 +113,24 @@ try {
   }
   await writeFile(join(destination, 'BUILD'), `${llamaRelease} ${llamaAsset} (${llamaRepo})\n`);
   console.log(`llama.cpp ${llamaRelease} (${target}) -> ${destination}`);
+
+  const simpldArchive = join(scratch, simpldAsset);
+  const simpldFiles = join(scratch, 'simpld-files');
+  const simpldDestination = resolve('runtime/simpld-runtime');
+  await fetchTo(`https://github.com/${simpldRepo}/releases/download/${simpldRelease}/${simpldAsset}`, simpldArchive);
+  const hash = createHash('sha256');
+  await pipeline(createReadStream(simpldArchive), hash);
+  if (hash.digest('hex') !== simpldSha256) throw new Error(`${simpldAsset} does not match its checksum`);
+  await mkdir(simpldFiles);
+  extract(simpldArchive, simpldFiles);
+  // The package is one folder with its own Python; it runs from wherever it is.
+  const [folder] = await readdir(simpldFiles);
+  await rm(simpldDestination, { recursive: true, force: true });
+  await cp(join(simpldFiles, folder), simpldDestination, {
+    recursive: true, dereference: false, verbatimSymlinks: true,
+  });
+  await writeFile(join(simpldDestination, 'BUILD'), `${simpldRelease} ${simpldAsset} (${simpldRepo})\n`);
+  console.log(`Simpld runtime ${simpldRelease} (${target}) -> ${simpldDestination}`);
 } finally {
   await rm(scratch, { recursive: true, force: true });
 }

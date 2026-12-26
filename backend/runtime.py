@@ -1,16 +1,35 @@
-"""Find and start mainline llama.cpp's llama-server from the environment override, bundle, or PATH."""
+"""Find, start and stop the inference servers.
+
+Mainline llama.cpp's llama-server comes from the environment override, bundle, or PATH. The Simpld
+runtime (an InferSSD fork, github.com/yashneil75/simpld-runtimes) runs models too big for memory by
+reading their experts from the SSD.
+"""
 
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 _EXE = ".exe" if os.name == "nt" else ""
 LLAMA_NAME = "llama-server" + _EXE
+# The Simpld runtime's package brings its own Python.
+_STREAMING_PYTHON = Path("python", "python.exe") if os.name == "nt" else Path("python", "bin", "python3")
+# Its `launch` command, which the packaged `inferssd` leaves out: `serve` always keeps prompts on disk.
+_STREAMING_ENTRY = """
+import argparse, sys
+from inferssd.launch import typed_command
+parser = argparse.ArgumentParser()
+typed_command.add_command(parser.add_subparsers(dest="command", required=True))
+sys.exit(typed_command.run(parser.parse_args()))
+"""
+# How long the Simpld runtime gets to stop by itself; the desktop shell allows the backend 8 seconds.
+STREAMING_STOP_SECONDS = 6
 
 
 def executable() -> Path | None:
@@ -23,6 +42,17 @@ def executable() -> Path | None:
     if found := shutil.which("llama-server"):
         candidates.append(Path(found))
     return next((path.resolve() for path in candidates if path.is_file()), None)
+
+
+def streaming_package() -> Path | None:
+    """The Simpld runtime's package folder."""
+    candidates = []
+    if configured := os.environ.get("SIMPLD_RUNTIME"):
+        candidates.append(Path(configured))
+    if getattr(sys, "frozen", False):
+        candidates.append(Path(sys.executable).parent / "simpld-runtime")
+    candidates.append(Path(__file__).resolve().parents[1] / "runtime" / "simpld-runtime")
+    return next((path.resolve() for path in candidates if (path / _STREAMING_PYTHON).is_file()), None)
 
 
 def library_dir() -> Path | None:
@@ -93,11 +123,16 @@ def start(arguments: list[str], log_path: Path) -> subprocess.Popen:
     if path is None:
         raise RuntimeError("Simpld's AI engine (llama-server) is missing. Reinstall Simpld, "
                            "or run `npm run runtime:bundle` in a source checkout.")
+    return _spawn(path, arguments, log_path, _environment(path.parent))
+
+
+def _spawn(path: Path, arguments: list[str], log_path: Path, env: dict) -> subprocess.Popen:
+    # On Windows the process starts suspended, so it is in the job before it can start others.
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | (0x4 if os.name == "nt" else 0)  # CREATE_SUSPENDED
     with log_path.open("wb") as log:
         process = subprocess.Popen(
             [str(path), *arguments], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            env=_environment(path.parent), cwd=str(path.parent),
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            env=env, cwd=str(path.parent), creationflags=flags,
             preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None,
         )
     if os.name == "nt":
@@ -107,4 +142,83 @@ def start(arguments: list[str], log_path: Path) -> subprocess.Popen:
             kernel32.AssignProcessToJobObject(job, int(process._handle))
         except OSError:
             pass  # Shutdown still stops it; this only covers a crashed backend.
+        finally:
+            ntdll = ctypes.WinDLL("ntdll")
+            ntdll.NtResumeProcess.argtypes = [ctypes.c_void_p]
+            ntdll.NtResumeProcess(int(process._handle))
     return process
+
+
+def _stop_file(home: Path) -> Path:
+    # The launcher watches for this file and then stops its server in order.
+    return home / "state" / "runtime.stop"
+
+
+def _clear_old_runs(home: Path, keep: int = 3) -> None:
+    """Each launch leaves a folder of logs and settings: keep the newest few."""
+    found = sorted((home / "state" / "runs").glob("*"), key=lambda path: path.stat().st_mtime, reverse=True)
+    for path in found[keep:]:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def start_streaming(arguments: list[str], log_path: Path, home: Path, key: str) -> subprocess.Popen:
+    """Start the Simpld runtime, keeping its state in `home`. It measures the computer on its first run."""
+    import psutil
+
+    package = streaming_package()
+    if package is None:
+        raise RuntimeError("Simpld's engine for this AI model is missing. Reinstall Simpld, "
+                           "or run `npm run runtime:bundle` in a source checkout.")
+    state = home / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    _stop_file(home).unlink(missing_ok=True)
+    try:
+        _clear_old_runs(home)
+    except OSError:
+        pass  # Only tidying.
+    # The whole computer is the limit: the expert cache's own arguments say what stays free.
+    policy = state / "policy.json"
+    policy.write_text(json.dumps({
+        "platform": {"win32": "windows"}.get(sys.platform, sys.platform),
+        "lock_path": str(state / "runtime.lock"), "stop_path": str(_stop_file(home)),
+        "memory_budget_bytes": psutil.virtual_memory().total,
+        "minimum_memlock_bytes": 0, "cleanup_seconds": 30,
+    }), encoding="utf-8")
+    env = _environment(package / "bin")
+    # The server reads these itself, so the key is in no command line.
+    env.update(LLAMA_API_KEY=key, LLAMA_ARG_ENDPOINT_METRICS="1")
+    # Not resolved: python3 is a link to a versioned name.
+    return _spawn(package / _STREAMING_PYTHON, [
+        "-I", "-X", "utf8", "-c", _STREAMING_ENTRY,
+        "launch", "--execute", "--resources", str(package / "engine-resources.json"),
+        "--runtime-policy", str(policy), "--output-dir", str(state / "runs" / uuid4().hex),
+        "--no-layer-events", *arguments,
+    ], log_path, env)
+
+
+def stop_streaming(process: subprocess.Popen, home: Path) -> None:
+    """Stop the launcher and the server it started, which are separate processes."""
+    import psutil
+
+    if process.poll() is not None:
+        return
+    stop = _stop_file(home)
+    stop.parent.mkdir(parents=True, exist_ok=True)
+    stop.touch()
+    try:
+        process.wait(STREAMING_STOP_SECONDS)
+    except subprocess.TimeoutExpired:  # still measuring the computer, say
+        try:
+            tree = psutil.Process(process.pid).children(recursive=True)
+        except psutil.Error:
+            tree = []
+        process.kill()
+        for child in tree:
+            try:
+                child.kill()
+            except psutil.Error:
+                pass
+        psutil.wait_procs(tree, timeout=5)
+        process.wait()
+    finally:
+        stop.unlink(missing_ok=True)

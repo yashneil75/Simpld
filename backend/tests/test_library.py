@@ -22,6 +22,7 @@ SMALL = "MiniCPM5-15B-A2.5B-Q3_K_XL"
 SPARK = "Spark-X2.6-4B-uncensored-i1-Q4_K_M"
 GEMMA = "gemma-4-12B-it-qat-heretic-v3-Q4_0"
 GLIMMER = "Muse-Glimmer-1.5-30B-UD-IQ2_XXS"
+NEMOCHONK = "NemoChonk-Nano-95B-A7B-GSQ-RCO-IQ3_XXS"
 
 
 class LibraryTest(unittest.TestCase):
@@ -40,10 +41,13 @@ class LibraryTest(unittest.TestCase):
 
     def test_catalogue_displays_exact_requested_artifact(self):
         self.extras.stop()
-        self.assertEqual(list(config.MODELS), [SPARK, GEMMA, GLIMMER, LARGE])
+        self.assertEqual(list(config.MODELS), [SPARK, GEMMA, GLIMMER, LARGE, NEMOCHONK])
         spec = config.MODELS[LARGE]
         self.assertEqual(spec["repo"], "oracomputing/Qwen4-35B-A3B-Ora-GGUF")
-        small, medium, glimmer, large = download.library()
+        small, medium, glimmer, large, nemochonk = download.library()
+        self.assertEqual((nemochonk["label"], nemochonk["quant"], nemochonk["ctx"]), ("Simpld XXL", "GSQ-RCO IQ3_XXS", 262_144))
+        self.assertEqual(nemochonk["repo"], "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF")
+        self.assertEqual(download.remote_files(NEMOCHONK), ["NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf"])
         self.assertEqual(large["label"], "Simpld XL")
         self.assertEqual((glimmer["label"], glimmer["quant"], glimmer["ctx"]), ("Simpld Large", "UD-IQ2_XXS", 262_144))
         self.assertFalse(large["downloaded"])

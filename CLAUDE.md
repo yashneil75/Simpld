@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Simpld Desktop: a local-LLM chat app. Tauri shell (Rust) → Python FastAPI backend (sidecar) → one inference
-server (mainline llama.cpp).
+server (mainline llama.cpp, or the Simpld runtime for models that name it).
 The React (Vite) frontend talks only to the FastAPI backend.
 
 ## Commands
@@ -11,7 +11,7 @@ The React (Vite) frontend talks only to the FastAPI backend.
 ```powershell
 python -m pip install -r backend/requirements.txt   # Python 3.11
 npm ci; npm --prefix frontend ci
-npm run runtime:bundle            # bundle the pinned llama-server into runtime/ (not in git)
+npm run runtime:bundle            # bundle the pinned llama-server and Simpld runtime into runtime/ (not in git)
 npm run dev                       # tauri dev: Vite + the Rust shell, which starts the Python sidecar
 npm run backend                   # backend alone on :8000 (pair with npm run frontend:dev)
 npm run dist                      # PyInstaller backend + runtimes + tauri build → src-tauri/target/release/bundle/
@@ -66,6 +66,19 @@ prompt and the server keeps the conversation's KV cache. `_chat_stream` turns th
 `reasoning_content` / `content` / `tool_calls` deltas back into the raw text above. Never put
 `reasoning_effort: "off"` in template kwargs: thinking off is `enable_thinking: false` alone.
 
+**Simpld runtime.** A catalogue entry with `"runtime": "simpld"` (Simpld XL, Qwen4; Simpld XXL, NemoChonk) runs on our InferSSD
+fork (github.com/yashneil75/simpld-runtimes), which reads experts from the SSD. The bundler pins a release and its
+SHA-256 (Vulkan or Metal package) into `runtime/simpld-runtime`; `runtime.streaming_package` finds it (`SIMPLD_RUNTIME`
+overrides). `runtime.start_streaming` runs the package's own Python with the runtime's `launch` command, not
+`inferssd serve`, which always keeps prompts on disk. The launcher measures the computer on its first run (minutes)
+and picks threads and batches, so `model.streaming_arguments` passes only the context and
+`hardware.expert_cache_arguments`: the memory the expert cache leaves free (4 GB when the GPU shares system memory,
+Macs included; else 2 GB of RAM and 2 GB of VRAM). It starts its server in separate processes, so stop it only with
+`runtime.stop_streaming` (a stop file, then the process tree). Its lock, settings and logs are in
+`~/.simpld/simpld-runtime`; its measurements are in its own data folder (`%LOCALAPPDATA%\inferssd` on Windows).
+With `"llama_fallback": True` (XL, the default model) a failed start goes to llama.cpp instead, and the failed log
+is kept as `simpld-runtime-failed.log`.
+
 **Vision.** A catalogue entry with an `mmproj` (its projector GGUF, downloaded beside the weights;
 `download.projector_path`, and weights from before projectors fetch only the projector). llama-server gets
 `--mmproj` when the file is there; `hardware.settings` sizes memory with it (`extra_bytes`).
@@ -76,10 +89,11 @@ turn (an image does not go in a tool message), and a model that can't see gets a
 ≤ 720) as JPEG; `read_file` returns images through it. A provider's images survive `Toolbox` size caps only
 when it sets `sends_images`.
 
-**Simpld XL on llama.cpp.** Simpld XL (`Qwen4-35B-A3B-Ora-2.6bpw`, still `DEFAULT_MODEL`) uses
+**Simpld XL.** Simpld XL (`Qwen4-35B-A3B-Ora-2.6bpw`, still `DEFAULT_MODEL`) uses
 Ora Computing's 2.6bpw split GGUF; its second shard is Unsloth's IQ4_NL engram table,
 shard 1 carries the built-in MTP head, and the repo also supplies the BF16 vision projector.
-llama.cpp finds the second shard beside the first. `server_args` keeps the engram table
+Both engines find the second shard beside the first. The rest of its settings (`server_args`, `kv_cache_bytes`,
+`resident_bytes`, `mtp`) are for the llama.cpp fallback. `server_args` keeps the engram table
 in system RAM with `-ot per_layer_token_embd=CPU` (token embeddings stay on the GPU; llama-server keeps only
 the last `-ot`, so further patterns go comma-separated in one).
 The context is fixed at 230,000 tokens. `hardware.settings` budgets 3 GiB for the
@@ -172,5 +186,5 @@ Markdown goes in a `.md` element, which restores bullets and headings. `docs/` i
 
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
 `macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; `tauri build` copies
-`dist-backend/simpld-backend/` and `runtime/llama/` into the app's `backend/` resources (`tauri.conf.json`
+`dist-backend/simpld-backend/`, `runtime/llama/` and `runtime/simpld-runtime/` into the app's `backend/` resources (`tauri.conf.json`
 `bundle.resources`) and makes an NSIS installer, a DMG or an AppImage. CI builds on Node 24 and stable Rust.

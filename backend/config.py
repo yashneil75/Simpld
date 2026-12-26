@@ -9,6 +9,9 @@ MODEL_DIR.mkdir(parents=True, exist_ok=True)
 WORKSPACE = MODEL_DIR / "workspace"
 WORKSPACE.mkdir(parents=True, exist_ok=True)
 
+# The Simpld runtime's lock, settings and logs. It keeps its measurements of this computer in its own data folder.
+RUNTIME_HOME = MODEL_DIR / "simpld-runtime"
+
 PORT = int(os.environ.get("SIMPLD_PORT", "8000"))
 
 DEFAULT_MODEL = "Qwen4-35B-A3B-Ora-2.6bpw"
@@ -107,6 +110,10 @@ MODELS = {
             "Qwen4-35B-A3B-Ora-2.6bpw-00002-of-00002.gguf",
         ],
         "mmproj": "mmproj-Qwen4-35B-A3B-BF16.gguf",
+        # The Simpld runtime reads its experts from the SSD, so it needs less memory. Where that can't
+        # start, llama.cpp runs it with the settings below that name it.
+        "runtime": "simpld",
+        "llama_fallback": True,
         "ctx": 230_000,
         "kv_cache_bytes": 3 * 1024**3,
         "reasoning": True,
@@ -122,7 +129,7 @@ MODELS = {
         "min_ram_gb": 18,
         "arch": "Qwen4 MoE (3B active)",
         "quant": "Ora 2.6bpw",
-        "description": "For tricky questions and long jobs. The biggest download, with strong quality for its size.",
+        "description": "For tricky questions and long jobs. A big download, with strong quality for its size.",
         # Qwen4 card, thinking mode, and non-thinking mode for "off".
         "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 20,
                      "min_p": 0.0, "presence_penalty": 0.0, "repeat_penalty": 1.0},
@@ -133,6 +140,30 @@ MODELS = {
         # token embeddings stay on the GPU. llama-server keeps only the last -ot,
         # so more patterns go in one, comma-separated.
         "server_args": ["-ot", "per_layer_token_embd=CPU"],
+    },
+
+    "NemoChonk-Nano-95B-A7B-GSQ-RCO-IQ3_XXS": {
+        "label": "Simpld XXL",
+        "repo": "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF",
+        "file": "NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf",
+        # Runs on the Simpld runtime, not llama.cpp: 4 GB of the weights stay in memory
+        # and the 32.7 GB of experts are read from the SSD, through a cache that takes the memory
+        # to spare (hardware.expert_cache_arguments).
+        "runtime": "simpld",
+        # 256K of the model's 1M trained context: 2 GB of F16 KV cache.
+        "ctx": 262_144,
+        "reasoning": True,
+        # The GGUF's template accepts low, high (its default) and max, and can't turn thinking off.
+        "reasoning_levels": ["low", "high"],
+        "size_gb": 37.0,
+        "min_vram_gb": 16,
+        "min_ram_gb": 16,
+        "arch": "NemoChonk MoE (7B active)",
+        "quant": "GSQ-RCO IQ3_XXS",
+        "description": "The biggest AI here, for when quality matters more than speed. It reads from your SSD as it answers, so it is slow, and more free memory makes it faster.",
+        # The GGUF's own recommended sampling.
+        "sampling": {"temperature": 1.0, "top_p": 1.0, "top_k": 0,
+                     "min_p": 0.005, "presence_penalty": 0.0, "repeat_penalty": 1.0},
     },
 
 }

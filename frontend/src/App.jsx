@@ -491,7 +491,7 @@ export default function App() {
   const title = isHero ? 'New chat' : chats.find((chat) => chat.id === currentChat)?.title || 'Chat';
   const modelName = model?.label ?? 'the AI';
   const loadingStatus = reply.loadingModel === 'downloading' ? `Downloading ${modelName}… The first time can take a few minutes.`
-    : reply.loadingModel ? `Getting ${modelName} ready…` : null;
+    : reply.loadingModel ? `Getting ${modelName} ready…${model?.slow_first_start ? ' The first time takes a few minutes, to measure this computer.' : ''}` : null;
   const refreshKey = reply.phase === 'idle' ? messages.length : `busy-${reply.tools?.filter((tool) => tool.status === 'done').length ?? 0}`;
 
   function pick(key) {
