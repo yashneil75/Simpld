@@ -101,7 +101,8 @@ class SseSignInTest(SignInCase):
         await self.sign_in()
         await asyncio.sleep(2)
         self.assertEqual(await self.shout(), {"content": "HI"})
-        self.assertEqual((await self.control())["refreshed"], 1)
+        seen = await self.control()
+        self.assertEqual((seen["refreshed"], seen["auth_methods"]), (1, ["client_secret_post"]))   # as the service lists
 
 
 class SignInTest(SignInCase):
@@ -115,6 +116,7 @@ class SignInTest(SignInCase):
         self.addCleanup(root.setLevel, level)
         self.addCleanup(root.removeHandler, handler)
 
+        await self.control(public=True)
         srv = await self.add()
         self.assertEqual(srv.state, "needs_auth")
         self.assertIn("Sign in to 127.0.0.1", srv.error)
@@ -212,7 +214,7 @@ class SignInTest(SignInCase):
         self.assertEqual((status["auth"]["state"], status["auth"]["error_kind"]), ("signed_out", "client"))
         self.assertIn("client ID", status["auth"]["error"])
         # A service that only takes apps with a secret.
-        await self.control(register="secret", token="broken")
+        await self.control(register="secret", token="broken", public=True)
         status = await self.manager.begin_sign_in("web")
         await self.press(status["auth"]["url"])
         await wait_for(lambda: self.auth()["error"], 10, "the failure")

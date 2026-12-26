@@ -33,8 +33,8 @@ import httpx2
 from mcp.client.auth import (AuthorizationCodeResult, OAuthClientProvider, OAuthFlowError, OAuthRegistrationError,
                              OAuthTokenError)
 from mcp.client.auth.utils import (build_oauth_authorization_server_metadata_discovery_urls,
-                                   build_protected_resource_metadata_discovery_urls, create_oauth_metadata_request,
-                                   extract_field_from_www_auth, handle_auth_metadata_response,
+                                   build_protected_resource_metadata_discovery_urls, create_client_registration_request,
+                                   create_oauth_metadata_request, extract_field_from_www_auth, handle_auth_metadata_response,
                                    handle_protected_resource_response, union_scopes)
 from mcp.shared.auth import (OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata, OAuthToken,
                              ProtectedResourceMetadata)
@@ -512,6 +512,16 @@ class _SignInProvider(OAuthClientProvider):
                 client.token_endpoint_auth_method = "client_secret_basic"
         return await super()._perform_authorization_code_grant()
 
+    def _fit_registration(self, request: httpx2.Request) -> httpx2.Request:
+        """Register the way the service says it accepts: some (Supabase) list only apps with a secret."""
+        service, metadata = self.context.oauth_metadata, self.context.client_metadata
+        methods = service.token_endpoint_auth_methods_supported if service else None
+        if (not methods or "none" in methods or metadata.token_endpoint_auth_method != "none"
+                or str(request.url) != str(service.registration_endpoint)):
+            return request
+        metadata.token_endpoint_auth_method = next((item for item in ("client_secret_post", "client_secret_basic") if item in methods), None)
+        return create_client_registration_request(service, metadata, self.context.server_url)
+
     async def _auth_flow(self, request: httpx2.Request):
         flow = super()._auth_flow(request)
         try:
@@ -526,6 +536,7 @@ class _SignInProvider(OAuthClientProvider):
             outgoing = await flow.asend(refusal)
             while True:
                 if outgoing is not request:
+                    outgoing = self._fit_registration(outgoing)
                     check_address(outgoing.url, self.context.server_url)
                     _own_request(outgoing)
                 outgoing = await flow.asend((yield outgoing))

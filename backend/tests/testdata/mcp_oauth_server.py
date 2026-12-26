@@ -25,7 +25,7 @@ PATH = "/sse" if SSE else "/mcp"
 BASE = f"http://127.0.0.1:{PORT}"
 OWN_CLIENT = OAuthClientInformationFull(client_id="made-up-id", client_secret="made-up-secret", scope="tools", grant_types=["authorization_code", "refresh_token"],
                                         redirect_uris=["http://127.0.0.1:47999/callback"], token_endpoint_auth_method="client_secret_post")
-DEFAULTS = {"lifetime": 3600, "register": "ok", "refresh": "ok", "token": "ok", "banned": False, "refuse_tool": False, "service": "ok"}
+DEFAULTS = {"lifetime": 3600, "register": "ok", "refresh": "ok", "token": "ok", "banned": False, "refuse_tool": False, "service": "ok", "public": False}
 options: dict = {}
 seen: dict = {}
 
@@ -148,6 +148,12 @@ def gate(app):
         if scope["type"] != "http" or scope["path"] == "/control":
             return await app(scope, receive, send)
         signed_in = any(key == b"authorization" for key, _ in scope["headers"])
+        if scope["path"] == "/.well-known/oauth-authorization-server" and options["public"]:
+            return await JSONResponse({   # a service that also takes apps without a secret
+                "issuer": BASE, "authorization_endpoint": f"{BASE}/authorize", "token_endpoint": f"{BASE}/token",
+                "registration_endpoint": f"{BASE}/register", "revocation_endpoint": f"{BASE}/revoke",
+                "code_challenge_methods_supported": ["S256"],
+                "token_endpoint_auth_methods_supported": ["none", "client_secret_post"]})(scope, receive, send)
         if scope["path"] == "/token" and options["service"] == "down":
             return await JSONResponse({"error": "temporarily_unavailable"}, 503)(scope, receive, send)
         if scope["path"] == "/mcp" and signed_in and options["banned"]:
