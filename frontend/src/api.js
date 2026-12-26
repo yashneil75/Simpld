@@ -63,6 +63,10 @@ export const api = {
   setMcpAutoApprove: (name, value) => put(`/api/mcp/servers/${seg(name)}/auto_approve`, { value }),
   setMcpTool: (name, tool, change) => put(`/api/mcp/servers/${seg(name)}/tools/${seg(tool)}`, change),
   reconnectMcpServer: (name) => post(`/api/mcp/servers/${seg(name)}/reconnect`),
+  // Resolves once the browser page is known (auth.url), or with auth.error.
+  signInMcp: (name) => post(`/api/mcp/servers/${seg(name)}/sign_in`),
+  cancelMcpSignIn: (name) => remove(`/api/mcp/servers/${seg(name)}/sign_in`),
+  signOutMcp: (name) => post(`/api/mcp/servers/${seg(name)}/sign_out`),
   importMcp: (json, overwrite = false) => post('/api/mcp/import', { json, overwrite }),
   models: (signal) => req('/api/models', { signal }),
   modelStats: (signal) => req('/api/models/stats', { signal }),
@@ -159,6 +163,24 @@ export async function streamChat(content, { images = [], onToken, onTool, onRese
 // Use the system folder dialog in the desktop app.
 export const desktop = {
   isApp: !!native,
+  // Open a web page in the person's own browser. Takes a promise for the address,
+  // because a plain browser only allows a new tab during the click itself.
+  openPage: async (address) => {
+    if (native) {
+      const target = await address;
+      if (target) await native.openUrl(target);
+      return;
+    }
+    const tab = window.open('about:blank', '_blank');
+    try {
+      const target = await address;
+      if (!tab) return; // blocked: the page also shows a link
+      if (target) { tab.opener = null; tab.location.replace(target); } else tab.close();
+    } catch (err) {
+      tab?.close();
+      throw err;
+    }
+  },
   openFolder: async () => {
     if (native) return native.openFolder();
     // Browser fallback: a real, native folder-browse dialog via

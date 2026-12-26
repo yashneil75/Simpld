@@ -2,7 +2,8 @@
 
 Config lives in `config.MODEL_DIR / "mcp.json"` in the shape other MCP clients use
 (`{"mcpServers": {name: entry}}`), plus Simpld-only keys in each entry: `enabled`,
-`autoApprove`, `disabledTools`, `timeout`. Each enabled server gets one long-lived task
+`autoApprove`, `disabledTools`, `timeout`, and `oauth` for a server that needs its own client ID
+(`clientId`, `clientSecret`, `callbackPort`, `scopes`). Signing in is `mcp_auth.py`. Each enabled server gets one long-lived task
 that opens the transport and session, lists tools and stays connected until stopped; every
 SDK context manager is entered and exited inside that task (anyio cancel scopes need that).
 
@@ -40,12 +41,14 @@ from mcp.shared.exceptions import MCPError
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend import config
+from backend import config, mcp_auth
 
 log = logging.getLogger("simpld.mcp")
 
 NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,32}")
 SIMPLD_KEYS = ("enabled", "autoApprove", "disabledTools", "timeout")
+# What an edit replaces. Anything else in an entry was put there by hand and stays.
+CONNECTION_KEYS = ("type", "command", "args", "env", "cwd", "url", "headers", "oauth", "timeout")
 DEFAULT_TIMEOUT = 120          # seconds per tool call
 MAX_TIMEOUT = 3600
 # First run of `npx -y pkg` / `uvx pkg` downloads the package, so local servers get longer.
@@ -130,6 +133,16 @@ def validate_name(name: Any) -> str:
     return name
 
 
+def _check_oauth(options: Any, name: str) -> None:
+    if options is None:
+        return
+    if not isinstance(options, dict) or not all(isinstance(options.get(key, ""), str) for key in ("clientId", "clientSecret", "scopes")):
+        raise ValueError(f"In “{name}”, oauth must hold clientId, clientSecret and scopes as text.")
+    port = options.get("callbackPort", mcp_auth.CALLBACK_PORT)
+    if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
+        raise ValueError(f"In “{name}”, oauth's callbackPort must be a number between 1024 and 65535.")
+
+
 def validate_entry(name: str, entry: Any) -> dict:
     """Check one mcp.json entry. Returns a copy; unknown keys are kept so hand edits round-trip."""
     if not isinstance(entry, dict):
@@ -160,6 +173,7 @@ def validate_entry(name: str, entry: Any) -> dict:
         if parts is None or parts.scheme not in ("http", "https") or not parts.netloc:
             raise ValueError(f"The address for “{name}” must start with https:// (or http://).")
         _string_map(entry.get("headers"), "headers", name)
+        _check_oauth(entry.get("oauth"), name)
     if "enabled" not in entry and isinstance(entry.get("disabled"), bool):
         entry["enabled"] = not entry.pop("disabled")   # Cline/Cursor spelling
     if not isinstance(entry.get("enabled", True), bool):
@@ -211,14 +225,29 @@ def save_config(servers: dict, extra: dict | None = None) -> None:
     os.replace(temp, path)
 
 
+def _name_for(entry: dict) -> str:
+    """A name for a pasted server that came without one."""
+    if isinstance(entry.get("url"), str):
+        host = urlsplit(entry["url"]).hostname or ""
+        return re.sub(r"^(www|api|mcp)\.", "", host).split(".")[0] or "connector"
+    args = entry.get("args") if isinstance(entry.get("args"), list) else []
+    package = next((arg for arg in args if isinstance(arg, str) and arg and not arg.startswith("-")), entry["command"])
+    return re.sub(r"@[^@/]*$", "", re.split(r"[\\/]", package)[-1]) or "connector"
+
+
 def parse_import(text: str) -> dict:
     """Servers from pasted JSON: `{"mcpServers": {...}}` or the bare map. Names are made valid."""
     try:
         data = json.loads(text)
     except ValueError:
-        raise ValueError("That isn't valid JSON. Paste the whole block, including the outer { }.") from None
-    if isinstance(data, dict) and isinstance(data.get("mcpServers"), dict):
-        data = data["mcpServers"]
+        try:
+            data = json.loads("{" + text.strip().rstrip(",") + "}")   # copied without its outer braces
+        except ValueError:
+            raise ValueError("Simpld can't read that text. Copy the whole block, from the first { to the last }.") from None
+    if isinstance(data, dict):
+        data = next((data[key] for key in ("mcpServers", "servers") if isinstance(data.get(key), dict)), data)  # VS Code says "servers"
+    if isinstance(data, dict) and (isinstance(data.get("command"), str) or isinstance(data.get("url"), str)):
+        data = {_name_for(data): data}   # one server's settings, without a name
     if not isinstance(data, dict) or not data:
         raise ValueError("No servers found. Paste JSON like {\"mcpServers\": {\"name\": {\"command\": \"npx\", ...}}}.")
     servers, raw_names = {}, {}
@@ -552,7 +581,26 @@ class _Server:
         self.signal: anyio.Event | None = None
         self.dropped = False
         self.relist = False
-        self.auth_status: int | None = None
+        self.auth_status: int | None = None   # 401 or 403 when the server refused this connection
+        self.challenge: str | None = None     # its WWW-Authenticate header, where a sign-in starts
+        self.more_scope: str | None = None    # access a tool asked for that the sign-in doesn't include
+        self.offers_sign_in = False
+        self.retrying = False                 # failed, and Simpld will try again by itself
+        self.auth: mcp_auth.ConnectionAuth | None = None
+        self.sign_in: mcp_auth.SignIn | None = None
+        self.sign_in_error: mcp_auth.SignInError | None = None
+        self.fresh_client = False             # the last sign-in didn't finish: register again
+
+    @property
+    def has_key(self) -> bool:
+        """Whether the person set an Authorization header themselves: it is used instead of a sign-in."""
+        headers = self.fields.get("headers")
+        return isinstance(headers, dict) and any(key.lower() == "authorization" for key in headers)
+
+    @property
+    def host(self) -> str:
+        url = self.fields.get("url")
+        return (urlsplit(url).hostname if isinstance(url, str) else None) or self.name
 
     @property
     def fields(self) -> dict:
@@ -627,6 +675,7 @@ class McpManager:
         self.omitted: set[tuple[str, str]] = set()
         self._tasks: set[asyncio.Task] = set()
         self._started = False
+        self.sign_ins = mcp_auth.SignInStore()
 
     # -- lifecycle
 
@@ -643,6 +692,7 @@ class McpManager:
                 srv.state = "failed"
             self.servers[srv.name] = srv
         self._started = True
+        self.sign_ins.load({name: srv.fields.get("url") for name, srv in self.servers.items()}, prune=self.config_error is None)
         self._rename()
         for srv in self.servers.values():
             if srv.enabled:
@@ -650,6 +700,8 @@ class McpManager:
 
     async def close(self) -> None:
         servers = list(self.servers.values())
+        for srv in servers:
+            self._stop_sign_in(srv)
         await asyncio.gather(*(srv.runner.stop() for srv in servers if srv.runner), return_exceptions=True)
         if self._tasks:
             await asyncio.wait(set(self._tasks), timeout=20)
@@ -668,6 +720,7 @@ class McpManager:
         srv.runner = runner
         runner.connects = srv.enabled
         srv.state, srv.error = ("connecting", None) if srv.enabled else ("disabled", srv.problem)
+        srv.retrying = False
         if not srv.enabled:
             srv.client = None
 
@@ -691,14 +744,19 @@ class McpManager:
             while True:
                 if runner.stopping or srv.runner is not runner:
                     return
-                srv.state, srv.error = "connecting", None
+                if not srv.retrying:  # a retry keeps showing what went wrong until it works
+                    srv.state, srv.error = "connecting", None
                 started = time.monotonic()
                 connected, exc = await self._connect(srv, runner)
                 if runner.stopping or srv.runner is not runner:
                     return
                 lasted = time.monotonic() - started if connected else None
                 retry, delay = False, 0.0
-                if exc is None and connected:
+                if srv.auth_status is not None:
+                    message = await self._refused(srv)
+                    if runner.stopping or srv.runner is not runner:
+                        return
+                elif exc is None and connected:
                     message = ("The server stopped unexpectedly." if srv.transport == "stdio"
                                else "The connection to the server was lost.")
                 else:
@@ -711,10 +769,10 @@ class McpManager:
                     else:
                         failures = 0 if lasted and lasted >= HEALTHY_AFTER else failures + 1
                         retry, delay = True, RETRY_DELAYS[min(failures, len(RETRY_DELAYS)) - 1] if failures else 1.0
-                        message += f" Simpld will try again in {delay:g} second{'' if delay == 1 else 's'}."
+                        message += " Simpld will try again by itself."
                 if srv.transport == "stdio" and (tail := _tail(self._log_path(srv))):
                     message += f"\n\nWhat the server said:\n{tail}"
-                srv.error = clean_text(redact_urls(message), ERROR_CHARS)
+                srv.error, srv.retrying = clean_text(redact_urls(message), ERROR_CHARS), retry
                 if not retry:
                     await anyio.sleep_forever()   # until reconnect, a config change, or close
                 await anyio.sleep(delay)
@@ -722,12 +780,45 @@ class McpManager:
     def _log_path(self, srv: _Server) -> Path:
         return Path(config.MODEL_DIR) / "mcp-logs" / f"{srv.name}.log"
 
+    async def _refused(self, srv: _Server) -> str:
+        """The server wants a sign-in or a key: work out which, and say so."""
+        status, saved = srv.auth_status, self.sign_ins.get(srv.name, srv.fields.get("url"))
+        own = not srv.has_key
+        srv.offers_sign_in = False
+        if own:
+            srv.offers_sign_in = bool(saved or (srv.fields.get("oauth") or {}).get("clientId"))
+            if not srv.offers_sign_in:
+                timeout = httpx2.Timeout(mcp_auth.REQUEST_TIMEOUT)
+                async with create_mcp_http_client(timeout=timeout) as client:
+                    with anyio.move_on_after(REMOTE_CONNECT_TIMEOUT):
+                        srv.offers_sign_in = await mcp_auth.offers_sign_in(client, srv.fields["url"], srv.challenge)
+        srv.state = "needs_auth"
+        if srv.more_scope is not None and own:
+            return f"{srv.host} needs more access than your sign-in gives. Sign in again to allow it."
+        if status == 403:
+            return (f"{srv.host} didn't let your account in. Sign in with another one, or ask whoever runs it for access."
+                    if saved and saved.signed_in else f"{srv.host} refused the connection. Check that your account or key is allowed to use it.")
+        if saved and saved.expired:
+            return f"Your sign-in to {srv.host} has ended. Sign in again to keep using it."
+        if srv.offers_sign_in:
+            return f"Sign in to {srv.host} to use this connector."
+        if srv.fields.get("headers"):
+            return f"{srv.host} didn't accept the key. Check it, or paste a new one."
+        return f"{srv.host} needs a key. Paste the one it gave you."
+
     def _describe(self, srv: _Server, exc: BaseException | None, connected: bool) -> str:
         exc = _leaf(exc) if exc is not None else None
-        if srv.auth_status in (401, 403) or (isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code in (401, 403)):
-            srv.state = "needs_auth"
-            return ("This server needs you to sign in. Add its API key or token under headers "
-                    "(for example Authorization: Bearer <key>), then reconnect.")
+        if srv.auth is not None and srv.auth.service_down:
+            return f"Simpld couldn't renew your sign-in, because the sign-in service for {srv.host} isn't answering."
+        status = srv.auth.status if srv.auth is not None else 200
+        if status >= 400 and isinstance(exc, (MCPError, httpx2.HTTPStatusError)):
+            if status in (404, 405, 410):
+                return f"There's no connector at that address on {srv.host} (HTTP {status}). Check the address under Edit."
+            if status == 429:
+                return f"{srv.host} says there were too many requests (HTTP 429)."
+            if status >= 500:
+                return f"{srv.host} is having trouble right now (HTTP {status})."
+            return f"{srv.host} answered with an error (HTTP {status}). Check the address under Edit."
         if isinstance(exc, FileNotFoundError) and str(exc).startswith("Simpld"):
             return str(exc)
         if isinstance(exc, TimeoutError):
@@ -753,6 +844,7 @@ class McpManager:
     async def _connect(self, srv: _Server, runner: _Runner) -> tuple[bool, BaseException | None]:
         """Run one connection until it drops. Returns (was connected, error)."""
         srv.signal, srv.dropped, srv.relist, srv.auth_status = anyio.Event(), False, False, None
+        srv.challenge, srv.more_scope, srv.auth = None, None, None
         stdio = srv.transport == "stdio"
         connected, mine = False, None
         if stdio:
@@ -785,6 +877,7 @@ class McpManager:
                     self._rename()
                     srv.client = mine = client
                     srv.state, srv.error, connected = "connected", None, True
+                    srv.retrying, srv.auth_status, srv.sign_in_error = False, None, None
                     log.info("MCP server %s connected with %d tools", srv.name, len(srv.tools))
                     await self._serve(srv, client)
             if deadline.cancelled_caught and not connected:
@@ -833,9 +926,18 @@ class McpManager:
         entry = srv.entry
         headers = dict(entry.get("headers") or {})
 
-        async def remember_status(response):
-            if response.status_code in (401, 403):
-                srv.auth_status = response.status_code
+        def refused(status: int, challenge: str | None, scope: str | None) -> None:
+            if srv.auth is not auth:
+                return   # an older connection winding down
+            if scope is not None:
+                srv.more_scope = scope
+            if srv.state != "connected":
+                srv.auth_status, srv.challenge = status, challenge
+            elif status == 401:   # signed out from the other end while connected
+                srv.auth_status, srv.challenge, srv.dropped = status, challenge, True
+                srv.poke()
+        saved = None if srv.has_key else self.sign_ins.get(srv.name, entry["url"])
+        auth = srv.auth = mcp_auth.ConnectionAuth(entry["url"], saved, refused)
 
         # The HTTP read timeout must outlast the per-call timeout, so a slow tool ends as a
         # REQUEST_TIMEOUT from the session (session still usable) rather than a broken stream.
@@ -843,13 +945,11 @@ class McpManager:
 
         def client_factory(headers=None, timeout=None, auth=None):
             timeout = httpx2.Timeout(REMOTE_CONNECT_TIMEOUT, read=read_timeout)
-            client = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
-            client.event_hooks = {"request": [], "response": [remember_status]}
-            return client
+            return create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
         if srv.transport == "sse":
             return sse_client(entry["url"], headers=headers, timeout=REMOTE_CONNECT_TIMEOUT, sse_read_timeout=read_timeout,
-                              httpx_client_factory=client_factory)
-        return _HttpTransport(entry["url"], client_factory(headers=headers))
+                              httpx_client_factory=client_factory, auth=auth)
+        return _HttpTransport(entry["url"], client_factory(headers=headers, auth=auth))
 
     async def _fetch_tools(self, client: Client) -> list[dict]:
         tools, seen, cursor = [], set(), None
@@ -940,8 +1040,14 @@ class McpManager:
         srv = self._get(name)
         new = {key: value for key, value in entry.items() if key not in SIMPLD_KEYS or key == "timeout"} if isinstance(entry, dict) else entry
         if isinstance(new, dict) and srv.problem is None:
-            new.update({key: srv.entry[key] for key in SIMPLD_KEYS if key != "timeout" and key in srv.entry})
-        srv.entry, srv.problem = validate_entry(name, new), None
+            new = {**{key: value for key, value in srv.entry.items() if key not in CONNECTION_KEYS}, **new}
+        new = validate_entry(name, new)
+        self._stop_sign_in(srv)
+        if any(new.get(key) != srv.fields.get(key) for key in ("url", "oauth")):
+            self._forget_sign_in(srv)
+        srv.entry, srv.problem = new, None
+        if srv.has_key:
+            self._forget_sign_in(srv)   # the key is used from now on
         srv.tools = []
         self._save()
         self._rename()
@@ -952,6 +1058,8 @@ class McpManager:
         srv = self._get(name)
         del self.servers[name]
         self._save()
+        self._stop_sign_in(srv)
+        self._forget_sign_in(srv)
         self._rename()
         self._forget(srv)
 
@@ -959,6 +1067,8 @@ class McpManager:
         srv = self._editable(name)
         srv.entry["enabled"] = bool(value)
         self._save()
+        if not value:
+            self._stop_sign_in(srv)
         runner = srv.runner
         live = (runner is not None and runner.connects and not runner.stopping
                 and runner.task is not None and not runner.task.done())
@@ -991,6 +1101,82 @@ class McpManager:
         self._restart(srv)
         return self.status_of(srv)
 
+    # -- signing in (mcp_auth.py does the work; the app opens the browser page)
+
+    def _signable(self, name: str) -> _Server:
+        srv = self._editable(name)
+        if srv.transport == "stdio":
+            raise ValueError(f"“{name}” runs on this computer, so there's nothing to sign in to.")
+        return srv
+
+    def _stop_sign_in(self, srv: _Server) -> None:
+        attempt, srv.sign_in, srv.sign_in_error = srv.sign_in, None, None
+        if attempt is not None and attempt.task is not None:
+            srv.fresh_client = True
+            attempt.task.cancel()
+
+    def _forget_sign_in(self, srv: _Server) -> None:
+        srv.fresh_client = False
+        saved = self.sign_ins.forget(srv.name)
+        if saved is not None and saved.signed_in:
+            async def tell_service():
+                async with create_mcp_http_client(timeout=httpx2.Timeout(5)) as client:
+                    with anyio.move_on_after(8):
+                        await mcp_auth.revoke(client, saved)
+            self._track(tell_service())
+
+    async def begin_sign_in(self, name: str) -> dict:
+        """Start a sign-in and return once its browser page is known, or it has failed."""
+        srv = self._signable(name)
+        if srv.has_key:
+            raise ValueError(f"“{name}” uses a key. Remove the key under Edit to sign in instead.")
+        if not srv.enabled:
+            raise ValueError(f"Turn “{name}” on first.")
+        self._stop_sign_in(srv)
+        saved = None if srv.fresh_client else self.sign_ins.get(name, srv.entry["url"])
+        challenge = srv.challenge if srv.state == "needs_auth" else None
+        attempt = srv.sign_in = mcp_auth.SignIn(name, srv.entry, srv.transport, challenge, srv.more_scope, saved)
+
+        async def go():
+            error = result = None
+            try:
+                async with create_mcp_http_client(timeout=httpx2.Timeout(mcp_auth.REQUEST_TIMEOUT)) as client:
+                    result = await attempt.run(client)
+            except mcp_auth.SignInError as exc:
+                error = exc
+                log.info("Sign-in for %s failed: %s", name, _exc_summary(exc.__cause__ or exc))
+            except Exception as exc:  # noqa: BLE001 - every failure becomes a status message
+                error = mcp_auth.SignInError("The sign-in didn't work. Try again.")
+                log.warning("Sign-in for %s failed: %s", name, _exc_summary(exc))
+            if srv.sign_in is not attempt or self.servers.get(name) is not srv:
+                return   # cancelled or replaced while it finished
+            srv.sign_in, srv.sign_in_error, srv.fresh_client = None, error, error is not None
+            if error is None:
+                if result is not None:
+                    self.sign_ins.put(name, attempt.url, result)
+                self._restart(srv)
+        attempt.task = self._track(go())
+        ready = self._track(attempt.ready.wait())
+        await asyncio.wait({ready, attempt.task}, return_when=asyncio.FIRST_COMPLETED)
+        ready.cancel()
+        if attempt.page is None:
+            await asyncio.wait({attempt.task})
+        return self.status_of(srv)
+
+    async def cancel_sign_in(self, name: str) -> dict:
+        srv = self._signable(name)
+        self._stop_sign_in(srv)
+        return self.status_of(srv)
+
+    async def sign_out(self, name: str) -> dict:
+        srv = self._signable(name)
+        self._stop_sign_in(srv)
+        self._forget_sign_in(srv)
+        srv.tools = []
+        self._rename()
+        self._restart(srv)
+        return self.status_of(srv)
+
     async def import_json(self, text: str, overwrite: bool = False) -> dict:
         incoming = parse_import(text)
         added, skipped = [], []
@@ -1008,6 +1194,11 @@ class McpManager:
                             entry[key] = old.entry[key]
             srv = _Server(name, entry)
             if old is not None:
+                self._stop_sign_in(old)
+                if any(entry.get(key) != old.fields.get(key) for key in ("url", "oauth")):
+                    self._forget_sign_in(old)
+                elif srv.has_key:
+                    self._forget_sign_in(old)
                 srv.runner = old.runner  # _restart stops the old connection first
             self.servers[name] = srv
             added.append(name)
@@ -1029,6 +1220,23 @@ class McpManager:
 
     # -- status
 
+    def _auth_status(self, srv: _Server) -> dict | None:
+        """What the page shows about signing in. Never holds a token."""
+        if srv.transport == "stdio" or srv.problem is not None:
+            return None
+        saved = None if srv.has_key else self.sign_ins.get(srv.name, srv.fields.get("url"))
+        state = ("signing_in" if srv.sign_in else "signed_in" if saved and saved.signed_in
+                 else "expired" if saved and saved.expired else "key" if srv.has_key else "signed_out")
+        error = srv.sign_in_error
+        return {
+            "state": state,
+            "url": srv.sign_in.page if srv.sign_in else None,   # the browser page, while it waits for the person
+            "error": clean_text(redact_urls(str(error)), 500) if error else None,
+            "error_kind": error.kind if error else None,
+            "can_sign_in": srv.state == "needs_auth" and srv.offers_sign_in,
+            "needs_more": srv.more_scope is not None and not srv.has_key,
+        }
+
     def status_of(self, srv: _Server) -> dict:
         entry = srv.fields
         return {
@@ -1038,6 +1246,8 @@ class McpManager:
             "enabled": srv.enabled,
             "state": srv.state,
             "error": srv.error if isinstance(srv.error, str) else None,
+            "retrying": srv.retrying,
+            "auth": self._auth_status(srv),
             "auto_approve": entry.get("autoApprove") is True,
             "server_info": srv.server_info if srv.state == "connected" else None,
             "tools": [{"name": clean_text(tool["name"], 200), "title": tool["title"], "description": tool["description"],
@@ -1184,6 +1394,12 @@ async def call_tool(srv: "_Server | None", tool: str, arguments: dict, label: st
     try:
         return await client.call_tool(tool, arguments, read_timeout_seconds=srv.timeout)
     except MCPError as exc:
+        if srv.auth_status == 401:
+            raise RuntimeError(f"{label} needs the person to sign in again, in Settings under Connectors. "
+                               "Tell them, or continue without it.") from None
+        if srv.auth is not None and srv.auth.status == 403:
+            raise RuntimeError(f"{label} didn't allow that: it needs more access than the person has given. "
+                               "Tell them, or continue without it.") from None
         if exc.code == mcp_types.REQUEST_TIMEOUT:
             raise RuntimeError(f"{tool} didn't finish within {srv.timeout:g} second{'' if srv.timeout == 1 else 's'}, "
                                "so Simpld stopped waiting.") from None
@@ -1273,6 +1489,18 @@ def router(manager: McpManager) -> APIRouter:
     @api.post("/api/mcp/servers/{name}/reconnect")
     async def reconnect_server(name: str) -> dict:
         return await call(manager.reconnect(name))
+
+    @api.post("/api/mcp/servers/{name}/sign_in")
+    async def sign_in_server(name: str) -> dict:
+        return await call(manager.begin_sign_in(name))
+
+    @api.delete("/api/mcp/servers/{name}/sign_in")
+    async def cancel_sign_in(name: str) -> dict:
+        return await call(manager.cancel_sign_in(name))
+
+    @api.post("/api/mcp/servers/{name}/sign_out")
+    async def sign_out_server(name: str) -> dict:
+        return await call(manager.sign_out(name))
 
     @api.post("/api/mcp/import")
     async def import_servers(body: ImportBody) -> dict:

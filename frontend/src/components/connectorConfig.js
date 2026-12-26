@@ -1,57 +1,4 @@
-// Popular connectors offered in the "Add a connector" dialog and on the empty
-// Connectors page. Each one asks only for what it needs (`fields`) and turns
-// the answers into the config the backend stores (`config`).
-// Every package and address here was checked before it was listed
-// (`npm view <package> version`; the GitHub address answers 401 without a key).
-// Only add entries you have checked the same way.
-export const popularConnectors = [
-  {
-    id: 'files',
-    name: 'files',
-    title: 'Files in a folder',
-    blurb: 'Read, search and tidy the files in one folder you choose.',
-    icon: 'folder',
-    needsNode: true,
-    fields: [{ key: 'folder', kind: 'folder', label: 'Which folder?', hint: 'The AI can only see inside this folder and the folders in it.' }],
-    config: ({ folder }) => ({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', folder.trim()] }),
-  },
-  {
-    id: 'memory',
-    name: 'memory',
-    title: 'Memory that lasts between chats',
-    blurb: 'Lets the AI remember things you tell it, from one chat to the next.',
-    icon: 'memory',
-    needsNode: true,
-    fields: [],
-    config: () => ({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] }),
-  },
-  {
-    id: 'context7',
-    name: 'context7',
-    title: 'Up-to-date docs for code libraries',
-    blurb: 'Looks up current documentation when the AI writes code.',
-    icon: 'docs',
-    needsNode: true,
-    fields: [],
-    config: () => ({ command: 'npx', args: ['-y', '@upstash/context7-mcp'] }),
-  },
-  {
-    id: 'github',
-    name: 'github',
-    title: 'GitHub',
-    blurb: 'Work with your repositories, issues and pull requests.',
-    icon: 'branch',
-    needsNode: false,
-    fields: [{
-      key: 'token',
-      kind: 'secret',
-      label: 'Personal access token',
-      hint: 'Make one on GitHub, then paste it here. It stays on this computer.',
-      link: { href: 'https://github.com/settings/personal-access-tokens', text: 'Make a token on GitHub' },
-    }],
-    config: ({ token }) => ({ type: 'http', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: `Bearer ${token.trim()}` } }),
-  },
-];
+// Reading and writing a connector's settings (the entries of mcp.json).
 
 // Split "npx -y 'my pkg' --flag" the way a shell would, so people can paste a
 // command as they found it. A backslash only escapes a quote or a space, which
@@ -103,6 +50,7 @@ export function readConfig(server) {
     cwd: text(config.cwd),
     url: text(config.url),
     headers: stringMap(config.headers),
+    oauth: config.oauth && typeof config.oauth === 'object' && !Array.isArray(config.oauth) ? config.oauth : {},
     timeout: typeof config.timeout === 'number' && config.timeout > 0 ? config.timeout : undefined,
   };
 }
@@ -134,7 +82,9 @@ export function nameForCommand(text) {
 
 export function nameForUrl(text) {
   try {
-    const host = new URL(text.trim()).hostname.replace(/^(www|api|mcp)\./, '');
+    const { hostname } = new URL(text.trim());
+    if (hostname === 'localhost' || /^[\d.]+$|^\[/.test(hostname)) return 'local'; // an address of numbers is no name
+    const host = hostname.replace(/^(www|api|mcp)\./, '');
     return host.split('.')[0] ?? '';
   } catch { return ''; }
 }
@@ -142,4 +92,20 @@ export function nameForUrl(text) {
 export function hostOf(url) {
   if (typeof url !== 'string' || !url) return 'a web address';
   try { return new URL(url).host; } catch { return url; }
+}
+
+export const whereOf = (server) => (server.transport === 'stdio' ? 'runs on this computer' : hostOf(readConfig(server).url));
+
+// Most services take their key as "Authorization: Bearer <key>". The form asks
+// for just the key; any other kind of Authorization header stays a header.
+export function splitKey(headers) {
+  const name = Object.keys(headers).find((item) => item.toLowerCase() === 'authorization');
+  const match = name && /^Bearer\s+(.+)$/i.exec(headers[name].trim());
+  if (!match) return { key: '', headers };
+  const { [name]: _, ...rest } = headers;
+  return { key: match[1], headers: rest };
+}
+export function joinKey(key, headers) {
+  const bare = key.trim().replace(/^(Authorization:\s*)?Bearer\s+/i, '');
+  return bare ? { ...headers, Authorization: `Bearer ${bare}` } : headers;
 }

@@ -111,6 +111,12 @@ class ConfigTest(TempHome, unittest.TestCase):
         bare = mcp_servers.parse_import(json.dumps({"fs": {"command": "npx", "args": ["-y", "x"]}}))
         self.assertEqual(list(wrapped), ["git-hub"])
         self.assertEqual(bare["fs"]["args"], ["-y", "x"])
+        for text, name in (('{"servers": {"notes": {"url": "https://x.test"}}}', "notes"),      # VS Code's word for it
+                           ('"notes": {"command": "npx"},', "notes"),                          # without the outer braces
+                           ('{"command": "npx", "args": ["-y", "@a/notes@1.2"]}', "notes"),    # without a name
+                           ('{"url": "https://mcp.notes.test/mcp"}', "notes")):
+            with self.subTest(text=text):
+                self.assertEqual(list(mcp_servers.parse_import(text)), [name])
         for text in ("nope", "[]", "{}", json.dumps({"a": {"command": 1}})):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 mcp_servers.parse_import(text)
@@ -498,7 +504,8 @@ class RemoteTest(TempHome, unittest.IsolatedAsyncioTestCase):
         await manager.add("web", {"url": url})
         await wait_for(lambda: state(manager, "web") != "connecting", message="web to settle")
         self.assertEqual(state(manager, "web"), "needs_auth")
-        self.assertIn("headers", manager.servers["web"].error)
+        self.assertIn("needs a key", manager.servers["web"].error)
+        self.assertFalse(manager.status()["servers"][0]["auth"]["can_sign_in"])  # it offers no sign-in
 
         await manager.replace("web", {"type": "http", "url": url, "headers": {"Authorization": "Bearer secret"}})
         await manager.add("events", {"type": "sse", "url": f"http://127.0.0.1:{self.sse_port}/sse",

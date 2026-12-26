@@ -11,7 +11,7 @@ Simpld-Desktop/
                     llama-server), hardware.py,
                     download.py, requirements.txt,
                     tool_chat.py + toolbox.py (agent loop and its tools),
-                    skills.py (Agent Skills), mcp_servers.py (MCP connectors)
+                    skills.py (Agent Skills), mcp_servers.py (MCP connectors), mcp_auth.py (their sign-in)
     test_store.py   SQLite store tests (15 tests)
   backend_main.py   PyInstaller entry point (freezes backend/ to an exe)
   frontend/         React + Vite app (src/, public/fonts/, dist/ after build)
@@ -109,8 +109,7 @@ stale notes as it goes.
 
 ## Skills and connectors
 
-**Skills** and **Connectors** each have their own page in the sidebar, and a tools
-menu under the message box.
+**Skills** and **Connectors** each have their own page in Settings.
 
 A skill is a folder with a `SKILL.md` ([Agent Skills](https://agentskills.io) format):
 instructions the AI loads when a job calls for them, plus any files they mention.
@@ -130,8 +129,16 @@ servers) whose tools the AI can call. They are saved in `~/.simpld/mcp.json` in 
 same `{"mcpServers": {...}}` shape other MCP apps use, so a config from a server's
 documentation can be pasted in. Simpld asks before each connector tool runs unless
 you choose **Always allow** for that tool or connector, or use the allow-everything
-mode. Remote servers authenticate with headers (an API key or token); OAuth sign-in
-is not supported yet. Connectors started with `npx` or `uvx` need Node.js or uv on
+mode.
+
+A web connector that needs an account shows a **Sign in** button. It opens the service's
+own page in your browser (OAuth with PKCE), and Simpld renews the sign-in until you press
+**Sign out**. The sign-in is kept in `~/.simpld/mcp-auth.json`, apart from the settings:
+encrypted for your Windows account on Windows, and readable only by your user on macOS and
+Linux. A service that gives out keys instead takes one in the connector's **Key** field. One
+that makes you register an app first takes its client ID under **More options**.
+
+Connectors started with `npx` or `uvx` need Node.js or uv on
 the computer. Each server's log is in `~/.simpld/mcp-logs/`.
 
 ## Dev
@@ -184,7 +191,7 @@ Replies have no output token limit beyond the model's context size.
 - `GET /api/skills`, `GET /api/skills/search?q=`, `POST /api/skills/install`, `…/inspect`, `…/update`, `…/create`,
   `GET|DELETE /api/skills/{id}`, `PUT /api/skills/{id}/enabled`
 - `GET /api/mcp`, `POST /api/mcp/servers`, `PUT|DELETE /api/mcp/servers/{name}`, `…/enabled`, `…/auto_approve`,
-  `…/tools/{tool}`, `…/reconnect`, `POST /api/mcp/import`
+  `…/tools/{tool}`, `…/reconnect`, `POST|DELETE …/sign_in`, `POST …/sign_out`, `POST /api/mcp/import`
 
 The Tauri shell provides the folder picker, opening files, keep awake and the update check
 (it tells you about a newer GitHub release; downloading it is up to you). The window draws its

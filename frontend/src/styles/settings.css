@@ -81,6 +81,9 @@ label.set-row:hover, .set-row:has(> .set-row-main):hover { background: var(--hov
 .conn-body > .set-list { margin-bottom: 4px; }
 .conn-body > .label { margin-top: 14px; }
 .conn-body .set-row-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.conn-body > .set-list + .set-list { margin-top: 0; }
+.conn-output { flex: 1 1 100%; }
+.conn-output .code-block { max-height: 10rem; margin-top: 8px; }
 .conn-foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
 .conn-foot .disclosure { flex: 1 1 14rem; min-width: 0; padding-top: 5px; }
 .conn-foot .disclosure-body { gap: 2px; padding-top: 8px; }
@@ -93,4 +96,5 @@ label.set-row:hover, .set-row:has(> .set-row-main):hover { background: var(--hov
   .settings-nav-item svg { display: none; }
   .settings-head { padding: 16px 12px 14px 20px; }
   .settings-body { padding-inline: 20px; }
+  .conn-foot .disclosure { flex-basis: 100%; }
 }

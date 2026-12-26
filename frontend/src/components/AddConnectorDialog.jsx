@@ -1,24 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, desktop } from '../api.js';
+import { api } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
 import Modal from './Modal.jsx';
-import { Gallery } from './ConnectorBits.jsx';
-import { freeName, joinArgs, nameForCommand, nameForUrl, popularConnectors, readConfig, splitArgs } from './connectorCatalog.js';
-import { CHEVRON, CLOSE, FOLDER, GLOBE, PASTE, TERMINAL } from './icons.jsx';
+import { freeName, joinArgs, joinKey, nameForCommand, nameForUrl, readConfig, splitArgs, splitKey } from './connectorConfig.js';
+import { CHEVRON, CLOSE, GLOBE, PASTE, TERMINAL } from './icons.jsx';
 
 const nameRule = /^[A-Za-z0-9_-]{1,32}$/;
 const rowsFrom = (map = {}) => Object.entries(map).map(([key, value]) => ({ key, value: String(value), show: false }));
 const mapFrom = (rows) => Object.fromEntries(rows.filter((row) => row.key.trim()).map((row) => [row.key.trim(), row.value]));
 const SAFETY = 'A connector on this computer is a program that runs with your access to your files and accounts. Only add ones you trust.';
-const NODE_LINK = 'https://nodejs.org/en/download';
+// Where the browser returns to when a connector has its own client ID (CALLBACK_PORT in backend/mcp_auth.py).
+const CALLBACK_PORT = 47823;
 
-const CUSTOM = [
+const KINDS = [
+  { step: 'remote', icon: GLOBE, title: 'A web address', hint: 'For a service that runs online. You can sign in after adding it.' },
   { step: 'stdio', icon: TERMINAL, title: 'A program on this computer', hint: 'Paste the command from its instructions.' },
-  { step: 'remote', icon: GLOBE, title: 'A web address', hint: 'For connectors that run online.' },
   { step: 'paste', icon: PASTE, title: 'Paste a config', hint: 'Setup text copied from another AI app or a website.' },
 ];
 
-const blankForm = { name: '', nameTouched: false, command: '', env: [], cwd: '', url: '', headers: [], sse: false, timeout: undefined, values: {} };
+const blankForm = { name: '', nameTouched: false, command: '', env: [], cwd: '', url: '', key: '', showKey: false, headers: [], sse: false, oauth: {}, timeout: undefined };
 
 function formFor(server) {
   const config = readConfig(server);
@@ -26,7 +26,8 @@ function formFor(server) {
   if (server.transport === 'stdio') {
     return { ...base, command: joinArgs(config.command ? [config.command, ...config.args] : config.args), env: rowsFrom(config.env), cwd: config.cwd };
   }
-  return { ...base, url: config.url, headers: rowsFrom(config.headers), sse: server.transport === 'sse' };
+  const { key, headers } = splitKey(config.headers);
+  return { ...base, url: config.url, key, headers: rowsFrom(headers), sse: server.transport === 'sse', oauth: config.oauth };
 }
 
 function PairRows({ label, rows, onChange, keyHint, valueHint, addLabel }) {
@@ -60,24 +61,17 @@ function NameField({ value, onChange, disabled, hint }) {
   );
 }
 
-function NodeNote() {
-  return <p className="field-hint">Needs Node.js on this computer. <a href={NODE_LINK} target="_blank" rel="noreferrer">Get Node.js</a></p>;
-}
-
-export default function AddConnectorDialog({ taken, editing, start, onClose, onSaved, onImported }) {
+export default function AddConnectorDialog({ taken, editing, start, focus, onClose, onSaved, onImported }) {
   const mounted = useMounted();
-  const initialPopular = typeof start === 'string' && start.startsWith('popular:') ? popularConnectors.find((item) => `popular:${item.id}` === start) : null;
-  const [step, setStep] = useState(editing ? (editing.transport === 'stdio' ? 'stdio' : 'remote') : initialPopular ? 'popular' : ['stdio', 'remote', 'paste'].includes(start) ? start : 'choose');
-  const [popular, setPopular] = useState(initialPopular);
-  const [form, setFormState] = useState(() => (editing ? formFor(editing)
-    : initialPopular ? { ...blankForm, name: freeName(initialPopular.name, taken), nameTouched: true } : blankForm));
+  const focusKey = focus === 'key';
+  const [step, setStep] = useState(editing ? (editing.transport === 'stdio' ? 'stdio' : 'remote') : ['stdio', 'remote', 'paste'].includes(start) ? start : 'choose');
+  const [form, setFormState] = useState(() => (editing ? formFor(editing) : blankForm));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [paste, setPaste] = useState({ text: '', overwrite: false, result: null });
   const firstStep = useRef(true);
 
   const set = (patch) => { setFormState((current) => ({ ...current, ...patch })); setError(''); };
-  const setValue = (key, value) => { setFormState((current) => ({ ...current, values: { ...current.values, [key]: value } })); setError(''); };
 
   // A new step's first field gets focus, as if the dialog had just opened.
   useEffect(() => {
@@ -88,10 +82,9 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
     target?.focus();
   }, [step]);
 
-  function go(next, item = null) {
+  function go(next) {
     setError('');
-    setPopular(item);
-    setFormState({ ...blankForm, name: item ? freeName(item.name, taken) : '', nameTouched: !!item });
+    setFormState(blankForm);
     setStep(next);
   }
 
@@ -100,17 +93,10 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
   const name = form.nameTouched ? form.name : (suggested ? freeName(suggested, taken) : '');
 
   function buildConfig() {
-    if (step === 'popular') {
-      for (const field of popular.fields) {
-        if (!(form.values[field.key] ?? '').trim()) {
-          return { error: field.kind === 'folder' ? 'Choose the folder it can use.' : `Paste your ${field.label.toLowerCase()}.` };
-        }
-      }
-      return { config: popular.config(Object.fromEntries(popular.fields.map((field) => [field.key, form.values[field.key] ?? '']))) };
-    }
     if (step === 'stdio') {
       const { args, error: splitError } = splitArgs(form.command.trim());
       if (splitError) return { error: splitError };
+      if (/^https?:\/\//i.test(args[0] ?? '')) return { error: editing ? 'That’s a web address, not a command. Add it as a new connector instead.' : 'That’s a web address, not a command. Go back and pick “A web address”.' };
       if (!args.length) return { error: 'Paste the command that starts the connector.' };
       const env = mapFrom(form.env);
       return { config: { command: args[0], args: args.slice(1), ...(Object.keys(env).length ? { env } : {}), ...(form.cwd.trim() ? { cwd: form.cwd.trim() } : {}), ...(form.timeout ? { timeout: form.timeout } : {}) } };
@@ -118,8 +104,10 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
     let parsed;
     try { parsed = new URL(form.url.trim()); } catch { return { error: 'Type the full web address, starting with https://.' }; }
     if (!/^https?:$/.test(parsed.protocol)) return { error: 'The address should start with https://.' };
-    const headers = mapFrom(form.headers);
-    return { config: { type: form.sse ? 'sse' : 'http', url: form.url.trim(), ...(Object.keys(headers).length ? { headers } : {}), ...(form.timeout ? { timeout: form.timeout } : {}) } };
+    const headers = joinKey(form.key, mapFrom(form.headers));
+    const oauth = Object.fromEntries(Object.entries(form.oauth).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value]).filter(([, value]) => value !== ''));
+    if (oauth.clientSecret && !oauth.clientId) return { error: 'Fill in the client ID that goes with the client secret.' };
+    return { config: { type: form.sse ? 'sse' : 'http', url: form.url.trim(), ...(Object.keys(headers).length ? { headers } : {}), ...(Object.keys(oauth).length ? { oauth } : {}), ...(form.timeout ? { timeout: form.timeout } : {}) } };
   }
 
   async function save(event) {
@@ -162,22 +150,9 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
     }
   }
 
-  async function chooseFolder(key) {
-    try {
-      const path = await desktop.openFolder();
-      if (path && mounted.current) setValue(key, path);
-    } catch (err) {
-      if (mounted.current) setError(err.message);
-    }
-  }
-
-  const title = editing ? `Edit ${editing.name}` : step === 'popular' ? popular.title : CUSTOM.find((item) => item.step === step)?.title ?? 'Add a connector';
-  const subtitle = step === 'popular' ? popular.blurb : step === 'choose' ? 'Pick one to set up. Nothing runs until you press Add.' : null;
-  const local = step === 'stdio' || step === 'paste' || (step === 'popular' && popular.needsNode);
-  const preview = step === 'popular' && (() => {
-    const config = popular.config(Object.fromEntries(popular.fields.map((field) => [field.key, form.values[field.key] || (field.kind === 'folder' ? '<folder>' : '<token>')])));
-    return config.url ? `${config.url}` : joinArgs([config.command, ...config.args]);
-  })();
+  const title = editing ? `Edit ${editing.name}` : KINDS.find((item) => item.step === step)?.title ?? 'Add a connector';
+  const subtitle = step === 'choose' ? 'What did its instructions give you?' : null;
+  const local = step === 'stdio' || step === 'paste';
   const result = paste.result;
 
   let footer = null;
@@ -199,7 +174,6 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
 
   return (
     <Modal
-      className={step === 'choose' ? 'is-wide' : ''}
       labelId="add-connector-title"
       title={title}
       subtitle={subtitle}
@@ -208,57 +182,17 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
       footer={footer}
     >
       {step === 'choose' && (
-        <div>
-          <h3 className="label">Popular</h3>
-          <Gallery taken={taken} onPick={(item) => go('popular', item)} />
-          <h3 className="label">Or set one up yourself</h3>
-          <ul className="rows">
-            {CUSTOM.map((item) => (
-              <li key={item.step}>
-                <button type="button" className="row" onClick={() => go(item.step)}>
-                  {item.icon}
-                  <span className="row-text"><span className="row-title">{item.title}</span><span className="row-desc">{item.hint}</span></span>
-                  {CHEVRON}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {step === 'popular' && (
-        <form className="form" onSubmit={save}>
-          {popular.fields.length === 0 && (
-            <p className="notice">There’s nothing to fill in. Press Add and Simpld will start it.</p>
-          )}
-          {popular.fields.map((field, index) => (
-            <div key={field.key} className="field">
-              <label className="field-label" htmlFor={`popular-${field.key}`}>{field.label}</label>
-              <div className="field-row">
-                <input id={`popular-${field.key}`} className={`text-input${field.kind === 'folder' ? ' mono' : ''}`} data-autofocus={index === 0 ? '' : undefined}
-                  type={field.kind === 'secret' ? 'password' : 'text'} value={form.values[field.key] ?? ''} onChange={(event) => setValue(field.key, event.target.value)}
-                  placeholder={field.kind === 'folder' ? 'C:\\Users\\you\\Documents' : 'Paste it here'} autoComplete="off" spellCheck={false} aria-describedby={`popular-${field.key}-hint`} />
-                {field.kind === 'folder' && desktop.isApp && <button type="button" className="btn" onClick={() => chooseFolder(field.key)}>{FOLDER}Choose folder</button>}
-              </div>
-              <span className="field-hint" id={`popular-${field.key}-hint`}>
-                {field.hint}{field.link && <> <a href={field.link.href} target="_blank" rel="noreferrer">{field.link.text}</a></>}
-              </span>
-            </div>
+        <ul className="rows">
+          {KINDS.map((item) => (
+            <li key={item.step}>
+              <button type="button" className="row" onClick={() => go(item.step)}>
+                {item.icon}
+                <span className="row-text"><span className="row-title">{item.title}</span><span className="row-desc">{item.hint}</span></span>
+                {CHEVRON}
+              </button>
+            </li>
           ))}
-          {popular.needsNode && <NodeNote />}
-          <details className="disclosure" open={/name/i.test(error) || undefined}>
-            <summary>Technical details</summary>
-            <div className="disclosure-body">
-              <NameField value={form.name} onChange={(value) => set({ name: value, nameTouched: true })} />
-              <div className="field">
-                <span className="field-label">{popular.needsNode ? 'Command it runs' : 'Address'}</span>
-                <code className="code-block code-line">{preview}</code>
-              </div>
-            </div>
-          </details>
-          {error && <div className="notice is-bad" role="alert">{error}</div>}
-          <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
-        </form>
+        </ul>
       )}
 
       {step === 'stdio' && (
@@ -289,14 +223,33 @@ export default function AddConnectorDialog({ taken, editing, start, onClose, onS
         <form className="form" onSubmit={save}>
           <div className="field">
             <label className="field-label" htmlFor="connector-url">Web address</label>
-            <input id="connector-url" className="text-input mono" data-autofocus type="url" placeholder="https://example.com/mcp" value={form.url}
+            <input id="connector-url" className="text-input mono" data-autofocus={focusKey ? undefined : ''} type="url" placeholder="https://example.com/mcp" value={form.url}
               onChange={(event) => set({ url: event.target.value })} autoComplete="off" spellCheck={false} />
           </div>
+          <div className="field">
+            <label className="field-label" htmlFor="connector-key">Key, if you have one</label>
+            <div className="field-row"><span className="secret-input">
+              <input id="connector-key" className="text-input mono" data-autofocus={focusKey ? '' : undefined} type={form.showKey ? 'text' : 'password'} value={form.key}
+                onChange={(event) => set({ key: event.target.value })} autoComplete="off" spellCheck={false} aria-describedby="connector-key-hint" />
+              <button type="button" className="link-btn" aria-pressed={form.showKey} aria-label={form.showKey ? 'Hide key' : 'Show key'} onClick={() => set({ showKey: !form.showKey })}>{form.showKey ? 'Hide' : 'Show'}</button>
+            </span></div>
+            <span className="field-hint" id="connector-key-hint">Only if the service gave you an API key or token. Leave it empty to sign in with your browser.</span>
+          </div>
           <NameField value={name} disabled={!!editing} onChange={(value) => set({ name: value, nameTouched: true })} hint={editing ? 'The name can’t be changed. Remove it and add it again to rename it.' : undefined} />
-          <details className="disclosure" open={form.headers.length > 0 || form.sse || undefined}>
+          <details className="disclosure" open={form.headers.length > 0 || form.sse || !!form.oauth.clientId || focus === 'client' || undefined}>
             <summary>More options</summary>
             <div className="disclosure-body">
-              <PairRows label="Headers, such as a key" rows={form.headers} onChange={(headers) => set({ headers })} keyHint="Authorization" valueHint="Bearer …" addLabel="Add a header" />
+              <PairRows label="Extra headers" rows={form.headers} onChange={(headers) => set({ headers })} keyHint="Name" valueHint="value" addLabel="Add a header" />
+              <div className="field">
+                <span className="field-label">Your own client ID</span>
+                <div className="field-row">
+                  <input className="text-input mono" aria-label="Client ID" data-autofocus={focus === 'client' ? '' : undefined} placeholder="Client ID" value={typeof form.oauth.clientId === 'string' ? form.oauth.clientId : ''}
+                    onChange={(event) => set({ oauth: { ...form.oauth, clientId: event.target.value } })} autoComplete="off" spellCheck={false} aria-describedby="connector-client-hint" />
+                  <input className="text-input mono" aria-label="Client secret, if it has one" placeholder="Client secret, if it has one" type="password" value={typeof form.oauth.clientSecret === 'string' ? form.oauth.clientSecret : ''}
+                    onChange={(event) => set({ oauth: { ...form.oauth, clientSecret: event.target.value } })} autoComplete="off" spellCheck={false} />
+                </div>
+                <span className="field-hint" id="connector-client-hint">Only for services that make you register an app before signing in. Give them this address to return to: <code>http://127.0.0.1:{form.oauth.callbackPort || CALLBACK_PORT}/callback</code></span>
+              </div>
               <label className="check-row">
                 <input type="checkbox" checked={form.sse} onChange={(event) => set({ sse: event.target.checked })} />
                 <span>It uses the older connection type (SSE)</span>

@@ -148,7 +148,16 @@ a tool before the model answers, written into `tool_history` like a model call) 
   started in `app.py`'s lifespan. Config is `~/.simpld/mcp.json` (`mcpServers`, plus Simpld's `enabled`,
   `autoApprove`, `disabledTools`, `timeout` keys). Tools reach the model as `mcp__<server>__<tool>`
   within `MCP_TOOL_BUDGET` characters of schemas. Approval reads only the person's config, never
-  anything a server sent. Tools only: no resources, prompts, sampling or OAuth.
+  anything a server sent. Tools only: no resources, prompts or sampling. An edit (`replace`) swaps only
+  `CONNECTION_KEYS`, so other hand-written keys in an entry survive.
+- `backend/mcp_auth.py`: signing in to remote servers (OAuth), over the SDK's `OAuthClientProvider`. A connection
+  never opens a browser: `ConnectionAuth` only adds and renews the saved token, and a refusal puts the server in
+  `needs_auth`. `SignIn` runs when the person presses Sign in (`POST …/sign_in` answers once `auth.url` is known; the
+  page opens it; a one-page listener on 127.0.0.1 takes the answer, matched by `state`). Tokens are in
+  `~/.simpld/mcp-auth.json` (DPAPI on Windows, mode 0600 elsewhere), bound to the connector's address, and must never
+  reach mcp.json, `status_of`, logs or the model: `local_tools.file_path` refuses that file. An `Authorization` header in
+  the entry wins over signing in. An `oauth` key (`clientId`, `clientSecret`, `callbackPort`, `scopes`) is for services
+  without client registration. `backend/tests/testdata/mcp_oauth_server.py PORT` is a test server to try it by hand.
 - Skills carry a `group` (`skills._group`: their lock-file source, or the package a linked skill lives in);
   `PUT /api/skills/enabled` switches many at once. `frontend/src/components/skillGroups.js` groups two or
   more for the Skills page and the Tools menu.
@@ -166,7 +175,7 @@ lights at its left; the platform is always passed, as its own detection calls a 
 
 **Persistence.** Everything lives under `SIMPLD_MODEL_DIR` (default `~/.simpld`): model weights (one folder
 per model id), `conversations.db` (SQLite via `backend/store.py`: projects, conversations, messages,
-settings), `workspace/`, `mcp.json`, `mcp-logs/`, and the server logs. Skills live outside it, in the
+settings), `workspace/`, `mcp.json`, `mcp-auth.json`, `mcp-logs/`, and the server logs. Skills live outside it, in the
 `.agents/skills` folders above. Downloads (`backend/download.py`) resume per shard and keep
 finished shards when a later one fails.
 

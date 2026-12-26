@@ -123,27 +123,10 @@ export const CHEVRON = (
   </svg>
 );
 
-/* Connectors gallery: memory (a bookmark), docs (stacked pages), link, paste. */
+/* Memory: a bookmark. */
 export const MEMORY = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M6 3h12v18l-6-4-6 4Z" />
-  </svg>
-);
-
-export const DOCS = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M8 3h9a2 2 0 0 1 2 2v12" />
-    <path d="M5 7h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5Z" />
-    <path d="M8 12h5M8 16h3" />
-  </svg>
-);
-
-export const BRANCH = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="6" cy="5" r="2" />
-    <circle cx="6" cy="19" r="2" />
-    <circle cx="18" cy="7" r="2" />
-    <path d="M6 7v10M18 9c0 5-6 4-11 8.5" />
   </svg>
 );
 

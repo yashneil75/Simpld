@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { api, desktop } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
 import AddConnectorDialog from './AddConnectorDialog.jsx';
-import { statusOf, whereOf } from './ConnectorBits.jsx';
-import { joinArgs, readConfig } from './connectorCatalog.js';
+import { hostOf, joinArgs, readConfig, whereOf } from './connectorConfig.js';
 import { HeaderActions, Row } from './SettingsBits.jsx';
 import { BIN, CHEVRON, EDIT, PLUS } from './icons.jsx';
 
@@ -14,18 +13,37 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 // beside it but never instead of it: a connector can title anything anything.
 export const toolName = (tool) => String(tool.name ?? '').replaceAll('_', ' ');
 
+// A connector's state as one line under its name, and the tone of that line.
 function summary(server) {
   const tools = toolsOf(server);
   const on = tools.filter((tool) => tool.enabled).length;
-  const where = whereOf(server);
-  switch (server.state) {
-    case 'connected': return `${on === tools.length ? plural(tools.length, 'tool') : `${on} of ${plural(tools.length, 'tool')} on`} · ${where}`;
-    case 'connecting': return `Connecting… · ${where}`;
-    case 'failed': return `Couldn’t connect · ${where}`;
-    case 'needs_auth': return `Needs a key · ${where}`;
-    case 'disabled': return `Off · ${where}`;
-    default: return where;
-  }
+  const [tone, text] = (() => {
+    if (server.auth?.state === 'signing_in') return ['busy', 'Waiting for your browser'];
+    switch (server.state) {
+      case 'connected':
+        if (server.auth?.needs_more) return ['warn', 'Needs more access'];
+        return ['ok', on === tools.length ? plural(tools.length, 'tool') : `${on} of ${plural(tools.length, 'tool')} on`];
+      case 'connecting': return ['busy', 'Connecting…'];
+      case 'failed': return ['bad', server.retrying ? 'Couldn’t connect, trying again' : 'Couldn’t connect'];
+      case 'needs_auth':
+        if (server.auth?.state === 'expired') return ['warn', 'Sign in again'];
+        if (server.auth?.can_sign_in) return ['warn', 'Not signed in'];
+        return ['warn', server.auth?.state === 'key' ? 'The key wasn’t accepted' : 'Needs a key'];
+      case 'disabled': return ['off', 'Off'];
+      default: return ['off', ''];
+    }
+  })();
+  return { tone, text: [text, whereOf(server)].filter(Boolean).join(' · ') };
+}
+
+// What went wrong in plain words, then whatever the program itself printed.
+function Problem({ text }) {
+  const [first, ...rest] = String(text ?? '').split('\n\n');
+  const output = rest.join('\n\n').replace(/^What the server said:\n/, '');
+  return <>
+    <span className="notice-text">{first}</span>
+    {output && <details className="disclosure conn-output"><summary>What it said</summary><pre className="code-block">{output}</pre></details>}
+  </>;
 }
 
 function ToolRow({ server, tool, onChange }) {
@@ -47,14 +65,20 @@ function ToolRow({ server, tool, onChange }) {
   );
 }
 
-function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying, onEnable, onAutoApprove, onTool, onRetry, onEdit, onRemove }) {
-  const status = statusOf(server);
+function ConnectorRow({ server, configPath, open, onToggleOpen, error, busy, onEnable, onAutoApprove, onTool, onRetry, onSignIn, onCancelSignIn, onSignOut, onEdit, onRemove }) {
+  const status = summary(server);
   const tools = toolsOf(server);
   const config = readConfig(server);
   const bodyId = `conn-body-${server.name}`;
   const omitted = tools.filter((tool) => tool.omitted && tool.enabled).length;
   const technical = server.transport === 'stdio' ? joinArgs(config.command ? [config.command, ...config.args] : config.args) : config.url;
-  const broken = server.state === 'failed' || server.state === 'needs_auth';
+  const auth = server.auth ?? {};
+  const host = hostOf(config.url);
+  const signingIn = auth.state === 'signing_in';
+  const signedIn = auth.state === 'signed_in';
+  const canSignIn = server.enabled && (auth.can_sign_in || auth.needs_more);
+  const signInLabel = auth.needs_more ? 'Allow access' : signedIn || auth.state === 'expired' ? 'Sign in again' : 'Sign in';
+  const broken = !signingIn && (server.state === 'failed' || server.state === 'needs_auth');
   return (
     <li id={`conn-${server.name}`}>
       <div className="set-row">
@@ -62,12 +86,18 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
           <span className="set-row-text">
             <span className="set-row-title">{server.name}</span>
             <span className={`set-row-desc is-${status.tone}`}>
-              <span className="sr-only">{status.label}. </span>{summary(server)}
+              {status.text}
             </span>
           </span>
           {CHEVRON}
         </button>
         <span className="set-row-side">
+          {(canSignIn || signingIn) && (
+            <button type="button" className={`btn btn-small${signingIn ? '' : ' btn-primary'}`} disabled={busy} onClick={signingIn ? onCancelSignIn : onSignIn}
+              aria-label={signingIn ? `Cancel signing in to ${server.name}` : `${signInLabel}: ${server.name}`}>
+              {busy && <span className="spinner" />}{signingIn ? 'Cancel' : signInLabel}
+            </button>
+          )}
           <input className="switch" type="checkbox" role="switch" aria-label={`Turn ${server.name} on`} checked={server.enabled} onChange={(event) => onEnable(event.target.checked)} />
         </span>
       </div>
@@ -75,14 +105,37 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
       {open && (
         <div className="conn-body" id={bodyId}>
           {error && <div className="notice is-bad" role="alert">{error}</div>}
-          {broken && (
+          {signingIn && (
+            <div className="notice" role="status">
+              <span className="notice-text">Sign in to {host} on the page that opened in your browser, then come back here.</span>
+              {auth.url && <span className="notice-actions"><a className="btn btn-small" href={auth.url} target="_blank" rel="noreferrer">Open the page again</a></span>}
+            </div>
+          )}
+          {auth.error && !signingIn && (
+            <div className="notice is-bad" role="alert">
+              <span className="notice-text">{auth.error}</span>
+              {auth.error_kind === 'client' && <span className="notice-actions"><button type="button" className="btn btn-small" onClick={() => onEdit('client')}>Edit</button></span>}
+            </div>
+          )}
+          {broken && !(auth.error && auth.can_sign_in) && (
             <div className={`notice ${server.state === 'needs_auth' ? 'is-warn' : 'is-bad'}`}>
-              <span className="notice-text">{server.error || (server.state === 'needs_auth' ? 'It needs a key before it can connect.' : 'It couldn’t start or be reached.')}</span>
+              <Problem text={server.error || 'It couldn’t start or be reached.'} />
               <span className="notice-actions">
-                {server.state === 'needs_auth' && <button type="button" className="btn btn-small" onClick={onEdit}>Add a key</button>}
-                <button type="button" className="btn btn-small" disabled={retrying} onClick={onRetry}>{retrying && <span className="spinner" />}{retrying ? 'Trying…' : 'Try again'}</button>
+                {server.state === 'needs_auth' && !auth.can_sign_in && <button type="button" className="btn btn-small" onClick={() => onEdit('key')}>{auth.state === 'key' ? 'Change the key' : 'Add a key'}</button>}
+                {!auth.can_sign_in && <button type="button" className="btn btn-small" disabled={busy} onClick={onRetry}>{busy && <span className="spinner" />}{busy ? 'Trying…' : 'Try again'}</button>}
               </span>
             </div>
+          )}
+          {server.state === 'connected' && auth.needs_more && !signingIn && (
+            <div className="notice is-warn"><span className="notice-text">A tool was turned away, because it needs more access than your sign-in gives. Press Allow access to add it.</span></div>
+          )}
+          {signedIn && (
+            <ul className="set-list">
+              <Row title="Signed in" desc={`Your sign-in to ${host} is kept on this computer.`} wrap>
+                {!canSignIn && !signingIn && server.enabled && <button type="button" className="link-btn" disabled={busy} onClick={onSignIn}>Switch account</button>}
+                <button type="button" className="btn btn-small" disabled={busy} onClick={onSignOut}>Sign out</button>
+              </Row>
+            </ul>
           )}
           {server.state === 'connecting' && server.transport === 'stdio' && <p className="hint">The first start can take a minute while it downloads.</p>}
 
@@ -111,7 +164,7 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, retrying,
                 {configPath && <div>Saved in {configPath}</div>}
               </div>
             </details>
-            <button type="button" className="btn btn-small btn-ghost" onClick={onEdit}>{EDIT}Edit</button>
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => onEdit()}>{EDIT}Edit</button>
             <button type="button" className="btn btn-small btn-ghost is-danger" onClick={onRemove}>{BIN}Remove</button>
           </div>
         </div>
@@ -127,7 +180,7 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
   // Switches flipped but not yet confirmed by the backend, keyed by what they change.
   const [pending, setPending] = useState({});
   const [rowErrors, setRowErrors] = useState({});
-  const [retrying, setRetrying] = useState([]);
+  const [busy, setBusy] = useState([]);   // names with a button's request under way
   const [expanded, setExpanded] = useState([]);
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState('');
@@ -136,6 +189,7 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
   const version = useRef(0);
   const order = useRef([]);
   const refresh = useRef(() => {});
+  const lastAuth = useRef({});
 
   useEffect(() => {
     let timer;
@@ -161,7 +215,8 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
     const onVisible = () => { if (document.visibilityState === 'visible') poll(); };
     poll();
     document.addEventListener('visibilitychange', onVisible);
-    return () => { controller?.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
+    window.addEventListener('focus', poll);   // back from the browser
+    return () => { controller?.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', poll); };
   }, []);
 
   useEffect(() => { if (intent?.add) setDialog({ start: intent.add }); }, [intent]);
@@ -196,21 +251,48 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
     }
   }
 
-  async function retry(server) {
-    if (retrying.includes(server.name)) return;
-    clearError(server.name);
-    setRetrying((current) => [...current, server.name]);
+  // A button whose answer is the connector's new state.
+  async function act(name, call) {
+    if (busy.includes(name)) return null;
+    clearError(name);
+    setBusy((current) => [...current, name]);
     version.current += 1;
     try {
-      const next = await api.reconnectMcpServer(server.name);
+      const next = await call();
       version.current += 1;
       if (mounted.current) putServer(next);
+      return next;
     } catch (err) {
-      if (mounted.current) setRowErrors((current) => ({ ...current, [server.name]: err.message }));
+      if (mounted.current) setRowErrors((current) => ({ ...current, [name]: err.message }));
+      return null;
     } finally {
-      if (mounted.current) setRetrying((current) => current.filter((name) => name !== server.name));
+      if (mounted.current) setBusy((current) => current.filter((item) => item !== name));
     }
   }
+
+  const show = (name) => setExpanded((current) => (current.includes(name) ? current : [...current, name]));
+
+  async function signIn(name) {
+    show(name);
+    const started = act(name, () => api.signInMcp(name));
+    try {
+      await desktop.openPage(started.then((next) => next?.auth?.url));
+    } catch {
+      if (mounted.current) setRowErrors((current) => ({ ...current, [name]: 'Simpld couldn’t open your browser. Use “Open the page again” below.' }));
+    }
+  }
+
+  async function signOut(name) {
+    if (await act(name, () => api.signOutMcp(name))) say(`Signed out of ${name}.`);
+  }
+
+  // The browser part of a sign-in ends out of sight, so say when it worked.
+  useEffect(() => {
+    for (const { name, auth } of data?.servers ?? []) {
+      if (lastAuth.current[name] === 'signing_in' && auth?.state === 'signed_in' && !auth.error) say(`Signed in to ${name}.`);
+      lastAuth.current[name] = auth?.state;
+    }
+  });
 
   async function remove(server) {
     if (!await confirm('Remove this connector?', `“${server.name}” will be taken out of Simpld, and the AI won’t be able to use it any more.`, false, 'Remove')) return;
@@ -223,6 +305,7 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
       setData((current) => current && ({ ...current, servers: current.servers.filter((item) => item.name !== server.name) }));
       setExpanded((current) => current.filter((name) => name !== server.name));
       say(`Removed ${server.name}.`);
+      document.getElementById('add-connector')?.focus();   // its own button is gone
     } catch (err) {
       if (mounted.current) setRowErrors((current) => ({ ...current, [server.name]: err.message }));
     }
@@ -234,7 +317,7 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
     setDialog(null);
     if (isNew) {
       setExpanded((current) => (current.includes(server.name) ? current : [...current, server.name]));
-      say(`Added ${server.name}. It’s starting now.`);
+      say(`Added ${server.name}. It’s connecting now.`);
       requestAnimationFrame(() => document.getElementById(`conn-${server.name}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
     } else {
       say(`Saved ${server.name}. It’s reconnecting.`);
@@ -268,17 +351,17 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
   return (
     <>
       <HeaderActions slot={actions}>
-        <button type="button" className="btn btn-primary" onClick={() => setDialog({ start: 'choose' })}>{PLUS}Add a connector</button>
+        <button type="button" id="add-connector" className="btn btn-primary" onClick={() => setDialog({ start: 'choose' })}>{PLUS}Add a connector</button>
       </HeaderActions>
 
       {notice && <div className="notice is-ok" role="status">{notice}</div>}
       {pollError && <div className="notice is-bad" role="alert">{pollError}</div>}
       {data?.error && <div className="notice is-bad" role="alert">{data.error}</div>}
-      {!data && !pollError && <p className="set-empty">One moment…</p>}
+      {!data && !pollError && <p className="set-empty" role="status">One moment…</p>}
 
       {data && servers.length === 0 && (
         <div className="set-empty">
-          <p>No connectors yet. A connector gives the AI tools from another app or service, like your files, your notes or GitHub. It asks before using them unless you say otherwise.</p>
+          <p>No connectors yet. A connector lets the AI use another app or service for you. Add one with the web address or command from its instructions. Simpld asks before the AI uses it, unless you say otherwise.</p>
         </div>
       )}
 
@@ -294,15 +377,18 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
                 open={expanded.includes(name)}
                 onToggleOpen={() => setExpanded((current) => (current.includes(name) ? current.filter((item) => item !== name) : [...current, name]))}
                 error={rowErrors[name]}
-                retrying={retrying.includes(name)}
+                busy={busy.includes(name)}
                 onEnable={(value) => change(name, `${name}|enabled`, value, () => api.setMcpEnabled(name, value))}
                 onAutoApprove={(value) => change(name, `${name}|auto`, value, () => api.setMcpAutoApprove(name, value))}
                 onTool={(tool, patch) => {
                   const [field, value] = Object.entries(patch)[0];
                   change(name, `${name}|tool|${tool}|${field}`, value, () => api.setMcpTool(name, tool, patch));
                 }}
-                onRetry={() => retry(server)}
-                onEdit={() => setDialog({ editing: (data?.servers ?? []).find((item) => item.name === name) ?? server })}
+                onRetry={() => act(name, () => api.reconnectMcpServer(name))}
+                onSignIn={() => signIn(name)}
+                onCancelSignIn={() => act(name, () => api.cancelMcpSignIn(name))}
+                onSignOut={() => signOut(name)}
+                onEdit={(focus) => setDialog({ focus, editing: (data?.servers ?? []).find((item) => item.name === name) ?? server })}
                 onRemove={() => remove(server)}
               />
             );
@@ -315,6 +401,7 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
           taken={taken}
           editing={dialog.editing ?? null}
           start={dialog.start}
+          focus={dialog.focus}
           onClose={() => setDialog(null)}
           onSaved={saved}
           onImported={(result) => {

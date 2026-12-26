@@ -3,7 +3,7 @@ import asyncio
 import os
 from pathlib import Path
 
-from backend import images, processes, web_tools
+from backend import images, mcp_auth, processes, web_tools
 
 DEFAULT_TIMEOUT = 60
 MAX_TIMEOUT = 3600
@@ -51,7 +51,10 @@ def file_path(arguments, project):
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("Provide a file path.")
     path = Path(raw).expanduser()
-    return (Path(project) / path).resolve() if not path.is_absolute() else path.resolve()
+    path = (Path(project) / path).resolve() if not path.is_absolute() else path.resolve()
+    if mcp_auth.is_private(path):
+        raise ValueError("That file holds the person's sign-ins, so it is off limits.")
+    return path
 
 
 def validate(name, arguments):
