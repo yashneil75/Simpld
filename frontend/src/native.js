@@ -5,7 +5,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 
 const boot = typeof window !== 'undefined' ? window.__SIMPLD__ : undefined;
-const RELEASES = 'https://github.com/yashneil75/Simpld/releases/latest';
+const DOWNLOADS = 'https://yashneil75.github.io/Simpld/downloads.html';
 const CHECK_EVERY = 4 * 60 * 60 * 1000;
 
 // "1.2.3" or "v1.2.3" → [1, 2, 3]; anything else (pre-releases included) → null.
@@ -23,7 +23,7 @@ export function isNewer(candidate, current) {
 }
 
 // Updates: the newest GitHub release, checked at start and every few hours. A newer
-// one shows as 'preview' with a button to the releases page.
+// one shows as 'preview' with a button to the website's download page.
 let updateStatus = { phase: 'idle' };
 const listeners = new Set();
 
@@ -77,7 +77,7 @@ export const native = boot ? {
   getKeepAwake: () => invoke('get_keep_awake'),
   setKeepAwake: (on) => invoke('set_keep_awake', { on }),
   checkForUpdates,
-  openReleases: () => invoke('open_url', { url: RELEASES }),
+  openDownloads: () => invoke('open_url', { url: DOWNLOADS }),
   getUpdateStatus: async () => {
     startChecking();
     return updateStatus;

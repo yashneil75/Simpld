@@ -194,7 +194,7 @@ function VersionRow({ update }) {
   return (
     <Row title={`Simpld${update.currentVersion ? ` ${update.currentVersion}` : ''}`} desc={<span role="status">{desc}</span>} wrap>
       {native && update.phase === 'preview' && (
-        <button type="button" className="btn btn-primary" onClick={() => native.openReleases().catch((err) => setCheckError(err.message))}>Get it</button>
+        <button type="button" className="btn btn-primary" onClick={() => native.openDownloads().catch((err) => setCheckError(err.message))}>Get it</button>
       )}
       {native && update.phase !== 'preview' && (
         <button type="button" className="btn" disabled={update.phase === 'checking'}

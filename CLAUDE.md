@@ -171,7 +171,7 @@ a tool before the model answers, written into `tool_history` like a model call) 
 (`backendPort`, `backendToken`, `platform` as `win32`/`darwin`/`linux`) with an initialization script, so the
 page knows the backend before its first fetch. `frontend/src/native.js` is the page's only way in: it calls the
 shell's commands (`open_folder`, `open_path`, `reveal_path`, `open_url`, `set_theme`, `get_keep_awake`,
-`set_keep_awake`), checks GitHub's latest release for updates (a newer one only offers the releases page: there
+`set_keep_awake`), checks GitHub's latest release for updates (a newer one only offers the website's download page: there
 is no auto-install), and sends web links to the system browser (`on_navigation` blocks any other page in the
 window). The window has no system title bar (`decorations(false)`): `TitleControls.jsx` renders
 tauri-controls' `WindowControls` for the OS (Windows/GNOME buttons at the top bar's right end, macOS traffic
