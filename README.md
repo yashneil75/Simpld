@@ -198,5 +198,3 @@ The Tauri shell provides the folder picker, opening files, keep awake and the up
 (it tells you about a newer GitHub release; downloading it is up to you). The window draws its
 own title bar, with each OS's window buttons from
 [tauri-controls](https://github.com/agmmnn/tauri-controls).
-
-# TODO migrate to Atlassian Design System
