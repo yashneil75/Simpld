@@ -45,8 +45,9 @@ In **Settings → Models**, there is no speed option: MTP runs whenever the mode
 prediction head, and Simpld XL's head is built into shard 1.
 
 XL runs on the [Simpld runtime](https://github.com/yashneil75/simpld-runtimes), which reads its experts from
-the SSD through a cache (see Simpld XXL below). On a laptop with an Arc 140T and 32 GB of memory it writes about
-as fast as llama.cpp (17-21 tokens a second), and leaves several GB free where llama.cpp used nearly all of it.
+the SSD through a cache (see Simpld XXL below). On a laptop with an Arc 140T and 32 GB of memory it writes
+17-21 tokens a second, where llama.cpp usually writes 12-13, and leaves several GB free where llama.cpp used
+nearly all of it.
 Where the runtime can't start, XL falls back to mainline llama.cpp's server (`llama-server`, pinned to
 ggml-org/llama.cpp `b13522`), with the engram table in system RAM via `-ot` and the rest of the weights on
 the GPU. The failed start's log is `simpld-runtime-failed.log`, beside the weights' folders.
