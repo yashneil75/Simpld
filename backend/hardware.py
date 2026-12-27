@@ -98,19 +98,25 @@ def gpu() -> dict | None:
 
 
 def _threads(on_gpu: bool) -> dict:
-    physical, _ = _cpu_counts()
+    physical, logical = _cpu_counts()
     # A fully offloaded model barely uses the CPU; extra threads only spin.
     # CPU decoding is memory-bound, so past ~8 threads adds heat, not speed.
-    # Leave a core free either way so the rest of the system stays responsive.
+    # At least 2 CPU threads stay free so the rest of the system stays responsive.
     count = min(4, max(physical // 2, 1)) if on_gpu else min(8, max(physical - 1, 1))
+    count = min(count, max(logical - 2, 1))
     return {"n_threads": count, "n_threads_batch": count}
 
 
-# What the expert cache leaves free (MiB): an integrated GPU shares the computer's memory with everything else.
-FREE_MIB, SHARED_FREE_MIB = 2048, 4096
+# What the expert cache leaves free (MiB) in each SSD streaming mode, as (each of RAM and VRAM, shared memory):
+# an integrated GPU shares the computer's memory with everything else. The less left free, the less is streamed.
+STREAMING_MODES = {"eco": (4096, 8192), "standard": (2048, 4096), "performance": (1024, 2048)}
 
 
-def expert_cache_arguments() -> list[str]:
+# Added to each thread count the Simpld runtime chooses.
+THREAD_OFFSETS = {"eco": -2, "standard": 0, "performance": 2}
+
+
+def expert_cache_arguments(mode: str = "standard") -> list[str]:
     """Let the Simpld runtime's expert cache fill memory up to what must stay free.
 
     The runtime tracks free memory as it runs: the cache gives room back when other programs need it.
@@ -119,9 +125,10 @@ def expert_cache_arguments() -> list[str]:
     device = gpu()
     # llama.cpp calls Apple's GPU a discrete one, but its memory is the computer's.
     shared = device is not None and (device["type"] == "integrated" or sys.platform == "darwin")
-    arguments = ["--set", f"host.headroom_mib={SHARED_FREE_MIB if shared else FREE_MIB}"]
+    free, shared_free = STREAMING_MODES[mode]
+    arguments = ["--set", f"host.headroom_mib={shared_free if shared else free}"]
     if device is not None and not shared:
-        arguments += ["--set", f"vram.reserve_mib={FREE_MIB}"]
+        arguments += ["--set", f"vram.reserve_mib={free}"]
     return arguments
 
 

@@ -1,6 +1,6 @@
 [package]
 name = "simpld"
-version = "0.1.0"
+version = "1.0.0"
 description = "Simpld desktop app: Tauri shell around the Python backend"
 edition = "2021"
 publish = false

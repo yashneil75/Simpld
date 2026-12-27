@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS memories (
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Tokens the model worked through each day (this computer's date), over every
+-- chat. Tied to no chat, so deleting one leaves the count alone.
+CREATE TABLE IF NOT EXISTS daily_usage (
+    day TEXT PRIMARY KEY,
+    prompt INTEGER NOT NULL,
+    output INTEGER NOT NULL
+);
 """
 
 # Created after migrations, since these may index migrated columns.
@@ -267,6 +275,20 @@ class Store:
             conn.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value)
             )
+
+    def add_usage(self, prompt: int, output: int) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO daily_usage (day, prompt, output) VALUES (date('now', 'localtime'), ?, ?) "
+                "ON CONFLICT (day) DO UPDATE SET prompt = prompt + excluded.prompt, output = output + excluded.output",
+                (prompt, output),
+            )
+
+    def usage(self) -> list[dict]:
+        """Token counts per day, oldest first; days without any are absent."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT day, prompt, output FROM daily_usage ORDER BY day").fetchall()
+        return [dict(row) for row in rows]
 
     # Long-term memory: short notes, oldest first, shared by every chat.
     def memories(self) -> list[dict]:

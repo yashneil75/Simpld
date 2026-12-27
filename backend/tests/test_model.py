@@ -267,6 +267,24 @@ llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 10
         # Only the chat route: it keeps the KV cache and takes images.
         self.assertEqual(self.sent("/apply-template") + self.sent("/completion"), [])
 
+    async def test_reply_reports_the_tokens_it_processed(self):
+        counted = []
+        self.runtime.on_usage = lambda *tokens: counted.append(tokens)
+        chunks = [
+            {"choices": [{"delta": {"content": "a"}}], "timings": {"cache_n": 9, "prompt_n": 5, "predicted_n": 1}},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}], "timings": {"prompt_n": 5, "predicted_n": 2}},
+        ]
+        stream = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+        await self.load()
+        self.runtime._client._transport = httpx.MockTransport(lambda request: httpx.Response(200, text=stream))
+        await self.reply([{"role": "user", "content": "hi"}])
+        self.assertEqual(counted, [(5, 2)])
+        # A reply stopped partway counts what was done by then.
+        replying = self.runtime.tokens([{"role": "user", "content": "hi"}])
+        await anext(replying)
+        await replying.aclose()
+        self.assertEqual(counted[-1], (5, 1))
+
     async def test_model_without_effort_levels_gets_no_effort_option(self):
         await self.runtime.select("Ornith-1.5-9B")
         await self.reply([{"role": "user", "content": "hello"}])

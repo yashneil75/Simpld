@@ -61,3 +61,19 @@
 .sketch-row + .sketch-row { border-top: 1px solid var(--line); }
 .sketch-row :is(b, i) { height: 8px; border-radius: 4px; background: var(--line-strong); }
 .sketch-row i { flex: none; width: 8px; }
+
+/* Tokens per day over every chat (UsageStats.jsx): a column a week, Sunday first. */
+.usage { flex: none; margin-bottom: 24px; }
+.usage-scroll { overflow-x: auto; padding: 16px 4px 4px; }
+.usage-grid { display: grid; grid-auto-flow: column; grid-auto-columns: 12px; grid-template-rows: 16px repeat(7, 12px); gap: 3px; width: max-content; }
+.usage-month { grid-row: 1; color: var(--muted); font-size: var(--text-xs); line-height: 16px; white-space: nowrap; }
+.usage-day { border-radius: 4px; background: var(--surface-2); }
+@supports (corner-shape: squircle) { .usage-day { border-radius: 50%; corner-shape: squircle; } }
+.usage-day[data-level="1"] { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); }
+.usage-day[data-level="2"] { background: color-mix(in srgb, var(--accent) 52%, var(--surface)); }
+.usage-day[data-level="3"] { background: color-mix(in srgb, var(--accent) 76%, var(--surface)); }
+.usage-day[data-level="4"] { background: var(--accent); }
+.usage-legend { display: flex; align-items: center; justify-content: flex-end; gap: 3px; padding: 4px; }
+.usage-legend .usage-day { width: 12px; height: 12px; }
+.usage-legend > :first-child { margin-right: 4px; }
+.usage-legend > :last-child { margin-left: 4px; }

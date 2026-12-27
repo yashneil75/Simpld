@@ -94,6 +94,16 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.store.project_of(self.conversation), self.project)
         self.assertIsNone(self.store.project_of(999))
 
+    def test_usage_adds_up_by_day_and_outlives_chats(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(Path(folder) / "c.db")
+            chat = store.new_conversation(folder)
+            store.add_usage(10, 2)
+            store.add_usage(5, 1)
+            store.delete_conversation(chat)
+            [day] = store.usage()
+            self.assertEqual((day["prompt"], day["output"]), (15, 3))
+
     def test_summaries_are_titled_by_the_first_prompt_newest_first(self):
         self.store.append(self.conversation, {"role": "user", "content": "first chat"})
         second = self.store.new_conversation(self.project)

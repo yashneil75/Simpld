@@ -21,12 +21,23 @@ LLAMA_NAME = "llama-server" + _EXE
 # The Simpld runtime's package brings its own Python.
 _STREAMING_PYTHON = Path("python", "python.exe") if os.name == "nt" else Path("python", "bin", "python3")
 # Its `launch` command, which the packaged `inferssd` leaves out: `serve` always keeps prompts on disk.
+# --thread-offset is ours: it shifts the thread counts the launcher chose. They always leave 2 CPU threads free.
 _STREAMING_ENTRY = """
-import argparse, sys
-from inferssd.launch import typed_command
+import argparse, dataclasses, os, sys
+from inferssd.launch import typed, typed_command
 parser = argparse.ArgumentParser()
-typed_command.add_command(parser.add_subparsers(dest="command", required=True))
-sys.exit(typed_command.run(parser.parse_args()))
+commands = parser.add_subparsers(dest="command", required=True)
+typed_command.add_command(commands)
+commands.choices["launch"].add_argument("--thread-offset", type=int, default=0)
+args = parser.parse_args()
+pools, most = typed.threadpools, max((os.cpu_count() or 1) - 2, 1)
+def move(count):
+    return count if count is None else max(1, min(count + args.thread_offset, most))
+def shifted(*given):
+    found = pools(*given)
+    return dataclasses.replace(found, decode=move(found.decode), batch=move(found.batch))
+typed.threadpools = shifted
+sys.exit(typed_command.run(args))
 """
 # How long the Simpld runtime gets to stop by itself; the desktop shell allows the backend 8 seconds.
 STREAMING_STOP_SECONDS = 6

@@ -5,17 +5,19 @@ import PageBoundary from './PageBoundary.jsx';
 import SkillsPage from './SkillsPage.jsx';
 import ConnectorsPage from './ConnectorsPage.jsx';
 import MemoryPage from './MemoryPage.jsx';
+import { ChangelogNotes } from './Changelog.jsx';
 import { Row, Section } from './SettingsBits.jsx';
-import { CHECK, CHIP, GEAR, MEMORY, PLUG, SKILL } from './icons.jsx';
+import { CHECK, CHIP, FILE, GEAR, MEMORY, PLUG, SKILL } from './icons.jsx';
 import { native } from '../native.js';
 
-const tabs = [['General', GEAR], ['Models', CHIP], ['Memory', MEMORY], ['Skills', SKILL], ['Connectors', PLUG]];
+const tabs = [['General', GEAR], ['Models', CHIP], ['Memory', MEMORY], ['Skills', SKILL], ['Connectors', PLUG], ['Changelog', FILE]];
 const tabSubtitles = {
   General: 'How Simpld looks and behaves.',
   Models: 'Simpld runs on this computer, so your chats stay private.',
   Memory: 'Short notes the AI keeps about you, so you don’t have to repeat yourself.',
   Skills: 'Instructions that teach the AI a job, done your way.',
   Connectors: 'Let the AI use other apps and services, over MCP.',
+  Changelog: 'What changed in each version of Simpld.',
 };
 const runningDownload = new Set(['queued', 'downloading', 'cancelling']);
 
@@ -139,6 +141,45 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
   );
 }
 
+const STREAMING_MODES = [
+  ['eco', 'Eco', 'Keeps the most memory free for other apps, reads more from the SSD and uses 2 fewer threads. Slower.'],
+  ['standard', 'Standard', 'A balance of speed and free memory.'],
+  ['performance', 'Performance', 'Uses more memory and 2 more threads, and reads less from the SSD. Faster, but other apps get less room.'],
+];
+
+// How much Simpld XL and XXL read from the SSD instead of keeping in memory.
+function StreamingRow() {
+  const [mode, setMode] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api.settings(controller.signal).then((settings) => setMode(settings.streaming_mode))
+      .catch((err) => { if (!controller.signal.aborted) setError(err.message); });
+    return () => controller.abort();
+  }, []);
+  async function choose(next) {
+    setError('');
+    try {
+      await api.setSetting('streaming_mode', next);
+      setMode(next);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+  const about = STREAMING_MODES.find(([value]) => value === mode)?.[2];
+  return (
+    <Row title={<span id="streaming-label">SSD streaming</span>} wrap
+      desc={<span role="status">{error || `For Simpld XL and XXL. ${about ?? ''}`}</span>}>
+      <span className="segmented" role="radiogroup" aria-labelledby="streaming-label">
+        {STREAMING_MODES.map(([value, label]) => (
+          <button key={value} type="button" role="radio" aria-checked={mode === value} className="segment"
+            disabled={mode === null} onClick={() => choose(value)}>{label}</button>
+        ))}
+      </span>
+    </Row>
+  );
+}
+
 // The version row on General: what's installed, and checking for a newer one.
 function VersionRow({ update }) {
   const [checkError, setCheckError] = useState('');
@@ -252,6 +293,7 @@ export default function SettingsPopup({
             <>
               {pollError && <div className="notice is-bad" role="alert">{pollError}</div>}
               {actionError && <div className="notice is-bad" role="alert">{actionError}</div>}
+              <ul className="set-list"><StreamingRow /></ul>
               {!library && !pollError && <div className="set-empty">One moment…</div>}
               {library && (
                 <ul className="set-list" aria-label="AI models">
@@ -266,6 +308,8 @@ export default function SettingsPopup({
             <PageBoundary what="memory"><MemoryPage confirm={confirm} actions={actions} /></PageBoundary>
           ) : tab === 'Skills' ? (
             <PageBoundary what="skills"><SkillsPage confirm={confirm} intent={intent} onUseSkill={onUseSkill} actions={actions} /></PageBoundary>
+          ) : tab === 'Changelog' ? (
+            <ChangelogNotes />
           ) : tab === 'Connectors' ? (
             <PageBoundary what="connectors"><ConnectorsPage confirm={confirm} intent={intent} actions={actions} /></PageBoundary>
           ) : (

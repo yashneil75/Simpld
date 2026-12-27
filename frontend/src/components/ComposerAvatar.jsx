@@ -10,7 +10,7 @@ const SLEEP_AFTER = 120_000;
 const WHIMS = ['juggling', 'butterfly', 'music', 'hello', 'cool'];
 const KONAMI = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
 // Room above the avatar for the parachute.
-const HEADROOM = 40;
+const HEADROOM = 28;
 
 // Counts quick changes of direction: petting it, or shaking it while it is held.
 function countTurns(wiggle, x) {
@@ -93,8 +93,8 @@ export default function ComposerAvatar({ activity = 'idle', draft = '', feeding 
       frame = requestAnimationFrame(() => {
         if (!home.current) return;
         const { x, y } = position(home.current);
-        const dx = event.clientX - x - 30;
-        const dy = event.clientY - y - 18;
+        const dx = event.clientX - x - 20;
+        const dy = event.clientY - y - 12;
         const far = Math.max(Math.hypot(dx, dy), 60);
         home.current.style.setProperty('--gaze-x', `${Math.round(dx / far)}px`);
         home.current.style.setProperty('--gaze-y', `${Math.round(dy / far)}px`);

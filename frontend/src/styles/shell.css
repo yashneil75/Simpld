@@ -22,6 +22,8 @@
    fill the bar's height at its right end; macOS's traffic lights start it. */
 .window-controls { flex: none; align-self: stretch; display: flex; }
 .window-controls > * { height: 100%; }
+/* tauri-controls caps Windows' buttons at 32px. */
+.window-controls.is-windows > *, .window-controls.is-windows button { height: var(--bar-h); max-height: none; }
 .window-controls.is-macos { align-items: center; padding: 0 6px 0 4px; }
 .window-controls.is-gnome { align-items: center; padding-right: 8px; }
 

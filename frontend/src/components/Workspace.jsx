@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import Popup, { PopupClose } from './Popup.jsx';
 import ModelStats from './ModelStats.jsx';
+import UsageStats from './UsageStats.jsx';
 import { api } from '../api.js';
 import { BACK, DIFF, FILE, FOLDER, REFRESH, REVEAL, STATS, TERMINAL } from './icons.jsx';
 import { native } from '../native.js';
@@ -272,7 +273,7 @@ export default function WorkspacePopup({ view, onView, onClose, project, convers
         {view === 'programs' && <Programs onError={onError} />}
         {view === 'files' && <Files project={project} refreshKey={refreshKey} onError={onError} />}
         {view === 'changes' && <Changes conversation={conversation} refreshKey={refreshKey} onError={onError} />}
-        {view === 'stats' && <ModelStats />}
+        {view === 'stats' && <><UsageStats /><ModelStats /></>}
       </div>
     </Popup>
   );

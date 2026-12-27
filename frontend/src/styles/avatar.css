@@ -1,9 +1,9 @@
 /* The avatar on the message box: ComposerAvatar.jsx places it, AvatarArt.jsx draws it.
-   It is pixel art, three screen pixels to a cell, and inside the drawing 1px is one cell:
+   It is pixel art, two screen pixels to a cell, and inside the drawing 1px is one cell:
    movement goes in whole cells and jumps from frame to frame (step-end), like a sprite.
    Every part already looks right standing still, so reduced motion (base.css) leaves a
    sensible picture. */
-.composer-avatar-spot, .composer-avatar-floating { display: block; width: 60px; height: 36px; }
+.composer-avatar-spot, .composer-avatar-floating { display: block; width: 40px; height: 24px; }
 /* The gap at the right is room for what it holds. */
 .composer-avatar-spot { position: absolute; right: 36px; bottom: 100%; z-index: 1; cursor: grab; touch-action: none; user-select: none; }
 .composer-avatar-spot:active { cursor: grabbing; }

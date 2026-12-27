@@ -17,6 +17,7 @@ import { api, desktop, streamChat } from './api.js';
 import { native } from './native.js';
 import { applyTheme, savedTheme } from './theme.js';
 import TitleControls from './components/TitleControls.jsx';
+import WhatsNewPopup, { unseenEntries } from './components/Changelog.jsx';
 
 const idle = { phase: 'idle' };
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
@@ -73,7 +74,11 @@ export default function App() {
   // The popup over the chat: { kind: 'chats' } | { kind: 'workspace', tab } |
   // { kind: 'settings', tab, intent } where intent can ask Skills or
   // Connectors to open its add dialog.
-  const [popup, setPopup] = useState(null);
+  // After an update with new notes, { kind: 'whatsnew', list } opens by itself.
+  const [popup, setPopup] = useState(() => {
+    const list = unseenEntries();
+    return list.length ? { kind: 'whatsnew', list } : null;
+  });
   const [workspaceTab, setWorkspaceTab] = useState(() => {
     try {
       const saved = localStorage.getItem('simpld.panel');
@@ -588,6 +593,7 @@ export default function App() {
         </div>
       </div>
 
+      {popup?.kind === 'whatsnew' && <WhatsNewPopup list={popup.list} onClose={() => setPopup(null)} />}
       {popup?.kind === 'chats' && (
         <ChatsPopup chats={chats} projects={projects} current={currentChat} onClose={() => setPopup(null)}
           onOpen={(id) => { setPopup(null); Promise.resolve(id === currentChat ? null : navigate(() => api.openChat(id))).then(() => setFocusComposer((count) => count + 1)); }}

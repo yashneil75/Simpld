@@ -18,9 +18,15 @@ NEMOCHONK = "NemoChonk-Nano-95B-A7B-GSQ-RCO-IQ3_XXS"
 
 
 class ExpertCacheTest(unittest.TestCase):
-    def arguments(self, device, platform="win32"):
+    def arguments(self, device, platform="win32", mode="standard"):
         with patch.object(hardware, "gpu", return_value=device), patch.object(sys, "platform", platform):
-            return hardware.expert_cache_arguments()
+            return hardware.expert_cache_arguments(mode)
+
+    def test_eco_leaves_more_free_and_performance_less(self):
+        for mode, host, vram in (("eco", 4096, 4096), ("performance", 1024, 1024)):
+            self.assertEqual(self.arguments({"type": "discrete"}, mode=mode), [
+                "--set", f"host.headroom_mib={host}", "--set", f"vram.reserve_mib={vram}"])
+        self.assertEqual(self.arguments({"type": "integrated"}, mode="eco"), ["--set", "host.headroom_mib=8192"])
 
     def test_an_integrated_gpu_leaves_4_gb_of_the_shared_memory(self):
         self.assertEqual(self.arguments({"type": "integrated"}), ["--set", "host.headroom_mib=4096"])
@@ -64,6 +70,12 @@ class StreamingTest(unittest.TestCase):
         self.assertEqual(env["LLAMA_API_KEY"], "secret")
         policy = json.loads(Path(flags["--runtime-policy"]).read_text(encoding="utf-8"))
         self.assertEqual(Path(policy["stop_path"]), runtime._stop_file(self.home))
+
+    def test_modes_shift_the_thread_counts(self):
+        with patch.object(hardware, "expert_cache_arguments", return_value=[]):
+            for mode, expected in (("eco", "-2"), ("standard", None), ("performance", "2")):
+                arguments = model.streaming_arguments(Path("m.gguf"), 4096, 1, mode=mode)
+                self.assertEqual(dict(zip(arguments, arguments[1:])).get("--thread-offset"), expected, mode)
 
     def test_old_runs_are_cleared(self):
         runs = self.home / "state" / "runs"

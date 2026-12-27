@@ -73,7 +73,12 @@ overrides). `runtime.start_streaming` runs the package's own Python with the run
 `inferssd serve`, which always keeps prompts on disk. The launcher measures the computer on its first run (minutes)
 and picks threads and batches, so `model.streaming_arguments` passes only the context and
 `hardware.expert_cache_arguments`: the memory the expert cache leaves free (4 GB when the GPU shares system memory,
-Macs included; else 2 GB of RAM and 2 GB of VRAM). It starts its server in separate processes, so stop it only with
+Macs included; else 2 GB of RAM and 2 GB of VRAM).
+Those are the Standard SSD streaming mode; Settings → Models also offers Eco (twice as much free) and Performance
+(half), in `hardware.STREAMING_MODES` and the `streaming_mode` setting. Changing it unloads a streaming model. Eco and Performance also shift the launcher's chosen threads by 2
+and every engine leaves 2 CPU threads free
+(`hardware.THREAD_OFFSETS`, applied by `runtime._STREAMING_ENTRY` wrapping the package's `typed.threadpools`;
+check it when the pinned runtime changes). It starts its server in separate processes, so stop it only with
 `runtime.stop_streaming` (a stop file, then the process tree). Its lock, settings and logs are in
 `~/.simpld/simpld-runtime`; its measurements are in its own data folder (`%LOCALAPPDATA%\inferssd` on Windows).
 With `"llama_fallback": True` (XL, the default model) a failed start goes to llama.cpp instead, and the failed log
@@ -175,7 +180,7 @@ lights at its left; the platform is always passed, as its own detection calls a 
 
 **Persistence.** Everything lives under `SIMPLD_MODEL_DIR` (default `~/.simpld`): model weights (one folder
 per model id), `conversations.db` (SQLite via `backend/store.py`: projects, conversations, messages,
-settings), `workspace/`, `mcp.json`, `mcp-auth.json`, `mcp-logs/`, and the server logs. Skills live outside it, in the
+settings, and `daily_usage`: tokens per local day for the Stats heatmap), `workspace/`, `mcp.json`, `mcp-auth.json`, `mcp-logs/`, and the server logs. Skills live outside it, in the
 `.agents/skills` folders above. Downloads (`backend/download.py`) resume per shard and keep
 finished shards when a later one fails.
 
@@ -195,6 +200,10 @@ from `tokens.css`, and the shared classes in `controls.css` (`.btn`, `.icon-btn`
 `.menu`/`.menu-item`, `.notice`, `.code-block`, `.diff`) before a new one. `theme.js` resolves "system", so
 `data-theme` on `<html>` is always `light` or `dark`. tauri-controls brings a global Tailwind reset: rendered
 Markdown goes in a `.md` element, which restores bullets and headings. `docs/` is the static marketing site (GitHub Pages), not documentation of the code.
+
+**Changelog.** `CHANGELOG.md` is built into the frontend (`Changelog.jsx`): add a `## x.y.z (date)` entry at the top
+for changes people should hear about. It shows in Settings → Changelog, and entries newer than the last one seen
+open in a popup. Releases are numbered `1.0.<run number - 100>` by the workflow.
 
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
 `macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; `tauri build` copies

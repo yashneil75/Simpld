@@ -83,6 +83,7 @@ app.add_middleware(
 )
 
 store = Store()
+manager.on_usage = lambda prompt, output: store.add_usage(prompt, output)
 
 
 def _setting(key: str, default):
@@ -98,6 +99,8 @@ _state_lock = threading.Lock()
 _project = str(config.WORKSPACE)
 store.ensure_project(_project)
 _conversation: int | None = store.newest(_project)
+
+manager.streaming_mode = _setting("streaming_mode", "standard")
 
 # Start on whichever model the person used last, if it still exists.
 _last_model = store.setting("last_model")
@@ -316,6 +319,11 @@ async def get_model_stats() -> dict:
     return await manager.stats()
 
 
+@app.get("/api/usage")
+def get_usage() -> dict:
+    return {"days": store.usage()}
+
+
 @app.post("/api/models/select")
 async def select_model(body: SelectModelBody) -> dict:
     if _active_chat is not None:
@@ -486,13 +494,21 @@ def delete_chat(conversation_id: int) -> dict:
 @app.get("/api/settings")
 def get_settings() -> dict:
     return {"confirm_delete": _setting("confirm_delete", True),
-            "permission_mode": _setting("permission_mode", "read_only")}
+            "permission_mode": _setting("permission_mode", "read_only"),
+            "streaming_mode": _setting("streaming_mode", "standard")}
 
 
 @app.put("/api/settings/{key}")
 async def put_setting(key: str, body: SettingBody) -> dict:
     if key == "permission_mode" and body.value not in ("read_only", "accept_edits", "allow_all"):
         raise HTTPException(status_code=400, detail="Invalid permission mode.")
+    if key == "streaming_mode":
+        try:
+            await manager.set_streaming_mode(body.value)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     store.set_setting(key, json.dumps(body.value))
     return {"key": key, "value": body.value}
 

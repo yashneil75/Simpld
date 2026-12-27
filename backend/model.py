@@ -130,14 +130,16 @@ def streams_experts(spec: dict) -> bool:
     return spec.get("runtime") == "simpld"
 
 
-def streaming_arguments(path: Path, ctx: int, port: int, projector: Path | None = None) -> list[str]:
+def streaming_arguments(path: Path, ctx: int, port: int, projector: Path | None = None,
+                        mode: str = "standard") -> list[str]:
     """Build the command line for the Simpld runtime's `launch`, which chooses the rest by measuring."""
     return [
         "--model", str(path), "--port", str(port), "--context", str(ctx),
         # It would keep prompts on disk, where deleting a chat doesn't reach them.
         "--prompt-cache", "off",
         *(["--mmproj", str(projector)] if projector else []),
-        *hardware.expert_cache_arguments(),
+        *hardware.expert_cache_arguments(mode),
+        *(["--thread-offset", str(offset)] if (offset := hardware.THREAD_OFFSETS[mode]) else []),
     ]
 
 
@@ -152,6 +154,20 @@ class ModelManager:
         self._client: httpx.AsyncClient | None = None
         self._runtime_lock = asyncio.Lock()
         self._projector = False
+        # Called with (prompt tokens, output tokens) after each reply.
+        self.on_usage = None
+        # How much the Simpld runtime reads from the SSD (hardware.STREAMING_MODES).
+        self.streaming_mode = "standard"
+
+    def _count(self, timings: dict) -> None:
+        # prompt_n leaves out what the KV cache already held.
+        prompt, output = int(timings.get("prompt_n") or 0), int(timings.get("predicted_n") or 0)
+        if self.on_usage is None or prompt + output <= 0:
+            return
+        try:
+            self.on_usage(max(prompt, 0), max(output, 0))
+        except Exception:
+            log.exception("Could not record token usage.")
 
     def _check_runtime(self) -> None:
         if self.phase == Phase.READY and (self._process is None or self._process.poll() is not None):
@@ -210,6 +226,23 @@ class ModelManager:
             self.phase, self.error = Phase.UNLOADED, None
         return self.status()
 
+    async def set_streaming_mode(self, mode: str) -> None:
+        """Takes effect at the next load, so a model streaming now is unloaded."""
+        if mode not in hardware.STREAMING_MODES:
+            raise ValueError("Unknown SSD streaming mode.")
+        if mode == self.streaming_mode:
+            return
+        if self.phase in {Phase.LOADING, Phase.UNLOADING} or self._runtime_lock.locked():
+            raise RuntimeError("Please wait for Simpld to finish what it is doing, then try again.")
+        self.streaming_mode = mode
+        if self._streaming and self._process is not None:
+            self.phase = Phase.UNLOADING
+            try:
+                async with self._runtime_lock:
+                    await self._close_runtime()
+            finally:
+                self.phase, self.error = Phase.UNLOADED, None
+
     def load_in_background(self) -> dict:
         self.status()
         if self.phase in {Phase.UNLOADED, Phase.FAILED}:
@@ -228,7 +261,7 @@ class ModelManager:
         log_path = config.MODEL_DIR / LOG_NAME
         self._streaming = streaming
         if self._streaming:
-            arguments = await asyncio.to_thread(streaming_arguments, path, spec["ctx"], port, projector)
+            arguments = await asyncio.to_thread(streaming_arguments, path, spec["ctx"], port, projector, self.streaming_mode)
             self._process = runtime.start_streaming(arguments, log_path, config.RUNTIME_HOME, key)
         else:
             arguments = await asyncio.to_thread(
@@ -344,12 +377,18 @@ class ModelManager:
             sampling = spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))
             # The chat route renders the model's own template, keeps the
             # conversation's KV cache and prefills only what is new, and takes images.
-            async for text in _chat_stream(self._client, {
-                "messages": with_images(history, self._projector),
-                "chat_template_kwargs": template_options, "stream": True,
-                **({"tools": tools} if tools else {}), **sampling,
-            }):
-                yield text
+            timings: dict = {}
+            try:
+                async for text in _chat_stream(self._client, {
+                    "messages": with_images(history, self._projector),
+                    "chat_template_kwargs": template_options, "stream": True,
+                    # On every chunk, so a reply the person stops is counted too.
+                    "timings_per_token": True,
+                    **({"tools": tools} if tools else {}), **sampling,
+                }, timings):
+                    yield text
+            finally:
+                self._count(timings)
 
     @property
     def sees_images(self) -> bool:
@@ -446,7 +485,7 @@ def with_images(history: list[dict], sees_images: bool) -> list[dict]:
     return result
 
 
-async def _chat_stream(client: httpx.AsyncClient, body: dict):
+async def _chat_stream(client: httpx.AsyncClient, body: dict, timings: dict):
     """Stream /v1/chat/completions as raw model text: <think>reasoning</think>,
     the answer, then tool calls as Qwen XML, as tool_chat parses it."""
     calls: dict[int, dict] = {}
@@ -465,6 +504,7 @@ async def _chat_stream(client: httpx.AsyncClient, body: dict):
             chunk = json.loads(data)
             if chunk.get("error"):
                 raise RuntimeError(_error_text(chunk["error"]))
+            timings.update(chunk.get("timings") or {})
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or {}
                 for field in ("reasoning_content", "content"):
