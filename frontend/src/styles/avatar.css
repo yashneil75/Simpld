@@ -3,8 +3,9 @@
    movement goes in whole cells and jumps from frame to frame (step-end), like a sprite.
    Every part already looks right standing still, so reduced motion (base.css) leaves a
    sensible picture. */
-.composer-avatar-spot, .composer-avatar-floating { display: block; width: 60px; height: 48px; }
-.composer-avatar-spot { position: absolute; bottom: 100%; left: 14px; z-index: 1; cursor: grab; touch-action: none; user-select: none; }
+.composer-avatar-spot, .composer-avatar-floating { display: block; width: 60px; height: 36px; }
+/* The gap at the right is room for what it holds. */
+.composer-avatar-spot { position: absolute; right: 36px; bottom: 100%; z-index: 1; cursor: grab; touch-action: none; user-select: none; }
 .composer-avatar-spot:active { cursor: grabbing; }
 .composer-avatar-floating { position: fixed; inset: 0 auto auto 0; z-index: 50; pointer-events: none; }
 
@@ -21,7 +22,7 @@
 .av.is-sway .av-top { animation-name: av-side; animation-duration: 1s; }
 .av.is-dance .av-body { animation-name: av-dance; animation-duration: .8s; }
 .av.is-drift .av-body { animation-name: av-drift; animation-duration: 3s; }
-.av.is-roll .av-body { transform-origin: 10px 9px; animation-name: av-turn; animation-duration: .8s; }
+.av.is-roll .av-body { transform-origin: 10px 7px; animation-name: av-turn; animation-duration: .8s; }
 .av.is-dangle .av-body { animation-name: av-side; animation-duration: .5s; }
 
 /* Parts */

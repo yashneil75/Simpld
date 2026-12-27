@@ -1,18 +1,19 @@
 import { memo } from 'react';
 
 /* The composer avatar's drawing, as pixel art: one body, plus the eyes, mouth, arms,
- * hat and prop its act asks for. One unit is one pixel of a 20 × 16 grid with the feet
- * on the bottom row; hats and props may reach past the edges. A sprite is rows of
+ * hat and prop its act asks for. The body is one flat colour,
+ * low and wide. One unit is one pixel of a 20 × 12 grid with the feet on the bottom row;
+ * hats and props may reach past the edges. A sprite is rows of
  * letters, each a colour below ("." is empty). Movement is CSS (styles/avatar.css). */
 
 const COLORS = {
-  L: '#8df0d2', M: '#3ecbb0', D: '#1f9c97', B: '#17777b', // the body, light to dark, and its limbs
+  M: '#3ecbb0', D: '#2aa793', // the body, and an arm in front of it
   K: '#143a3c', W: '#ffffff', I: '#dfe7ee', S: '#94a3b8', T: '#334155',
   R: '#f0476b', P: '#ff9aa5', O: '#f08c2e', Y: '#ffcf40', G: '#4ade80', C: '#4a9df0', V: '#8b5cf6', U: '#5b3a9c', N: '#8a5430',
   c: '#9bdcff70', b: '#5cc3f5', // glass, water
   w: 'var(--surface)', o: 'var(--faint)', a: 'var(--accent)', s: 'var(--muted)',
 };
-const GOLD = { L: '#fff3b0', M: '#ffcf40', D: '#e39a16', B: '#b8750d' };
+const GOLD = { M: '#ffcf40', D: '#e3a51f' };
 
 // One path per colour, so a sprite is a handful of elements.
 const Sprite = memo(function Sprite({ rows, x = 0, y = 0, colors, className, delay }) {
@@ -30,19 +31,13 @@ const Sprite = memo(function Sprite({ rows, x = 0, y = 0, colors, className, del
 const sprite = (x, y, rows, props) => <Sprite x={x} y={y} rows={rows} {...props} />;
 
 const BODY = [
-  '....LLLLLLLLLLLL....',
-  '...LLLLLLLLLLLLMM...',
-  '...LLLMMMMMMMMMMM...',
-  '...LWMMMMMMMMMMMM...',
-  '...MMMMMMMMMMMMMM...',
-  '...MMMMMMMMMMMMMM...',
-  '...MPPMMMMMMMMPPM...',
-  '...MMMMMMMMMMMMMD...',
-  '...MMMMMMMMMMMMDD...',
-  '....DDDDDDDDDDDD....',
+  '....MMMMMMMMMMMM....',
+  ...Array(7).fill('...MMMMMMMMMMMMMM...'),
 ];
-const LEGS = ['.....BBB....BBB.....', '.....BBB....BBB.....', '....BBBB....BBBB....'];
+const LEGS = Array(2).fill('.....MMM....MMM.....');
 
+// Moves drawings up by whole cells.
+const raise = (cells, children) => <g transform={`translate(0 ${-cells})`}>{children}</g>;
 const pair = (left, right, y, rows) => <>{sprite(left, y, rows)}{sprite(right, y, rows)}</>;
 const EYE = ['KK', 'KK', 'KK'];
 const EYES = {
@@ -62,14 +57,14 @@ const MOUTHS = {
   grin: sprite(7, 9, ['KKKKKK', '.KRRK.']),
   gulp: <>{sprite(8, 10, ['KKKK'])}{sprite(7, 8, ['.KKKK.', 'KKKKKK', 'KRRRRK', '.KKKK.'], { className: 'av-talk' })}</>,
 };
-const DOWN = [1, 8, ['BB', 'BB', 'BB']];
+const DOWN = [1, 5, ['MM', 'MM']];
 const ARMS = {
-  down: [DOWN, [17, 8, ['BB', 'BB', 'BB']]],
-  up: [[1, 4, ['B.', 'BB', 'BB']], [17, 4, ['.B', 'BB', 'BB']]],
-  wave: [DOWN, [17, 4, ['.B', 'BB', 'BB']]],
-  front: [[2, 10, ['BB...', 'BBBBB']], [13, 10, ['...BB', 'BBBBB']]],
-  chin: [DOWN, [10, 10, ['......BB', '.BBBBBB.', 'BBB.....']]],
-  out: [DOWN, [17, 8, ['BBB', 'BBB']]],
+  down: [DOWN, [17, 5, ['MM', 'MM']]],
+  up: [[1, 2, ['M.', 'MM', 'MM']], [17, 2, ['.M', 'MM', 'MM']]],
+  wave: [DOWN, [17, 2, ['.M', 'MM', 'MM']]],
+  front: [[2, 7, ['DD...', 'DDDDD']], [13, 7, ['...DD', 'DDDDD']]],
+  chin: [DOWN, [10, 8, ['..DDDDDD', 'DDD.....']]],
+  out: [DOWN, [17, 5, ['MMM', 'MMM']]],
 };
 
 const bubble = (children, tail = ['.oo', 'oo.']) => <g className="av-float">
@@ -82,9 +77,9 @@ const star = (x, y, delay, color = COLORS.Y) => sprite(x, y, STAR, { className: 
 const heart = (x, y, delay) => sprite(x, y, ['.R.R.', 'RPRRR', '.RRR.', '..R..'], { className: 'av-rise', delay });
 const note = (x, y, delay) => sprite(x, y, ['..aa', '..a.', 'aaa.', 'aaa.'], { className: 'av-rise', delay });
 const STEAM = ['.o..o', 'o..o.', '.o..o'];
-const HELMET = Array.from({ length: 16 }, (_, row) => {
-  const inset = [4, 2, 1, 1][Math.min(row, 15 - row)] ?? 0;
-  const edge = [10, 2, 1, 1][Math.min(row, 15 - row)] ?? 1;
+const HELMET = Array.from({ length: 13 }, (_, row) => {
+  const inset = [4, 2, 1, 1][Math.min(row, 12 - row)] ?? 0;
+  const edge = [10, 2, 1, 1][Math.min(row, 12 - row)] ?? 1;
   const side = 'I'.repeat(edge);
   const line = edge === 10 ? side : `${side}${'c'.repeat(18 - 2 * (inset + edge))}${side}`;
   return `${'.'.repeat(inset)}${line}`;
@@ -104,7 +99,7 @@ const PROPS = {
     {sprite(20, 5, ['....PP', '...PPS', '...YYS', '..YYO.', '..YYO.', '.YYO..', '.YYO..', '.II...', '.K....'], { className: 'av-scribble' })}
   </>,
   laptop: <>
-    {sprite(4, 10, ['SSSSSSSSSSSS', 'STTGTTTTGTTS', 'STGTTTTTTGTS', 'STTGTTTTGTTS', 'SSSSSSSSSSSS'])}
+    {sprite(4, 11, ['SSSSSSSSSSSS', 'STTGTTTTGTTS', 'STGTTTTTTGTS', 'STTGTTTTGTTS'])}
     {sprite(3, 15, ['IIIIIIIIIIIIII'])}
   </>,
   terminal: <g className="av-float">
@@ -150,6 +145,11 @@ const PROPS = {
   ]),
 };
 
+// How far each prop moves up to meet the low body: 1 where it goes with the head (the
+// default), 3 in a hand, 4 on the ground.
+const LIFT = { pencil: 4, laptop: 4, book: 4, parcel: 4, terminal: 3, wand: 3, plug: 3, wrench: 3, mug: 3, pan: 3, globe: 2, memo: 2, confetti: 2 };
+const propFor = (name) => name && raise(LIFT[name] ?? 1, PROPS[name]);
+
 const SLEEPY = ['.....RRRR.....', '...RRRRRRRR...', '..RRRRRRRRRRII', '..RRRRRRRRR.II', '.IIIIIIIIIIII.'];
 const HATS = {
   wizard: sprite(3, -4, ['.......VVV....', '......VVVV....', '.....VVYVV....', '.....VVVVVV...', '....VVVVVYV...', '...VVVVVVVV...', 'UUUUUUUUUUUUUU']),
@@ -164,7 +164,8 @@ const HATS = {
 };
 
 // Each act: what it shows, and `move`, how the whole body moves. `gaze` fixes the
-// eyes ("scan" reads lines); without it they follow the pointer while resting.
+// eyes ("scan" reads lines); without it they follow the pointer while resting. A resting
+// face is only eyes: a mouth is for feelings and talking.
 const ACTS = {
   idle: {},
   watching: { gaze: [1, 1] },
@@ -176,9 +177,9 @@ const ACTS = {
   thinking: { mouth: 'flat', arms: 'chin', gaze: [1, -1], prop: 'thought', pulse: true },
   puzzled: { eyes: 'sad', mouth: 'flat', arms: 'chin', gaze: [1, -1], prop: 'thought', extra: 'sweat', lamp: '#ff7a59' },
   writing: { mouth: 'talk', arms: 'out', gaze: [1, 1], prop: 'pencil' },
-  coding: { mouth: 'flat', arms: 'front', gaze: [0, 1], prop: 'laptop', move: 'tap', lamp: '#7dd3fc' },
+  coding: { arms: 'front', gaze: [0, 0], prop: 'laptop', move: 'tap', lamp: '#7dd3fc' },
   running: { mouth: 'oh', arms: 'out', gaze: [1, 0], prop: 'terminal', lamp: '#4ade80', pulse: true },
-  reading: { mouth: 'flat', arms: 'front', gaze: 'scan', extra: 'glasses', prop: 'book' },
+  reading: { arms: 'front', gaze: 'scan', extra: 'glasses', prop: 'book' },
   searching: { eyes: 'wide', mouth: 'oh', arms: 'front', prop: 'lens', pulse: true },
   browsing: { mouth: 'smile', arms: 'out', gaze: [1, -1], prop: 'globe', lamp: '#38a3e8' },
   remembering: { eyes: 'happy', arms: 'out', prop: 'memo' },
@@ -218,33 +219,33 @@ export const ACT_NAMES = Object.keys(ACTS);
 
 export default function AvatarArt({ act = 'idle', hat, golden = false }) {
   const pose = ACTS[act] ?? ACTS.idle;
-  const { eyes = 'open', mouth = 'smile', arms = 'down', prop, extra, gaze, move = 'breathe', lamp = '#ffcf40', pulse, waving, rocket } = pose;
+  const { eyes = 'open', mouth, arms = 'down', prop, extra, gaze, move = 'breathe', lamp = '#ffcf40', pulse, waving, rocket } = pose;
   // The act's own hat wins over the one for the day; a helmet, canopy or butterfly leaves no room for one.
   const worn = HATS[pose.hat ?? (['helmet', 'parachute', 'butterfly'].includes(prop) ? null : golden ? 'crown' : hat)];
   const colors = golden ? GOLD : undefined;
   const [left, right] = ARMS[arms];
   return (
-    <svg className={`av is-${move}`} viewBox="0 0 20 16" shapeRendering="crispEdges" aria-hidden="true">
+    <svg className={`av is-${move}`} viewBox="0 0 20 12" shapeRendering="crispEdges" aria-hidden="true">
       <g className="av-body">
-        {sprite(0, 13, LEGS, { colors })}
+        {sprite(0, 10, LEGS, { colors })}
         <g className="av-top">
-          {prop === 'parachute' && PROPS.parachute}
-          {rocket && <>
+          {prop === 'parachute' && propFor(prop)}
+          {rocket && raise(4, <>
             {pair(0, 17, 11, ['OYO', 'OYO', 'OYO', '.O.'])}
             <g className="av-flame">{pair(0, 17, 15, ['.O.', '.Y.'])}</g>
             {pair(0, 17, 4, ['.R.', 'RRR', 'III', 'III', 'III', 'III', 'SSS'])}
-          </>}
-          {!worn && <>
+          </>)}
+          {!worn && raise(1, <>
             {pulse && sprite(9, -1, ['.YY.', 'Y..Y', 'Y..Y', '.YY.'], { className: 'av-lamp', colors: { Y: lamp } })}
-            {sprite(10, 0, ['WY', 'YY'], { colors: { Y: lamp } })}{sprite(10, 2, ['B'], { colors })}
-          </>}
-          {sprite(0, 3, BODY, { colors })}
-          <g className={gaze === 'scan' ? 'av-scan' : act === 'idle' ? 'av-gaze' : undefined}
-            transform={Array.isArray(gaze) ? `translate(${gaze.join(' ')})` : undefined}>{EYES[eyes]}</g>
-          {MOUTHS[mouth]}
-          {worn}
-          {extra && PROPS[extra]}
-          {prop && prop !== 'parachute' && PROPS[prop]}
+            {sprite(10, 0, ['WY', 'YY'], { colors: { Y: lamp } })}{sprite(10, 2, ['M'], { colors })}
+          </>)}
+          {sprite(0, 2, BODY, { colors })}
+          {raise(1, <g className={gaze === 'scan' ? 'av-scan' : act === 'idle' ? 'av-gaze' : undefined}
+            transform={Array.isArray(gaze) ? `translate(${gaze.join(' ')})` : undefined}>{EYES[eyes]}</g>)}
+          {mouth && raise(2, MOUTHS[mouth])}
+          {worn && raise(1, worn)}
+          {propFor(extra)}
+          {prop !== 'parachute' && propFor(prop)}
           {!rocket && <>
             {sprite(...left, { colors })}
             {sprite(...right, { colors, className: waving ? 'av-wave' : undefined })}

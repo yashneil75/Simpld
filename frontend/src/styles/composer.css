@@ -5,7 +5,7 @@
   content: ""; position: absolute; inset: auto 0 100%; height: 60px;
   background: linear-gradient(to bottom, transparent, var(--bg) 60%); pointer-events: none;
 }
-.dock > :is(.notice, .permission) { margin-bottom: 62px; }
+.dock > :is(.notice, .permission) { margin-bottom: 54px; }
 
 /* No messages yet: the wordmark over a wider message box, in the middle. */
 .dock.is-hero { max-width: calc(var(--hero-w) + 32px); margin-block: auto; padding-bottom: 12vh; }
