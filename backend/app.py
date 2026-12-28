@@ -30,7 +30,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import changes, config, custom_models, download as download_mod, images as images_mod, memory, processes, skills
+from backend import changes, config, custom_models, download as download_mod, images as images_mod, memory, processes, skills, usage_counts
 from backend.api_server import ApiServer, router as api_router
 from backend.mcp_servers import McpManager, router as mcp_router
 from backend.model import Phase, manager
@@ -598,13 +598,17 @@ def delete_chat(conversation_id: int) -> dict:
 def get_settings() -> dict:
     return {"confirm_delete": _setting("confirm_delete", True),
             "permission_mode": _setting("permission_mode", "read_only"),
-            "streaming_mode": _setting("streaming_mode", "standard")}
+            "streaming_mode": _setting("streaming_mode", "standard"),
+            "usage_counts": _setting("usage_counts", True),
+            "usage_notice": _setting("usage_notice", False)}
 
 
 @app.put("/api/settings/{key}")
 async def put_setting(key: str, body: SettingBody) -> dict:
     if key == "permission_mode" and body.value not in ("read_only", "accept_edits", "allow_all"):
         raise HTTPException(status_code=400, detail="Invalid permission mode.")
+    if key in ("usage_counts", "usage_notice") and not isinstance(body.value, bool):
+        raise HTTPException(status_code=400, detail="That setting is on or off.")
     if key == "streaming_mode":
         try:
             await manager.set_streaming_mode(body.value)
@@ -764,6 +768,7 @@ def main() -> None:
     print(f"Simpld backend on http://127.0.0.1:{config.PORT}", flush=True)
     # Free the disk space retired models' weights take, without delaying startup.
     threading.Thread(target=download_mod.reap_retired, name="reap-retired", daemon=True).start()
+    threading.Thread(target=usage_counts.run, args=(store,), name="usage-counts", daemon=True).start()
     # Pass the app object (not an import string) so frozen executables,
     # which have no normal import system, can still serve.
     server = uvicorn.Server(uvicorn.Config(

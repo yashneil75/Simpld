@@ -23,7 +23,10 @@ export function ChangelogNotes({ list = entries }) {
   return <div className="changelog md"><Markdown>{list.map((entry) => entry.text).join('\n')}</Markdown></div>;
 }
 
-export default function WhatsNewPopup({ list, onClose }) {
+// The newest notes, for showing the usage notice when nothing is unseen.
+export const latestEntry = () => entries.slice(0, 1);
+
+export default function WhatsNewPopup({ list, usageNotice, onClose }) {
   function close() {
     try { localStorage.setItem(SEEN, entries[0].version); } catch { /* Storage may be unavailable. */ }
     onClose();
@@ -32,6 +35,9 @@ export default function WhatsNewPopup({ list, onClose }) {
     <Popup label="What’s new" className="whatsnew-popup" onClose={close}>
       <header className="whatsnew-head"><h2>What’s new</h2><PopupClose onClose={close} /></header>
       <div className="whatsnew-body"><ChangelogNotes list={list} /></div>
+      {usageNotice && (
+        <p className="whatsnew-notice"><strong>Simpld now counts how many people use it.</strong> At most once a day it adds to public counters on GitHub: that a copy is in use, whether it’s on Windows, Mac or Linux, and how many tokens it processed. No ID, chats, files or name. You can turn this off in Settings → General → Privacy.</p>
+      )}
       <footer className="whatsnew-foot"><button type="button" className="btn btn-primary" data-autofocus onClick={close}>Got it</button></footer>
     </Popup>
   );

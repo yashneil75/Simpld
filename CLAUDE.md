@@ -224,6 +224,12 @@ from `tokens.css`, and the shared classes in `controls.css` (`.btn`, `.icon-btn`
 `data-theme` on `<html>` is always `light` or `dark`. tauri-controls brings a global Tailwind reset: rendered
 Markdown goes in a `.md` element, which restores bullets and headings. `docs/` is the static marketing site (GitHub Pages), not documentation of the code.
 
+**Usage counts.** `backend/usage_counts.py` counts installs, activity and tokens by fetching tiny files of the `usage-counts`
+pre-release, whose public download counts are the numbers: no ID, no server. Only installed copies, only after the notice in the
+What's new popup (`usage_notice`), and not when `usage_counts` is off. `usage-stats.yml` makes missing files and adds them up into
+the `usage-stats` branch (`scripts/usage_stats.py`); never re-upload a counter, which restarts it. A new counter means updating the
+notice, the setting's text, the README and the website first: they list everything that is counted.
+
 **Changelog.** `CHANGELOG.md` is built into the frontend (`Changelog.jsx`): add a `## x.y.z (date)` entry at the top
 for changes people should hear about. It shows in Settings → Changelog, and entries newer than the last one seen
 open in a popup. A release takes its number from the root

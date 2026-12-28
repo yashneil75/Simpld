@@ -208,6 +208,19 @@ from openai import OpenAI
 client = OpenAI(base_url="http://127.0.0.1:8420/v1", api_key="sk-simpld-...")
 ```
 
+## Anonymous usage counts
+
+GitHub keeps the counts. The `usage-counts` pre-release has tiny files named after what they count, and the installed app
+fetches one to add 1 to its public download count (`backend/usage_counts.py`): once ever for the install, then at most once a
+day for being in use that day, week and month, and for the tokens processed, in thousands. It sends no ID, version, chats, files or
+model names, so nothing ties two counts to one copy. GitHub sees an IP address with each request, as with the update check.
+
+`usage-stats.yml` adds them up every day into the `usage-stats` branch. The totals are estimates: an install is a computer, not a
+person, copies with counts turned off are missing, and anyone can raise a public counter.
+
+Nothing is counted before the notice in the app has been seen. Turn it off in **Settings → General → Privacy**, or set
+`DO_NOT_TRACK=1`. Copies run from source never count.
+
 ## Mac signing
 
 The release workflow signs the Mac app ad hoc and checks every signature in the DMG. People still have to allow it once in

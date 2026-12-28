@@ -1,0 +1,58 @@
+name: Usage Stats
+
+# Once a day, adds up the anonymous usage counters (backend/usage_counts.py) into the usage-stats branch.
+on:
+  schedule:
+    - cron: "17 23 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [backend/usage_counts.py, scripts/usage_stats.py, .github/workflows/usage-stats.yml]
+
+concurrency: usage-stats
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: python -m pip install requests
+
+      - name: Make any counter that is missing
+        run: |
+          mkdir "$RUNNER_TEMP/counters" "$RUNNER_TEMP/stats"
+          python scripts/usage_stats.py files "$RUNNER_TEMP/counters"
+          # A pre-release, so it is never offered as the newest Simpld.
+          gh release view usage-counts >/dev/null 2>&1 || gh release create usage-counts --prerelease --latest=false \
+            --title "Usage counters (not a download)" \
+            --notes "Simpld fetches these tiny files to add 1 to their public download counts. They hold nothing. Totals: the usage-stats branch."
+          gh release view usage-counts --json assets --jq '.assets[].name' > "$RUNNER_TEMP/there"
+          for file in "$RUNNER_TEMP"/counters/*; do
+            # Never replace one: that would start its count again.
+            grep -Fxq "$(basename "$file")" "$RUNNER_TEMP/there" || gh release upload usage-counts "$file"
+          done
+
+      - name: Add them up
+        run: |
+          gh release view usage-counts --json assets --jq '[.assets[]|{(.name): .downloadCount}]|add' > "$RUNNER_TEMP/counts.json"
+          stats="$RUNNER_TEMP/stats"
+          git -C "$stats" init --quiet --initial-branch=usage-stats
+          git -C "$stats" remote add origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          if git -C "$stats" ls-remote --exit-code --heads origin usage-stats >/dev/null; then
+            git -C "$stats" fetch --quiet --depth 1 origin usage-stats
+            git -C "$stats" reset --quiet --hard FETCH_HEAD
+          fi
+          python scripts/usage_stats.py update "$RUNNER_TEMP/counts.json" "$stats"
+          git -C "$stats" add README.md history.json
+          git -C "$stats" diff --cached --quiet && exit 0
+          git -C "$stats" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "Usage counts"
+          git -C "$stats" push --quiet origin usage-stats

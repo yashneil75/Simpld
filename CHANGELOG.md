@@ -10,7 +10,8 @@ Your own models, and your AI in other apps.
 - **Use your AI from other apps.** Settings → API gives you an OpenAI-compatible address and keys. Set how many requests run at once and how long each can be, for the server and for each key. It can stay on this computer, or open to your network, to your own devices anywhere through Tailscale, or to a public link through Tailscale or Cloudflare.
 - **Learn skills and connectors.** Each page now has a short guide with a sample you can add and try.
 - **Truer memory labels.** Simpld XL needs only about 6 GB of free memory on Simpld’s engine, and XXL about 8 GB, because they read from your SSD. The app no longer calls them too big for computers that run them, though they’re slower with less memory.
-- **Mac.** The app is now signed, to fix Macs calling it “damaged”. The download page has the steps for opening it the first time.
+- **Mac.** The app is now signed, to fix Macs calling it “damaged”. The download page has the steps for opening it the first time. If it still won’t open on your Mac, please tell us on GitHub.
+- **Anonymous usage counts.** At most once a day, Simpld adds to public counters on GitHub: that a copy is in use, whether it’s on Windows, Mac or Linux, and how many tokens it processed. No ID, chats, files or name. Turn it off in Settings → General → Privacy.
 
 ## 1.0.0 (2026-12-27)
 

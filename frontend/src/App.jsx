@@ -17,7 +17,7 @@ import { api, desktop, streamChat } from './api.js';
 import { native } from './native.js';
 import { applyTheme, savedTheme } from './theme.js';
 import TitleControls from './components/TitleControls.jsx';
-import WhatsNewPopup, { unseenEntries } from './components/Changelog.jsx';
+import WhatsNewPopup, { latestEntry, unseenEntries } from './components/Changelog.jsx';
 
 const idle = { phase: 'idle' };
 // Mirrors AUTO in backend/local_tools.py: what runs without asking first.
@@ -68,6 +68,7 @@ export default function App() {
   const [startup, setStartup] = useState('connecting');
   const [catalog, setCatalog] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(true);
+  const [usageNotice, setUsageNotice] = useState(false);
   const [update, setUpdate] = useState({ phase: 'idle' });
   const [ask, setAsk] = useState(null);
   const [menu, setMenu] = useState(null);
@@ -133,6 +134,11 @@ export default function App() {
           ]);
           if (controller.signal.aborted) return;
           setConfirmDelete(settings.confirm_delete);
+          // Nothing is counted until this has been seen, so it opens by itself once.
+          if (settings.usage_counts && !settings.usage_notice) {
+            setUsageNotice(true);
+            setPopup((open) => open ?? { kind: 'whatsnew', list: latestEntry() });
+          }
           setPermissionMode(settings.permission_mode || 'read_only');
           setCatalog(models);
           setSession(snapshot);
@@ -597,7 +603,10 @@ export default function App() {
         </div>
       </div>
 
-      {popup?.kind === 'whatsnew' && <WhatsNewPopup list={popup.list} onClose={() => setPopup(null)} />}
+      {popup?.kind === 'whatsnew' && <WhatsNewPopup list={popup.list} usageNotice={usageNotice} onClose={() => {
+        setPopup(null);
+        if (usageNotice) api.setSetting('usage_notice', true).then(() => setUsageNotice(false), () => {});
+      }} />}
       {popup?.kind === 'chats' && (
         <ChatsPopup chats={chats} projects={projects} current={currentChat} onClose={() => setPopup(null)}
           onOpen={(id) => { setPopup(null); Promise.resolve(id === currentChat ? null : navigate(() => api.openChat(id))).then(() => setFocusComposer((count) => count + 1)); }}

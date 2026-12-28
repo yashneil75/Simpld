@@ -219,6 +219,37 @@ function VersionRow({ update }) {
   );
 }
 
+function UsageCountsSection() {
+  const [on, setOn] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api.settings(controller.signal).then((settings) => setOn(settings.usage_counts)).catch(() => {});
+    return () => controller.abort();
+  }, []);
+  async function change(next) {
+    setOn(next);
+    setError('');
+    try {
+      await api.setSetting('usage_counts', next);
+    } catch (err) {
+      setOn(!next);
+      setError(err.message);
+    }
+  }
+  if (on == null) return null;
+  return (
+    <Section label="Privacy">
+      {error && <div className="notice is-bad" role="alert">{error}</div>}
+      <ul className="set-list">
+        <li><Row as="label" title="Share anonymous usage counts" wrap desc="At most once a day, Simpld adds to public counters on GitHub: that a copy is in use, whether it’s on Windows, Mac or Linux, and how many tokens it processed. No ID, chats, files or name.">
+          <input className="switch" type="checkbox" role="switch" checked={on} onChange={(event) => change(event.target.checked)} />
+        </Row></li>
+      </ul>
+    </Section>
+  );
+}
+
 export default function SettingsPopup({
   tab: asked, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, theme, onThemeChange, intent, onUseSkill, onPrompt,
 }) {
@@ -356,6 +387,7 @@ export default function SettingsPopup({
               <Section label="Version">
                 <ul className="set-list"><VersionRow update={update} /></ul>
               </Section>
+              <UsageCountsSection />
             </>
           )}
         </div>
