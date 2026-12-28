@@ -27,7 +27,7 @@ home=$(mktemp -d)
 "$backend/simpld-runtime/python/bin/python3" -I -B -c 'import inferssd; print("Simpld runtime: ok")'
 SIMPLD_PORT=18123 SIMPLD_MODEL_DIR="$home" "$backend/simpld-backend" > "$home/backend.log" 2>&1 &
 backend_pid=$!
-trap 'kill "$backend_pid" 2>/dev/null || true; hdiutil detach "$mount" -force >/dev/null || true' EXIT
+trap 'kill "$backend_pid" 2>/dev/null || true; wait "$backend_pid" 2>/dev/null || true; hdiutil detach "$mount" -force >/dev/null || true' EXIT
 curl --silent --fail --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:18123/api/health \
   || { echo "The backend didn't start:"; tail -40 "$home/backend.log"; exit 1; }
 echo " The backend runs."
