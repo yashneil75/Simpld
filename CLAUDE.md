@@ -226,7 +226,9 @@ Markdown goes in a `.md` element, which restores bullets and headings. `docs/` i
 
 **Changelog.** `CHANGELOG.md` is built into the frontend (`Changelog.jsx`): add a `## x.y.z (date)` entry at the top
 for changes people should hear about. It shows in Settings → Changelog, and entries newer than the last one seen
-open in a popup. Releases are numbered `1.0.<run number - 100>` by the workflow.
+open in a popup. A release takes its number from the root
+`package.json` (keep `frontend/package.json`, both lock files and `src-tauri/Cargo.toml`/`Cargo.lock` the same); a push to `main` whose version is
+already released builds but publishes nothing.
 
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
 `macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; `tauri build` copies
