@@ -37,7 +37,8 @@ def page(history: dict) -> str:
     return "\n".join([
         "# Simpld usage", "", f"Updated {today}. Counted anonymously, by copies of Simpld that have usage counts turned on.", "",
         "| | |", "|---|---:|", *(f"| {name} | {value} |" for name, value in rows), "",
-        "An install is one copy on one computer, so a person with two computers counts twice. Tokens are counted in thousands.",
+        "An install is one copy on one computer, so a person with two computers counts twice. GitHub counts repeats from one",
+        "internet connection once for a while, so people who share one can be missed. Tokens are counted in thousands.",
         "The numbers are the download counts of the tiny files in the `usage-counts` release, so anyone can check them, and",
         "anyone could also raise them. Each day's counts are in `history.json`.", ""])
 

@@ -216,7 +216,8 @@ day for being in use that day, week and month, and for the tokens processed, in 
 model names, so nothing ties two counts to one copy. GitHub sees an IP address with each request, as with the update check.
 
 `usage-stats.yml` adds them up every day into the `usage-stats` branch. The totals are estimates: an install is a computer, not a
-person, copies with counts turned off are missing, and anyone can raise a public counter.
+person, copies with counts turned off are missing, GitHub merges close repeats from one internet connection (so people sharing
+one can be missed), and anyone can raise a public counter.
 
 Nothing is counted before the notice in the app has been seen. Turn it off in **Settings → General → Privacy**, or set
 `DO_NOT_TRACK=1`. Copies run from source never count.
