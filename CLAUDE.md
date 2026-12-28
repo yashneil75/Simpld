@@ -233,4 +233,4 @@ open in a popup. Releases are numbered `1.0.<run number - 100>` by the workflow.
 `dist-backend/simpld-backend/`, `runtime/llama/` and `runtime/simpld-runtime/` into the app's `backend/` resources (`tauri.conf.json`
 `bundle.resources`) and makes an NSIS installer, a DMG or an AppImage. The Mac app is signed ad hoc, or with a Developer ID
 and notarized when the `APPLE_*` secrets exist (`scripts/sign-macos.sh`; an unsigned arm64 app shows as "damaged"), and
-`scripts/verify-macos.sh` checks the DMG. Only `main` publishes: a manual run on another branch just builds. CI builds on Node 24 and stable Rust.
+`scripts/verify-macos.sh` checks the DMG's signatures and starts the backend and both engines from it. Only `main` publishes: a manual run on another branch just builds. CI builds on Node 24 and stable Rust.
