@@ -41,6 +41,8 @@ class LibraryTest(unittest.TestCase):
 
     def test_catalogue_displays_exact_requested_artifact(self):
         self.extras.stop()
+        for name in [name for name, spec in config.MODELS.items() if spec.get("custom")]:
+            del config.MODELS[name]  # added in the app on this computer
         self.assertEqual(list(config.MODELS), [SPARK, GEMMA, GLIMMER, LARGE, NEMOCHONK])
         spec = config.MODELS[LARGE]
         self.assertEqual(spec["repo"], "oracomputing/Qwen4-35B-A3B-Ora-GGUF")
@@ -351,3 +353,11 @@ class LibraryTest(unittest.TestCase):
             download.download(MODEL)
         self.assertEqual(self.wait_for_terminal(), "error")
         self.assertFalse(download.is_downloaded(MODEL))
+
+    def test_memory_needs_follow_the_engine(self):
+        from backend import app
+        xl = config.DEFAULT_MODEL
+        for engine, needs in (("simpld", 6), ("llama", 18)):
+            with self.subTest(engine=engine), patch.dict(app.manager.engines, {xl: engine}):
+                entry = next(item for item in app._library() if item["id"] == xl)
+                self.assertEqual((entry["engine"], entry["min_ram_gb"]), (engine, needs))

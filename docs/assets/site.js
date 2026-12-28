@@ -184,7 +184,7 @@
   /* ---------- tabbed setup / AI panel ---------- */
   var SNIPPETS = {
     windows: { lang: "text", code: "1. Click Download.\n2. Open the file you downloaded.\n3. If a blue warning shows up, click\n   \"More info\", then \"Run anyway\".\n4. Type a message and press Enter.\n\nThe first message starts the model download." },
-    macos: { lang: "text", code: "1. Click Download.\n2. Open the file and drag Simpld\n   into Applications.\n3. The first time, right-click Simpld\n   and choose \"Open\".\n4. Type a message and press Enter.\n\nNeeds a Mac with an Apple chip (M1 or newer)." },
+    macos: { lang: "text", code: "1. Click Download.\n2. Open the file and drag Simpld\n   into Applications.\n3. Open it once and click Done. Then go to\n   System Settings, Privacy & Security,\n   and click \"Open Anyway\".\n4. Type a message and press Enter.\n\nNeeds a Mac with an Apple chip (M1 or newer)." },
     linux: { lang: "text", code: "1. Click Download.\n2. Right-click the file → Properties,\n   and allow it to run as a program.\n3. Double-click it to open Simpld.\n4. Type a message and press Enter.\n\nThe first message starts the model download." },
   };
 

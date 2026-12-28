@@ -68,6 +68,29 @@ CREATE TABLE IF NOT EXISTS daily_usage (
     prompt INTEGER NOT NULL,
     output INTEGER NOT NULL
 );
+
+-- How fast each model has run here, from the app's own chats.
+CREATE TABLE IF NOT EXISTS model_speed (
+    model TEXT PRIMARY KEY,
+    prompt_tokens REAL NOT NULL,
+    prompt_ms REAL NOT NULL,
+    output_tokens REAL NOT NULL,
+    output_ms REAL NOT NULL
+);
+
+-- Keys for the API server (see api_server.py). Only a hash of each is kept.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    hint TEXT NOT NULL,
+    hash TEXT NOT NULL UNIQUE,
+    concurrency INTEGER NOT NULL,
+    context INTEGER NOT NULL,
+    requests INTEGER NOT NULL DEFAULT 0,
+    tokens INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_used_at TEXT
+);
 """
 
 # Created after migrations, since these may index migrated columns.
@@ -289,6 +312,64 @@ class Store:
         with closing(self._connect()) as conn:
             rows = conn.execute("SELECT day, prompt, output FROM daily_usage ORDER BY day").fetchall()
         return [dict(row) for row in rows]
+
+    def add_speed(self, model: str, prompt_tokens: int, prompt_ms: float, output_tokens: int, output_ms: float) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO model_speed VALUES (?, ?, ?, ?, ?) ON CONFLICT (model) DO UPDATE SET "
+                "prompt_tokens = prompt_tokens + excluded.prompt_tokens, prompt_ms = prompt_ms + excluded.prompt_ms, "
+                "output_tokens = output_tokens + excluded.output_tokens, output_ms = output_ms + excluded.output_ms",
+                (model, prompt_tokens, prompt_ms, output_tokens, output_ms))
+            # Halved now and then, so the newest replies (and settings) count the most.
+            conn.execute("UPDATE model_speed SET prompt_tokens = prompt_tokens / 2, prompt_ms = prompt_ms / 2, "
+                         "output_tokens = output_tokens / 2, output_ms = output_ms / 2 "
+                         "WHERE model = ? AND output_tokens > 20000", (model,))
+
+    def clear_speed(self, model: str) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("DELETE FROM model_speed WHERE model = ?", (model,))
+
+    def speeds(self) -> dict[str, dict]:
+        """Tokens per second by model: writing ("output") and reading ("prompt"); None when unknown."""
+        rate = lambda tokens, ms: round(1000 * tokens / ms, 1) if ms > 0 and tokens > 0 else None
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT * FROM model_speed").fetchall()
+        return {row["model"]: {"output": rate(row["output_tokens"], row["output_ms"]),
+                               "prompt": rate(row["prompt_tokens"], row["prompt_ms"])} for row in rows}
+
+    # Keys for the API server.
+    _KEY_FIELDS = "id, name, hint, concurrency, context, requests, tokens, created_at, last_used_at"
+
+    def api_keys(self) -> list[dict]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(f"SELECT {self._KEY_FIELDS} FROM api_keys ORDER BY id").fetchall()
+        return [dict(row) for row in rows]
+
+    def api_key(self, *, hash: str | None = None, key_id: int | None = None) -> dict | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute(f"SELECT {self._KEY_FIELDS} FROM api_keys WHERE hash = ? OR id = ?", (hash, key_id)).fetchone()
+        return dict(row) if row else None
+
+    def add_api_key(self, name: str, hint: str, hash: str, concurrency: int, context: int) -> dict:
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute("INSERT INTO api_keys (name, hint, hash, concurrency, context) VALUES (?, ?, ?, ?, ?)",
+                                  (name, hint, hash, concurrency, context))
+        return self.api_key(key_id=cursor.lastrowid)
+
+    def update_api_key(self, key_id: int, name: str, concurrency: int, context: int) -> dict | None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("UPDATE api_keys SET name = ?, concurrency = ?, context = ? WHERE id = ?",
+                         (name, concurrency, context, key_id))
+        return self.api_key(key_id=key_id)
+
+    def delete_api_key(self, key_id: int) -> bool:
+        with closing(self._connect()) as conn, conn:
+            return conn.execute("DELETE FROM api_keys WHERE id = ?", (key_id,)).rowcount > 0
+
+    def count_api_use(self, key_id: int, tokens: int) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("UPDATE api_keys SET requests = requests + 1, tokens = tokens + ?, "
+                         "last_used_at = datetime('now') WHERE id = ?", (tokens, key_id))
 
     # Long-term memory: short notes, oldest first, shared by every chat.
     def memories(self) -> list[dict]:

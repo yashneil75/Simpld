@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, desktop } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
+import GuideDialog from './GuideDialog.jsx';
 import AddConnectorDialog from './AddConnectorDialog.jsx';
 import { hostOf, joinArgs, readConfig, whereOf } from './connectorConfig.js';
-import { HeaderActions, Row } from './SettingsBits.jsx';
+import { HeaderActions, MoreMenu, Row } from './SettingsBits.jsx';
 import { BIN, CHEVRON, EDIT, PLUS } from './icons.jsx';
 
 const POLL_MS = 1500;
@@ -173,7 +174,8 @@ function ConnectorRow({ server, configPath, open, onToggleOpen, error, busy, onE
   );
 }
 
-export default function ConnectorsPage({ confirm, intent, actions }) {
+export default function ConnectorsPage({ confirm, intent, actions, onPrompt }) {
+  const [guide, setGuide] = useState(false);
   const mounted = useMounted();
   const [data, setData] = useState(null);
   const [pollError, setPollError] = useState('');
@@ -351,6 +353,7 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
   return (
     <>
       <HeaderActions slot={actions}>
+        <MoreMenu label="More connector actions" items={[{ label: 'How connectors work', onClick: () => setGuide(true) }]} />
         <button type="button" id="add-connector" className="btn btn-primary" onClick={() => setDialog({ start: 'choose' })}>{PLUS}Add a connector</button>
       </HeaderActions>
 
@@ -362,6 +365,7 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
       {data && servers.length === 0 && (
         <div className="set-empty">
           <p>No connectors yet. A connector lets the AI use another app or service for you. Add one with the web address or command from its instructions. Simpld asks before the AI uses it, unless you say otherwise.</p>
+          <div className="set-empty-actions"><button type="button" className="btn" onClick={() => setGuide(true)}>Show me how</button></div>
         </div>
       )}
 
@@ -396,6 +400,10 @@ export default function ConnectorsPage({ confirm, intent, actions }) {
         </ul>
       )}
 
+      {guide && data && (
+        <GuideDialog kind="connectors" have={taken.includes('deepwiki')} onClose={() => setGuide(false)}
+          onAdded={() => { version.current += 1; refresh.current(); }} onTry={(prompt) => { setGuide(false); onPrompt(prompt); }} />
+      )}
       {dialog && (
         <AddConnectorDialog
           taken={taken}

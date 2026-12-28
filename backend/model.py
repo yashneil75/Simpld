@@ -23,7 +23,7 @@ from pathlib import Path
 
 import httpx
 
-from backend import config, download, hardware, runtime
+from backend import config, custom_models, download, hardware, runtime
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +97,7 @@ def _read_metrics(text: str) -> dict[str, float]:
 
 
 def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict,
-                     projector: Path | None = None) -> list[str]:
+                     projector: Path | None = None, slots: int = 1) -> list[str]:
     """Build the command line for mainline llama.cpp's llama-server."""
     mtp_file = spec.get("mtp_file")
     draft = path.with_name(Path(mtp_file).name) if mtp_file else None
@@ -114,7 +114,10 @@ def server_arguments(path: Path, ctx: int, port: int, key: str, spec: dict,
         "--ctx-size", str(ctx), "--batch-size", str(tuned["n_batch"]),
         "--ubatch-size", str(tuned["n_ubatch"]),
         "--threads", str(tuned["n_threads"]), "--threads-batch", str(tuned["n_threads_batch"]),
-        "--parallel", "1", "--flash-attn", "on", "--jinja",
+        # Requests answered at once share one context pool, so more of them take little more memory
+        # and any one can still use the whole context.
+        "--parallel", str(slots), *(["--kv-unified"] if slots > 1 else []),
+        "--flash-attn", "on", "--jinja",
         "--cache-type-k", "q4_0", "--cache-type-v", "q4_0",
         "--no-webui", "--metrics", "--load-mode", "mmap",
         # No -ngl: --fit only adjusts what isn't set, so it chooses the GPU layers.
@@ -158,6 +161,25 @@ class ModelManager:
         self.on_usage = None
         # How much the Simpld runtime reads from the SSD (hardware.STREAMING_MODES).
         self.streaming_mode = "standard"
+        # The engine the person picked for a model ("llama" or "simpld"); others use their default.
+        self.engines: dict[str, str] = {}
+        # Requests llama.cpp answers at once: more than one while the API server is on.
+        self.slots = 1
+        # Called with (model id, timings) after each of the app's own replies.
+        self.on_speed = None
+
+    def engine(self, name: str) -> str:
+        """The engine a model runs on: the person's choice where that engine can run it."""
+        spec = config.MODELS[name]
+        chosen = self.engines.get(name)
+        if chosen is not None and chosen in custom_models.engines(spec):
+            return chosen
+        return "simpld" if streams_experts(spec) else "llama"
+
+    @property
+    def one_at_a_time(self) -> bool:
+        """The Simpld runtime answers one request at a time."""
+        return self._streaming if self.phase == Phase.READY else self.engine(self.name) == "simpld"
 
     def _count(self, timings: dict) -> None:
         # prompt_n leaves out what the KV cache already held.
@@ -189,8 +211,8 @@ class ModelManager:
                 {"name": name, "label": spec["label"], "description": spec["description"],
                  "reasoning_levels": spec.get("reasoning_levels", list(config.REASONING_LEVELS)),
                  # Its first start on a computer takes minutes, to measure it.
-                 "slow_first_start": streams_experts(spec)}
-                for name, spec in config.MODELS.items()
+                 "slow_first_start": self.engine(name) == "simpld"}
+                for name, spec in list(config.MODELS.items())
             ],
         }
 
@@ -232,16 +254,47 @@ class ModelManager:
             raise ValueError("Unknown SSD streaming mode.")
         if mode == self.streaming_mode:
             return
+        self._check_idle()
+        self.streaming_mode = mode
+        if self._streaming:
+            await self._unload()
+
+    async def set_engine(self, name: str, engine: str) -> None:
+        """Run a model on another engine, from its next load."""
+        if engine not in custom_models.engines(download.spec_for(name)):
+            raise ValueError("That engine can't run this model.")
+        if engine == self.engine(name):
+            return
+        if name == self.name:
+            self._check_idle()
+        self.engines[name] = engine
+        if name == self.name:
+            await self._unload()
+
+    async def set_slots(self, slots: int) -> None:
+        """How many requests to answer at once. A model running on llama.cpp restarts for it."""
+        if slots == self.slots:
+            return
+        self._check_idle()
+        self.slots = slots
+        if not self._streaming:
+            await self._unload()
+
+    def _check_idle(self) -> None:
         if self.phase in {Phase.LOADING, Phase.UNLOADING} or self._runtime_lock.locked():
             raise RuntimeError("Please wait for Simpld to finish what it is doing, then try again.")
-        self.streaming_mode = mode
-        if self._streaming and self._process is not None:
-            self.phase = Phase.UNLOADING
-            try:
-                async with self._runtime_lock:
-                    await self._close_runtime()
-            finally:
+
+    async def _unload(self) -> None:
+        if self._process is None:
+            if self.phase == Phase.FAILED:
                 self.phase, self.error = Phase.UNLOADED, None
+            return
+        self.phase = Phase.UNLOADING
+        try:
+            async with self._runtime_lock:
+                await self._close_runtime()
+        finally:
+            self.phase, self.error = Phase.UNLOADED, None
 
     def load_in_background(self) -> dict:
         self.status()
@@ -265,7 +318,7 @@ class ModelManager:
             self._process = runtime.start_streaming(arguments, log_path, config.RUNTIME_HOME, key)
         else:
             arguments = await asyncio.to_thread(
-                server_arguments, path, spec["ctx"], port, key, spec, projector)
+                server_arguments, path, spec["ctx"], port, key, spec, projector, self.slots)
             self._process = runtime.start(arguments, log_path)
         self._client = httpx.AsyncClient(
             base_url=f"http://127.0.0.1:{port}",
@@ -305,10 +358,11 @@ class ModelManager:
             async with self._runtime_lock:
                 await self._close_runtime()
                 spec = config.MODELS[self.name]
+                streaming = await asyncio.to_thread(self.engine, self.name) == "simpld"
                 try:
-                    await self._open_runtime(path, streams_experts(spec))
+                    await self._open_runtime(path, streaming)
                 except Exception:
-                    if not (streams_experts(spec) and spec.get("llama_fallback")):
+                    if not (streaming and spec.get("llama_fallback")):
                         raise
                     log.exception("The Simpld runtime could not start %s; using llama.cpp.", self.name)
                     # llama.cpp's log replaces this one, which says what went wrong.
@@ -325,6 +379,8 @@ class ModelManager:
             async with self._runtime_lock:
                 await self._close_runtime()
             self.error = str(exc) or START_ERROR
+            if "unknown model architecture" in self.error or "no model profile" in self.error:
+                self.error = (f"This kind of model is too new for the engine in this version of Simpld.\n\n{self.error}")
             self.phase = Phase.FAILED
 
     async def tokens(self, messages: list[dict], reasoning_level: str = "medium", tools=None):
@@ -363,32 +419,67 @@ class ModelManager:
             self.status()
             if self.phase != Phase.READY:
                 raise RuntimeError(self.error or "The AI model is not ready yet. Please try again in a moment.")
-            spec = config.MODELS[self.name]
-            levels = spec.get("reasoning_levels", config.REASONING_LEVELS)
-            if levels and reasoning_level not in levels:
-                # A level this model lacks (chosen for another model): use its default.
-                reasoning_level = next(level for level in ("medium", "high", *levels) if level in levels)
-            thinking = reasoning_level != "off"
-            template_options = {"enable_thinking": thinking, "preserve_thinking": True}
-            # "off" is sent as enable_thinking=False alone: Qwen4's template rejects
-            # reasoning_effort="off" in chat_template_kwargs.
-            if levels and thinking:
-                template_options["reasoning_effort"] = reasoning_level
-            sampling = spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))
+            options = self.chat_options(reasoning_level)
             # The chat route renders the model's own template, keeps the
             # conversation's KV cache and prefills only what is new, and takes images.
             timings: dict = {}
             try:
                 async for text in _chat_stream(self._client, {
                     "messages": with_images(history, self._projector),
-                    "chat_template_kwargs": template_options, "stream": True,
+                    "stream": True,
                     # On every chunk, so a reply the person stops is counted too.
                     "timings_per_token": True,
-                    **({"tools": tools} if tools else {}), **sampling,
+                    **({"tools": tools} if tools else {}), **options,
                 }, timings):
                     yield text
             finally:
                 self._count(timings)
+                if self.on_speed is not None and timings:
+                    try:
+                        self.on_speed(self.name, timings)
+                    except Exception:
+                        log.exception("Could not record the model's speed.")
+
+    def chat_options(self, reasoning_level: str) -> dict:
+        """The template options and sampling the current model gets at an effort level."""
+        spec = config.MODELS[self.name]
+        levels = spec.get("reasoning_levels", config.REASONING_LEVELS)
+        if levels and reasoning_level not in levels:
+            # A level this model lacks (chosen for another model): use its default.
+            reasoning_level = next(level for level in ("medium", "high", *levels) if level in levels)
+        thinking = reasoning_level != "off"
+        template_options = {"enable_thinking": thinking, "preserve_thinking": True}
+        # "off" is sent as enable_thinking=False alone: Qwen4's template rejects
+        # reasoning_effort="off" in chat_template_kwargs.
+        if levels and thinking:
+            template_options["reasoning_effort"] = reasoning_level
+        sampling = spec.get("sampling", {}) if thinking else spec.get("sampling_off", spec.get("sampling", {}))
+        return {"chat_template_kwargs": template_options, **sampling}
+
+    async def client(self) -> httpx.AsyncClient:
+        """The running model's server, for the API server, starting the model if it is only unloaded."""
+        self._check_runtime()
+        if self.phase in {Phase.UNLOADED, Phase.FAILED} and not await asyncio.to_thread(download.is_downloaded, self.name):
+            raise RuntimeError("The AI model isn't downloaded on the computer running Simpld.")
+        self.load_in_background()
+        if self.phase == Phase.LOADING:
+            await asyncio.shield(self._load_task)
+        if self.phase != Phase.READY or self._client is None:
+            raise RuntimeError("The AI model isn't ready. Try again in a moment.")
+        return self._client
+
+    def count(self, timings: dict) -> None:
+        """Add an API reply to the token stats."""
+        self._count(timings)
+
+    async def forget(self, name: str) -> None:
+        """Remove a model the person added. If it is the one in use, the default takes its place."""
+        if not download.spec_for(name).get("custom"):
+            raise ValueError("Only models you added can be removed from the list.")
+        if name == self.name:
+            await self.select(config.DEFAULT_MODEL)
+        await asyncio.to_thread(custom_models.forget, name)
+        self.engines.pop(name, None)
 
     @property
     def sees_images(self) -> bool:

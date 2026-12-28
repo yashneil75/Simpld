@@ -43,6 +43,18 @@ async fn open_folder(app: AppHandle, last: tauri::State<'_, LastFolder>) -> Resu
     Ok(Some(picked.to_string_lossy().into_owned()))
 }
 
+/// Settings → Models → Add a model: picks a GGUF file.
+#[tauri::command]
+async fn open_model_file(app: AppHandle) -> Result<Option<String>, String> {
+    let mut dialog = app.dialog().file().add_filter("GGUF models", &["gguf"]);
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let Some(picked) = dialog.blocking_pick_file() else { return Ok(None) };
+    let picked = picked.into_path().map_err(|err| err.to_string())?;
+    Ok(Some(picked.to_string_lossy().into_owned()))
+}
+
 /// Opens a file in its default app. Returns an error message, or "" when it opened.
 #[tauri::command]
 fn open_path(app: AppHandle, target: String) -> String {
@@ -188,6 +200,7 @@ pub fn run() {
         .manage(backend::Backend::default())
         .invoke_handler(tauri::generate_handler![
             open_folder,
+            open_model_file,
             open_path,
             reveal_path,
             open_url,

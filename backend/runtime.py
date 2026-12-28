@@ -8,6 +8,7 @@ reading their experts from the SSD.
 from __future__ import annotations
 
 import ctypes
+import functools
 import json
 import os
 import shutil
@@ -64,6 +65,23 @@ def streaming_package() -> Path | None:
         candidates.append(Path(sys.executable).parent / "simpld-runtime")
     candidates.append(Path(__file__).resolve().parents[1] / "runtime" / "simpld-runtime")
     return next((path.resolve() for path in candidates if (path / _STREAMING_PYTHON).is_file()), None)
+
+
+@functools.lru_cache(maxsize=1)
+def streaming_architectures() -> frozenset[str]:
+    """The GGUF architectures the bundled Simpld runtime can stream, asked of the runtime itself."""
+    package = streaming_package()
+    if package is None:
+        return frozenset()
+    try:
+        found = subprocess.run(
+            [str(package / _STREAMING_PYTHON), "-I", "-B", "-X", "utf8", "-c",
+             "import json; from inferssd.launch.typed import SSD_ARCHITECTURES; print(json.dumps(sorted(SSD_ARCHITECTURES)))"],
+            capture_output=True, text=True, encoding="utf-8", timeout=30, stdin=subprocess.DEVNULL,
+            env=_environment(package / "bin"), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return frozenset(json.loads(found.stdout))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return frozenset()
 
 
 def library_dir() -> Path | None:
@@ -200,7 +218,8 @@ def start_streaming(arguments: list[str], log_path: Path, home: Path, key: str) 
     env.update(LLAMA_API_KEY=key, LLAMA_ARG_ENDPOINT_METRICS="1")
     # Not resolved: python3 is a link to a versioned name.
     return _spawn(package / _STREAMING_PYTHON, [
-        "-I", "-X", "utf8", "-c", _STREAMING_ENTRY,
+        # On a Mac, compiled files written into the app would break its signature.
+        "-I", *(["-B"] if sys.platform == "darwin" else []), "-X", "utf8", "-c", _STREAMING_ENTRY,
         "launch", "--execute", "--resources", str(package / "engine-resources.json"),
         "--runtime-policy", str(policy), "--output-dir", str(state / "runs" / uuid4().hex),
         "--no-layer-events", *arguments,

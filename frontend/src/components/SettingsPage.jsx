@@ -5,42 +5,26 @@ import PageBoundary from './PageBoundary.jsx';
 import SkillsPage from './SkillsPage.jsx';
 import ConnectorsPage from './ConnectorsPage.jsx';
 import MemoryPage from './MemoryPage.jsx';
+import ApiPage from './ApiPage.jsx';
+import AddModelDialog from './AddModelDialog.jsx';
+import CompareModels from './CompareModels.jsx';
 import { ChangelogNotes } from './Changelog.jsx';
-import { Row, Section } from './SettingsBits.jsx';
-import { CHECK, CHIP, FILE, GEAR, MEMORY, PLUG, SKILL } from './icons.jsx';
+import { HeaderActions, Row, Section } from './SettingsBits.jsx';
+import { compatibility, ENGINES, formatSize, memoryNeeds } from './modelFacts.js';
+import { CHECK, CHIP, FILE, GEAR, GLOBE, MEMORY, PLUG, PLUS, SKILL } from './icons.jsx';
 import { native } from '../native.js';
 
-const tabs = [['General', GEAR], ['Models', CHIP], ['Memory', MEMORY], ['Skills', SKILL], ['Connectors', PLUG], ['Changelog', FILE]];
+const tabs = [['General', GEAR], ['Models', CHIP], ['Memory', MEMORY], ['Skills', SKILL], ['Connectors', PLUG], ['API', GLOBE], ['Changelog', FILE]];
 const tabSubtitles = {
   General: 'How Simpld looks and behaves.',
   Models: 'Simpld runs on this computer, so your chats stay private.',
   Memory: 'Short notes the AI keeps about you, so you don’t have to repeat yourself.',
   Skills: 'Instructions that teach the AI a job, done your way.',
   Connectors: 'Let the AI use other apps and services, over MCP.',
+  API: 'Use the AI in Simpld from your other apps and devices.',
   Changelog: 'What changed in each version of Simpld.',
 };
 const runningDownload = new Set(['queued', 'downloading', 'cancelling']);
-
-function formatSize(bytes) {
-  if (bytes == null) return 'Size unknown';
-  if (bytes < 1e9) return `${Math.round(bytes / 1e6)} MB`;
-  return `${(bytes / 1e9).toFixed(1)} GB`;
-}
-
-// [label, tone] where tone is compatible, may-be-slow or insufficient-memory.
-function compatibility(model, system) {
-  if (!system) return null;
-  const { gpu_type: gpu, vram_available_gb: vram, ram_available_gb: ram } = system;
-  if (gpu === 'discrete') {
-    if (vram >= model.min_vram_gb) return ['Runs well on this computer', 'compatible'];
-    return ram >= model.min_ram_gb ? ['Works, but a bit slow here', 'may-be-slow'] : ['Too big for this computer', 'insufficient-memory'];
-  }
-  // An iGPU's memory is shared system RAM, so it needs the RAM target.
-  if (gpu === 'integrated') {
-    return vram >= model.min_ram_gb ? ['Runs well on this computer', 'compatible'] : ['Too big for this computer', 'insufficient-memory'];
-  }
-  return ram >= model.min_ram_gb ? ['Works, but slowly here', 'may-be-slow'] : ['Too big for this computer', 'insufficient-memory'];
-}
 
 function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
   const [expanded, setExpanded] = useState(false);
@@ -71,7 +55,16 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
           <button type="button" className="link-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? 'Hide details' : 'Details'}
           </button>
-          {model.downloaded && (
+          {model.custom && !downloading && (
+            <button type="button" className="link-btn is-danger" disabled={busy || loading} onClick={async () => {
+              const what = model.local ? 'It leaves Simpld’s list. The file stays where it is on your computer.'
+                : `It leaves Simpld’s list${model.downloaded ? `, and its download is deleted (${formatSize(model.size_bytes)})` : ''}. You can add it again any time.`;
+              if (await confirm('Remove this AI model?', what, false, 'Remove')) await run(async () => onUsed(await api.forgetCustomModel(model.id)));
+            }}>
+              Remove
+            </button>
+          )}
+          {model.downloaded && !model.custom && (
             <button type="button" className="link-btn is-danger" disabled={busy || loading} onClick={async () => {
               if (await confirm('Remove this AI model?', `This frees up ${formatSize(model.size_bytes)} on your computer. You can download "${model.label}" again any time.`, false, 'Remove')) {
                 await run(() => api.deleteModel(model.id));
@@ -102,20 +95,37 @@ function ModelRow({ model, library, system, busy, run, onUsed, confirm }) {
 
         {expanded && (
           <dl className="model-details">
-            <dt>Memory</dt><dd>{model.min_ram_gb} GB RAM, or {model.min_vram_gb} GB on a graphics card</dd>
+            <dt>Memory</dt><dd>{memoryNeeds(model)}</dd>
             <dt>Context</dt><dd>{model.ctx.toLocaleString()} tokens</dd>
             <dt>Architecture</dt><dd>{model.arch}</dd>
             <dt>Quantization</dt><dd>{model.quant}</dd>
             <dt>Source</dt><dd>{model.repo}</dd>
-            {model.path && <><dt>Path</dt><dd>{model.path}</dd></>}
+            {model.speed?.output && <><dt>Speed here</dt><dd>{model.speed.output} tokens a second</dd></>}
+            {(model.path || model.local) && <><dt>Path</dt><dd>{model.path || model.local}</dd></>}
           </dl>
         )}
+        {expanded && (model.engines.length > 1 ? (
+          <span className="model-engine">
+            <span className="segmented" role="radiogroup" aria-label={`Engine for ${model.label}`}>
+              {model.engines.map((engine) => (
+                <button key={engine} type="button" role="radio" aria-checked={model.engine === engine} className="segment" disabled={busy || loading}
+                  onClick={() => engine !== model.engine && run(() => api.setModelEngine(model.id, engine))}>{ENGINES[engine]}</button>
+              ))}
+            </span>
+            <span className="field-hint">{model.engine === 'simpld'
+              ? 'The Simpld engine reads parts of the model from your SSD, so it needs less memory. It answers one request at a time.'
+              : 'llama.cpp keeps the whole model in memory. It’s fast when the model fits, and can answer several API requests at once.'}</span>
+          </span>
+        ) : model.engine === 'llama' && (
+          <span className="field-hint model-engine">Runs on llama.cpp. The Simpld engine is for mixture-of-experts models, which it can read from the SSD in parts.</span>
+        ))}
       </div>
 
       <span className="set-row-side">
         {working && <span className="set-state">{working}</span>}
         {!working && failed && <span className="set-state is-bad">Couldn’t start</span>}
-        {!model.downloaded && !downloading && (
+        {model.local && !model.downloaded && !failed && <span className="set-state is-bad">File not found</span>}
+        {!model.downloaded && !downloading && !model.local && (
           <button type="button" className="btn btn-primary" disabled={busy || loading} onClick={() => run(() => api.startDownload(model.id))}>
             {['error', 'cancelled'].includes(download?.status) ? 'Try again' : 'Download'}
           </button>
@@ -169,7 +179,7 @@ function StreamingRow() {
   const about = STREAMING_MODES.find(([value]) => value === mode)?.[2];
   return (
     <Row title={<span id="streaming-label">SSD streaming</span>} wrap
-      desc={<span role="status">{error || `For Simpld XL and XXL. ${about ?? ''}`}</span>}>
+      desc={<span role="status">{error || `For models on the Simpld engine, like XL and XXL. ${about ?? ''}`}</span>}>
       <span className="segmented" role="radiogroup" aria-labelledby="streaming-label">
         {STREAMING_MODES.map(([value, label]) => (
           <button key={value} type="button" role="radio" aria-checked={mode === value} className="segment"
@@ -210,8 +220,10 @@ function VersionRow({ update }) {
 }
 
 export default function SettingsPopup({
-  tab: asked, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, theme, onThemeChange, intent, onUseSkill,
+  tab: asked, onTabChange, onClose, confirm, onUsed, confirmDelete, onToggleConfirmDelete, update, theme, onThemeChange, intent, onUseSkill, onPrompt,
 }) {
+  const [dialog, setDialog] = useState(null);
+  const [added, setAdded] = useState('');
   const [library, setLibrary] = useState(null);
   const [system, setSystem] = useState(null);
   const [pollError, setPollError] = useState('');
@@ -291,6 +303,11 @@ export default function SettingsPopup({
         <div className="settings-body" key={tab}>
           {tab === 'Models' ? (
             <>
+              <HeaderActions slot={actions}>
+                <button type="button" className="btn" disabled={!library} onClick={() => setDialog('compare')}>Compare</button>
+                <button type="button" className="btn btn-primary" onClick={() => setDialog('add')}>{PLUS}Add a model</button>
+              </HeaderActions>
+              {added && <div className="notice is-ok" role="status">{added}</div>}
               {pollError && <div className="notice is-bad" role="alert">{pollError}</div>}
               {actionError && <div className="notice is-bad" role="alert">{actionError}</div>}
               <ul className="set-list"><StreamingRow /></ul>
@@ -303,15 +320,23 @@ export default function SettingsPopup({
                   ))}
                 </ul>
               )}
+              {dialog === 'add' && <AddModelDialog system={system} onClose={() => setDialog(null)} onAdded={(model, downloading) => {
+                setDialog(null);
+                setAdded(downloading ? `Added ${model.label}. It’s downloading at the bottom of the list.` : `Added ${model.label}, at the bottom of the list.`);
+                api.models().then(onUsed).catch(() => {});  // the message box's model picker
+              }} />}
+              {dialog === 'compare' && library && <CompareModels models={library.models} current={library.current} system={system} onClose={() => setDialog(null)} />}
             </>
           ) : tab === 'Memory' ? (
             <PageBoundary what="memory"><MemoryPage confirm={confirm} actions={actions} /></PageBoundary>
           ) : tab === 'Skills' ? (
             <PageBoundary what="skills"><SkillsPage confirm={confirm} intent={intent} onUseSkill={onUseSkill} actions={actions} /></PageBoundary>
+          ) : tab === 'API' ? (
+            <PageBoundary what="the API"><ApiPage confirm={confirm} actions={actions} /></PageBoundary>
           ) : tab === 'Changelog' ? (
             <ChangelogNotes />
           ) : tab === 'Connectors' ? (
-            <PageBoundary what="connectors"><ConnectorsPage confirm={confirm} intent={intent} actions={actions} /></PageBoundary>
+            <PageBoundary what="connectors"><ConnectorsPage confirm={confirm} intent={intent} actions={actions} onPrompt={onPrompt} /></PageBoundary>
           ) : (
             <>
               <Section label="Preferences">

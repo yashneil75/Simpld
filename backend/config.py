@@ -125,8 +125,11 @@ MODELS = {
         # The weights on GPU per the model card: 11.1 GB, plus the built-in
         # MTP head (0.49 GB). The engram table stays in system RAM via -ot.
         "resident_bytes": 11_600_000_000,
+        # On the Simpld runtime: 230K context and a 1,200-token prompt ran inside a hard 6 GB limit
+        # (4 tokens a second; 4 GB loads but answers too slowly to use). llama.cpp holds it all.
         "min_vram_gb": 16,
-        "min_ram_gb": 18,
+        "min_ram_gb": 6,
+        "llama_min_gb": 18,
         "arch": "Qwen4 MoE (3B active)",
         "quant": "Ora 2.6bpw",
         "description": "For tricky questions and long jobs. A big download, with strong quality for its size.",
@@ -140,30 +143,40 @@ MODELS = {
         # token embeddings stay on the GPU. llama-server keeps only the last -ot,
         # so more patterns go in one, comma-separated.
         "server_args": ["-ot", "per_layer_token_embd=CPU"],
+        # Published by the people who made this exact build.
+        "scores": [{"name": "Competition math (AIME 2025)", "value": 87.9, "source": "https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF"}],
     },
 
     "NemoChonk-Nano-95B-A7B-GSQ-RCO-IQ3_XXS": {
         "label": "Simpld XXL",
         "repo": "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF",
         "file": "NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ3_XXS.gguf",
-        # Runs on the Simpld runtime, not llama.cpp: 4 GB of the weights stay in memory
+        # Runs on the Simpld runtime unless the person picks llama.cpp: 4 GB of the weights stay in memory
         # and the 32.7 GB of experts are read from the SSD, through a cache that takes the memory
         # to spare (hardware.expert_cache_arguments).
         "runtime": "simpld",
+        # llama.cpp can run it too, but only when asked: it keeps all 37 GB in memory, so a failed
+        # start never switches to it by itself.
+        "llama_optional": True,
+        "llama_min_gb": 40,
+        "resident_bytes": 37_000_000_000,
+        "kv_cache_bytes": int(0.6 * 1024**3),
         # 256K of the model's 1M trained context: 2 GB of F16 KV cache.
         "ctx": 262_144,
         "reasoning": True,
         # The GGUF's template accepts low, high (its default) and max, and can't turn thinking off.
         "reasoning_levels": ["low", "high"],
         "size_gb": 37.0,
+        # Measured the same way as XL's: 3.5 tokens a second inside a hard 8 GB limit.
         "min_vram_gb": 16,
-        "min_ram_gb": 16,
+        "min_ram_gb": 8,
         "arch": "NemoChonk MoE (7B active)",
         "quant": "GSQ-RCO IQ3_XXS",
         "description": "The biggest AI here, for when quality matters more than speed. It reads from your SSD as it answers, so it is slow, and more free memory makes it faster.",
         # The GGUF's own recommended sampling.
         "sampling": {"temperature": 1.0, "top_p": 1.0, "top_k": 0,
                      "min_p": 0.005, "presence_penalty": 0.0, "repeat_penalty": 1.0},
+        "scores": [{"name": "Competition math (AIME 2025)", "value": 92.1, "source": "https://huggingface.co/ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF"}],
     },
 
 }

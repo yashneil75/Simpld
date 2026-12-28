@@ -30,6 +30,10 @@
       "../runtime/llama/": "backend/llama/",
       "../runtime/simpld-runtime/": "backend/simpld-runtime/"
     },
+    "macOS": {
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser"

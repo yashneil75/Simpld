@@ -84,6 +84,17 @@ or 2 GB of system memory and 2 GB of graphics memory with a graphics card. It sh
 room. The first start on a computer takes a few minutes, to measure it.
 Download it with `python -m backend.download NemoChonk-Nano-95B-A7B-GSQ-RCO-IQ3_XXS`.
 
+### Your own models, and the engine
+
+**Settings → Models → Add a model** takes a Hugging Face GGUF repo (split files and vision projectors included) or a
+`.gguf` already on the computer, which is used where it is and never moved or deleted. Simpld reads the file's header
+for its context, memory needs and thinking levels. The list is `~/.simpld/custom-models.json`.
+
+A model's **Details** choose its engine where both can run it: the Simpld runtime or llama.cpp. That is Simpld XL,
+Simpld XXL (on llama.cpp all 37 GB has to fit in memory, so about 40 GB), and any added mixture-of-experts model whose
+architecture the Simpld runtime reads from the SSD. The Simpld runtime answers one request at a time.
+**Compare** puts two models side by side, with the speed measured on this computer once each has been used.
+
 Simpld XL uses a fixed 230,000-token context. On llama.cpp its KV cache is Q4_0, and the backend
 budgets 3 GiB for it when choosing prompt batch sizes.
 Reasoning streams into the **Show thinking** dropdown and is saved with the reply.
@@ -172,7 +183,33 @@ The server's log is `llama-server.log` in the model folder.
 For browser-only development, run `npm run backend` and
 `npm run frontend:dev` in separate terminals.
 
-## API
+## API server for other apps
+
+**Settings → API** serves the selected model at `http://127.0.0.1:8420/v1` in OpenAI's format
+(`GET /models`, `POST /chat/completions` with streaming, tools and images). It is off until you turn it on, and
+every request needs a key (`sk-simpld-…`, shown once and stored only as a hash).
+
+- **Limits.** Requests at once and tokens per request (prompt and answer), for the server and for each key. Requests past
+  the server's limit wait their turn; past a key's own limit they get a 429.
+- **Who can reach it.** This computer, your network, or a public link through a Cloudflare tunnel (`cloudflared` is
+  downloaded the first time). A quick link needs no account, but its address changes at each start, and Cloudflare
+  doesn't support streaming on it. For lasting use, connect a tunnel on your own domain with its token.
+- The model runs on this computer, so the computer has to be on with Simpld open.
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="http://127.0.0.1:8420/v1", api_key="sk-simpld-...")
+```
+
+## Mac signing
+
+The release workflow signs the Mac app ad hoc and checks every signature in the DMG. People still have to allow it once in
+System Settings → Privacy & Security. To have it open normally, add these repository secrets from a paid Apple Developer
+account, and the workflow signs with it and notarizes: `APPLE_CERTIFICATE` (base64 .p12),
+`APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and
+`APPLE_TEAM_ID`. Running the workflow by hand on another branch builds the installers without publishing a release.
+
+## Backend API
 
 Chat can call `search_web` (DDGS search) and `web_fetch` (public webpage text).
 Tool definitions go through the model's native chat template; calls are parsed
@@ -189,6 +226,8 @@ Replies have no output token limit beyond the model's context size.
 - `GET /api/settings`, `PUT /api/settings/{key}`
 - `POST /api/chat` (full JSON reply), `POST /api/chat/stream` (SSE tokens + `[DONE]`)
 
+- `GET|PUT /api/server`, `/api/server/keys` (the API server), `POST /api/models/custom`, `…/custom/find`,
+  `PUT /api/models/engine/{id}`
 - `GET /api/skills`, `GET /api/skills/search?q=`, `POST /api/skills/install`, `…/inspect`, `…/update`, `…/create`,
   `GET|DELETE /api/skills/{id}`, `PUT /api/skills/{id}/enabled`
 - `GET /api/mcp`, `POST /api/mcp/servers`, `PUT|DELETE /api/mcp/servers/{name}`, `…/enabled`, `…/auto_approve`,

@@ -70,6 +70,8 @@ def remote_files(name: str) -> list[str]:
 
 def local_path(name: str) -> Path:
     """Where the model is saved: the file llama-server opens (the first shard)."""
+    if own := spec_for(name).get("local"):
+        return Path(own)  # a file the person added, used from where it is
     return config.MODEL_DIR / name / _shards(name)[0][1]
 
 
@@ -103,6 +105,8 @@ def _find_model_files(name: str) -> Path | None:
     canonical = local_path(name)
     if _complete(name, canonical):
         return canonical
+    if spec_for(name).get("local"):
+        return None
     for path in config.MODEL_DIR.rglob(canonical.name):
         if ".cache" not in path.relative_to(config.MODEL_DIR).parts and _complete(name, path):
             return path
@@ -123,7 +127,7 @@ def _remote_bytes(spec: dict) -> int:
 
 def library() -> list[dict]:
     entries = []
-    for name, spec in config.MODELS.items():
+    for name, spec in list(config.MODELS.items()):
         path = find_local(name)
         try:
             size = _size(name, path) if path is not None else None
@@ -143,11 +147,18 @@ def library() -> list[dict]:
             "arch": spec["arch"],
             "quant": spec["quant"],
             "repo": spec["repo"],
+            "custom": bool(spec.get("custom")),
+            "local": spec.get("local"),
+            "vision": bool(spec.get("mmproj")),
+            "reasoning_levels": spec.get("reasoning_levels", list(config.REASONING_LEVELS)),
+            "scores": spec.get("scores", []),
         })
     return entries
 
 
 def delete(name: str) -> bool:
+    if spec_for(name).get("local"):
+        return False  # the person's own file
     with _changed:
         path = _find_model_files(name)
         # Also clear files kept from an unfinished download.
@@ -222,7 +233,10 @@ def _start_locked(name: str) -> dict:
         "downloaded": size, "total": size or None,
         "status": Phase.DONE if path else Phase.QUEUED, "error": None,
     }
-    if not path:
+    if not path and spec_for(name).get("local"):
+        entry.update(status=Phase.ERROR, error="The model's file has moved or been deleted. "
+                     "Put it back, or remove the model and add it again.")
+    elif not path:
         try:
             threading.Thread(target=_worker, args=(name, entry), daemon=True).start()
         except RuntimeError as exc:

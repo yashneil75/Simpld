@@ -78,6 +78,44 @@ jobs:
       - name: Bundle inference runtimes
         run: node scripts/bundle-runtime.mjs ${{ matrix.artifact }}
 
+      # With the APPLE_* repository secrets the Mac app is signed with a Developer ID and
+      # notarized; without them it is signed ad hoc (tauri.conf.json's signingIdentity "-").
+      - name: Set up the Mac signing certificate
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          NOTARY_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then
+            echo "No Apple certificate: signing ad hoc."
+            exit 0
+          fi
+          for name in CERTIFICATE_PASSWORD IDENTITY NOTARY_ID NOTARY_PASSWORD NOTARY_TEAM; do
+            [ -n "${!name}" ] || { echo "The $name secret is missing."; exit 1; }
+          done
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 24)
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+          {
+            echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            echo "APPLE_ID=$NOTARY_ID"
+            echo "APPLE_PASSWORD=$NOTARY_PASSWORD"
+            echo "APPLE_TEAM_ID=$NOTARY_TEAM"
+            echo "NOTARIZED=1"
+          } >> "$GITHUB_ENV"
+          APPLE_SIGNING_IDENTITY="$IDENTITY" bash scripts/sign-macos.sh dist-backend/simpld-backend runtime/llama runtime/simpld-runtime
+
       - name: Build Tauri app
         shell: bash
         env:
@@ -97,6 +135,10 @@ jobs:
           done
           ls -la release
 
+      - name: Check the Mac app's signature
+        if: runner.os == 'macOS'
+        run: bash scripts/verify-macos.sh release/Simpld-macos-metal.dmg
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -107,6 +149,8 @@ jobs:
   release:
     name: Publish release
     needs: build
+    # A build started by hand on another branch only makes the installers.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

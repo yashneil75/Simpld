@@ -30,7 +30,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import changes, config, download as download_mod, images as images_mod, memory, processes, skills
+from backend import changes, config, custom_models, download as download_mod, images as images_mod, memory, processes, skills
+from backend.api_server import ApiServer, router as api_router
 from backend.mcp_servers import McpManager, router as mcp_router
 from backend.model import Phase, manager
 from backend.tool_chat import events as tool_events
@@ -45,8 +46,10 @@ async def lifespan(_app):
     try:
         # Returns at once; connectors come up in the background.
         await mcp_manager.start()
+        await api_server.start()
         yield
     finally:
+        await api_server.close()
         await asyncio.to_thread(processes.stop_all)
         try:
             await mcp_manager.close()
@@ -101,6 +104,14 @@ store.ensure_project(_project)
 _conversation: int | None = store.newest(_project)
 
 manager.streaming_mode = _setting("streaming_mode", "standard")
+manager.engines = dict(_setting("engines", {}))
+manager.on_speed = lambda name, timings: store.add_speed(
+    name, int(timings.get("prompt_n") or 0), float(timings.get("prompt_ms") or 0),
+    # The first token comes with the prompt, so it takes no time of its own.
+    max(int(timings.get("predicted_n") or 0) - 1, 0), float(timings.get("predicted_ms") or 0))
+api_server = ApiServer(manager, store)
+# The person's own models join the catalogue before the last one used is looked up in it.
+custom_models.load()
 
 # Start on whichever model the person used last, if it still exists.
 _last_model = store.setting("last_model")
@@ -155,6 +166,23 @@ class ChatBody(BaseModel):
 
 class SelectModelBody(BaseModel):
     name: str
+
+
+class CustomSourceBody(BaseModel):
+    source: str
+
+
+class CustomModelBody(BaseModel):
+    # A Hugging Face model and one of its files, or the path of a file on this computer.
+    source: str = ""
+    file: str = ""
+    path: str = ""
+    label: str | None = None
+    ctx: int | None = None
+
+
+class EngineBody(BaseModel):
+    engine: Literal["llama", "simpld"]
 
 
 class SettingBody(BaseModel):
@@ -281,6 +309,7 @@ def _projects() -> list[dict]:
 app.include_router(skills.router(store, _get_project))
 app.include_router(memory.router(store))
 app.include_router(mcp_router(mcp_manager))
+app.include_router(api_router(api_server))
 
 
 @app.get("/api/health")
@@ -343,9 +372,83 @@ async def load_model() -> dict:
     return manager.load_in_background()
 
 
+def _library() -> list[dict]:
+    """The catalogue with each model's engine and how fast it has run here."""
+    entries, speeds = download_mod.library(), store.speeds()
+    for entry in entries:
+        spec = config.MODELS.get(entry["id"])
+        if spec is None:
+            continue  # removed since
+        engine = manager.engine(entry["id"])
+        entry.update(engine=engine, engines=custom_models.engines(spec), speed=speeds.get(entry["id"]))
+        if engine == "llama" and spec.get("llama_min_gb"):
+            entry.update(min_vram_gb=spec["llama_min_gb"], min_ram_gb=spec["llama_min_gb"])
+        elif engine == "simpld" and entry["custom"]:
+            # What it needs depends on how much it reads from the SSD, which hasn't been measured.
+            entry.update(min_vram_gb=None, min_ram_gb=None)
+    return entries
+
+
+@app.post("/api/models/custom/find")
+async def find_custom_model(body: CustomSourceBody) -> dict:
+    """The versions of a Hugging Face model to choose from."""
+    try:
+        return await asyncio.to_thread(custom_models.choices, body.source)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/models/custom")
+async def add_custom_model(body: CustomModelBody) -> dict:
+    try:
+        if body.path.strip():
+            name = await asyncio.to_thread(custom_models.add_local, body.path, body.label, body.ctx)
+        else:
+            name = await asyncio.to_thread(custom_models.add_remote, body.source, body.file, body.label, body.ctx)
+            download_mod.start_download(name)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"id": name, "label": config.MODELS[name]["label"]}
+
+
+@app.delete("/api/models/custom/{model_id}")
+async def forget_custom_model(model_id: str) -> dict:
+    if _active_chat is not None and model_id == manager.name:
+        raise HTTPException(status_code=409, detail="Please wait for the current answer to finish, then try removing it again.")
+    if download_mod.download_progress().get(model_id, {}).get("status") in ("queued", "downloading", "cancelling"):
+        raise HTTPException(status_code=409, detail="Stop the download first.")
+    try:
+        await manager.forget(model_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    store.set_setting("last_model", json.dumps(manager.name))
+    store.set_setting("engines", json.dumps(manager.engines))
+    store.clear_speed(model_id)
+    return manager.status()
+
+
+@app.put("/api/models/engine/{model_id}")
+async def set_model_engine(model_id: str, body: EngineBody) -> dict:
+    if _active_chat is not None and model_id == manager.name:
+        raise HTTPException(status_code=409, detail="Please wait for the current answer to finish, then try again.")
+    before = manager.engines.get(model_id)
+    try:
+        await manager.set_engine(model_id, body.engine)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if manager.engines.get(model_id) != before:
+        store.set_setting("engines", json.dumps(manager.engines))
+        store.clear_speed(model_id)  # the other engine's speed says nothing about this one's
+    return manager.status()
+
+
 @app.get("/api/models/library")
 async def get_library() -> dict:
-    entries = await asyncio.to_thread(download_mod.library)
+    entries = await asyncio.to_thread(_library)
     return {**manager.status(), "models": entries, "downloads": download_mod.download_progress()}
 
 

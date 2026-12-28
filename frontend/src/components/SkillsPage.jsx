@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { useMounted } from '../hooks/useMounted.js';
 import { Markdown } from './ToolActivity.jsx';
 import Modal from './Modal.jsx';
+import GuideDialog from './GuideDialog.jsx';
 import AddSkillDialog from './AddSkillDialog.jsx';
 import { groupSkills, groupState, switchable } from './skillGroups.js';
 import { HeaderActions, MoreMenu } from './SettingsBits.jsx';
@@ -186,6 +187,7 @@ export default function SkillsPage({ confirm, intent, onUseSkill, actions }) {
   const [filter, setFilter] = useState('');
   const [openId, setOpenId] = useState(null);
   const [adding, setAdding] = useState(null);
+  const [guide, setGuide] = useState(false);
   const [rowErrors, setRowErrors] = useState({});
   const [notice, setNotice] = useState(null);
   const [updating, setUpdating] = useState(false);
@@ -297,7 +299,7 @@ export default function SkillsPage({ confirm, intent, onUseSkill, actions }) {
   return (
     <>
       <HeaderActions slot={actions}>
-        <MoreMenu label="More skill actions" items={[skills.length > 0 && cliOk && { label: updating ? 'Checking for updates…' : 'Check for updates', disabled: updating, onClick: checkUpdates }]} />
+        <MoreMenu label="More skill actions" items={[{ label: 'How skills work', onClick: () => setGuide(true) }, skills.length > 0 && cliOk && { label: updating ? 'Checking for updates…' : 'Check for updates', disabled: updating, onClick: checkUpdates }]} />
         <button type="button" className="btn btn-primary" onClick={() => setAdding('browse')}>{PLUS}Add a skill</button>
       </HeaderActions>
 
@@ -310,7 +312,8 @@ export default function SkillsPage({ confirm, intent, onUseSkill, actions }) {
         <div className="set-empty">
           <p>No skills yet. A skill is a short set of instructions the AI follows for one kind of job, like turning rough notes into a tidy report. Type <kbd>/</kbd> in a chat to use one yourself.</p>
           <div className="set-empty-actions">
-            <button type="button" className="btn" onClick={() => setAdding('browse')}>{SEARCH}Browse skills</button>
+            <button type="button" className="btn" onClick={() => setGuide(true)}>Show me how</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setAdding('browse')}>{SEARCH}Browse skills</button>
             <button type="button" className="btn btn-ghost" onClick={() => setAdding('write')}>Write your own</button>
           </div>
         </div>
@@ -336,6 +339,10 @@ export default function SkillsPage({ confirm, intent, onUseSkill, actions }) {
       {open && (
         <SkillDetails skill={open} onClose={() => setOpenId(null)} onToggle={toggle} onRemove={remove}
           onUse={(name) => { setOpenId(null); onUseSkill(name); }} />
+      )}
+      {guide && (
+        <GuideDialog kind="skills" have={skills.some((skill) => skill.name === 'explain-simply')} onClose={() => setGuide(false)}
+          onAdded={() => load()} onTry={(prompt) => { setGuide(false); onUseSkill('explain-simply', prompt); }} />
       )}
       {adding && data && (
         <AddSkillDialog

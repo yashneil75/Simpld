@@ -74,13 +74,16 @@ def auth_path() -> Path:
 
 def is_private(path: Path) -> bool:
     """Whether `path` is the file with the sign-ins (or a half-written copy): off limits to the AI's file tools."""
-    private = auth_path()
-    if path.name.lower().startswith((private.name, f".{private.name}")):
-        return True
-    try:
-        return path.samefile(private)  # a link, or another spelling of its name
-    except OSError:
-        return False
+    # The tunnel's token too (backend/tunnel.py).
+    for private in (auth_path(), auth_path().with_name("tunnel-token.json")):
+        if path.name.lower().startswith((private.name, f".{private.name}")):
+            return True
+        try:
+            if path.samefile(private):  # a link, or another spelling of its name
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _dpapi(data: bytes, protect: bool) -> bytes:

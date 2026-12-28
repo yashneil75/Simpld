@@ -84,6 +84,25 @@ check it when the pinned runtime changes). It starts its server in separate proc
 With `"llama_fallback": True` (XL, the default model) a failed start goes to llama.cpp instead, and the failed log
 is kept as `simpld-runtime-failed.log`.
 
+**Added models and engines.** `backend/custom_models.py` puts models people add (Hugging Face or a local `.gguf`) into
+`config.MODELS` with `custom: True` (and `local: <path>` for their own file, which must never be moved or deleted), saved
+in `~/.simpld/custom-models.json`. Their fields come from the GGUF header (`backend/gguf.py`, size-capped: the file is
+untrusted). `custom_models.engines(spec)` says which engines can run a model and `ModelManager.engine()` which one it
+uses (`model_engines` choice, else the first); XXL has `llama_optional`, and a custom MoE model needs its arch in
+`runtime.streaming_architectures()`. Code that asks "is this on the Simpld runtime?" must use `engine()`, not
+`spec["runtime"]`. The Simpld runtime serves one request at a time (`one_at_a_time`).
+`store.model_speed` keeps measured speeds; `CompareModels.jsx`/`modelFacts.js` word the comparison, and `scores` in
+`config.py` need a source for each number.
+
+**API server.** `backend/api_server.py` is a separate Starlette app on its own port (default 8420), never the app's own
+backend port, whose routes can run commands. Keys are `sk-simpld-…`, stored as SHA-256 (`api_keys` table). `Gate` applies the
+server's and each key's concurrency; llama-server gets one more slot than the server's limit (`set_slots`,
+`--kv-unified`) so the person's own chat never waits. `build_request` rebuilds each request from a whitelist: never
+pass a body through (remote image URLs, slot and grammar fields), and responses lose paths and timings.
+The Simpld runtime has no token-count route, so `ModelManager.count` asks it for one token. `backend/tunnel.py` runs a pinned,
+SHA-checked `cloudflared` for the public link, only when the person turns it on; its token goes through the
+environment and is kept in `tunnel-token.json`, which `mcp_auth.is_private` hides from the model's file tools.
+
 **Vision.** A catalogue entry with an `mmproj` (its projector GGUF, downloaded beside the weights;
 `download.projector_path`, and weights from before projectors fetch only the projector). llama-server gets
 `--mmproj` when the file is there; `hardware.settings` sizes memory with it (`extra_bytes`).
@@ -187,11 +206,12 @@ finished shards when a later one fails.
 **Frontend.** `frontend/src/api.js` wraps the backend's `/api/*` routes; `App.jsx` owns state. There is no
 sidebar: the window is one chat panel with a top bar whose left-hand menu (`AppMenu.jsx`) opens popups
 (`Popup.jsx`, a div overlay, not a native `<dialog>`): `ChatsPopup` (search, Ctrl+K), `Workspace.jsx` (Running,
-Files, Changes, Stats tabs) and `SettingsPage.jsx` (General with the version and updates, Models, Memory, Skills, Connectors; Ctrl+,). Every settings page is built from `SettingsBits.jsx`: flat `Section`s of `set-row` rows, page actions put in the header with `HeaderActions` (the primary button, plus a `MoreMenu` for the rest).
+Files, Changes, Stats tabs) and `SettingsPage.jsx` (General with the version and updates, Models, Memory, Skills, Connectors, API; Ctrl+,). Every settings page is built from `SettingsBits.jsx`: flat `Section`s of `set-row` rows, page actions put in the header with `HeaderActions` (the primary button, plus a `MoreMenu` for the rest).
 `SkillsPage`/`ConnectorsPage` render inside Settings over `/api/skills` and `/api/mcp`. The composer card holds
 the tools (+), model and effort pickers; the folder and permission pickers sit under it. `ModelMenu.jsx`
 renders both pickers' menus, the model's with the per-model reasoning levels from `/api/models` `tiers`; model fit labels come from
-`min_vram_gb`/`min_ram_gb`. `PermissionCard.jsx` is the approval request.
+`min_vram_gb`/`min_ram_gb` against the computer's total memory less what the system uses (`modelFacts.js`), never what is
+free now; `llama_min_gb` replaces both when a model runs on llama.cpp instead of the Simpld runtime. `PermissionCard.jsx` is the approval request.
 The avatar on the message box: `avatarMood.js` picks an act from the reply state, the answer's newest words and the
 draft; `AvatarArt.jsx` draws every act (`ACTS`); `ComposerAvatar.jsx` handles dragging, poking and the easter eggs.
 A new tool needs an entry in `TOOL_ACTS`.
@@ -208,4 +228,6 @@ open in a popup. Releases are numbered `1.0.<run number - 100>` by the workflow.
 **Release.** `.github/workflows/release.yml` builds per target (`windows-cuda`, `windows-vulkan`,
 `macos-metal`, `linux-*`) by passing the target to `bundle-runtime.mjs`; `tauri build` copies
 `dist-backend/simpld-backend/`, `runtime/llama/` and `runtime/simpld-runtime/` into the app's `backend/` resources (`tauri.conf.json`
-`bundle.resources`) and makes an NSIS installer, a DMG or an AppImage. CI builds on Node 24 and stable Rust.
+`bundle.resources`) and makes an NSIS installer, a DMG or an AppImage. The Mac app is signed ad hoc, or with a Developer ID
+and notarized when the `APPLE_*` secrets exist (`scripts/sign-macos.sh`; an unsigned arm64 app shows as "damaged"), and
+`scripts/verify-macos.sh` checks the DMG. Only `main` publishes: a manual run on another branch just builds. CI builds on Node 24 and stable Rust.

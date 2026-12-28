@@ -69,6 +69,8 @@ export const native = boot ? {
   backendToken: boot.backendToken || '',
   platform: boot.platform,
   openFolder: () => invoke('open_folder'),
+  // A .gguf file's path, or null when the person cancels.
+  openModelFile: () => invoke('open_model_file'),
   // Resolves to an error message, or '' when the file opened.
   openPath: (target) => invoke('open_path', { target }),
   revealPath: (target) => invoke('reveal_path', { target }),

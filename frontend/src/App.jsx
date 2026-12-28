@@ -233,11 +233,15 @@ export default function App() {
     setPopup({ kind: 'workspace' });
   }
 
-  function startSkill(name) {
+  function startSkill(name, words = '') {
+    startPrompt(`/${name} ${words}`);
+    slashSeen();
+  }
+  // Puts words in the message box for the person to send.
+  function startPrompt(text) {
     setMenu(null);
     setPopup(null);
-    setInput(`/${name} `);
-    slashSeen();
+    setInput(text);
     setFocusComposer((count) => count + 1);
   }
   useEffect(() => () => slashLoad.current?.abort(), []);
@@ -618,6 +622,7 @@ export default function App() {
           theme={theme}
           onThemeChange={setTheme}
           onUseSkill={startSkill}
+          onPrompt={startPrompt}
         />
       )}
 
