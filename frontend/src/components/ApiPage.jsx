@@ -329,7 +329,7 @@ export default function ApiPage({ confirm, actions }) {
       {example && (
         <Section label="Try it" aside={<CopyButton text={example} />}>
           <pre className="code-block">{example}</pre>
-          <p className="hint">In an app that works with OpenAI, set the base URL to the address above and the model to “simpld”.{quick ? ' Turn streaming off if answers never arrive.' : ''}</p>
+          <p className="hint">In an app that works with OpenAI, set the base URL to the address above and the model to “simpld”.{quick ? ' Turn streaming off if answers never arrive.' : ''}{viaTailscale ? ' The first connection to a new address can take half a minute.' : ''}</p>
         </Section>
       )}
 
