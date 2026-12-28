@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.3 (2026-12-28)
+## 1.0.4 (2026-12-28)
 
 Your own models, and your AI in other apps.
 

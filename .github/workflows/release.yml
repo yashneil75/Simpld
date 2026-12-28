@@ -80,7 +80,7 @@ jobs:
 
       # With the APPLE_* repository secrets the Mac app is signed with a Developer ID and
       # notarized; without them it is signed ad hoc (tauri.conf.json's signingIdentity "-").
-      - name: Set up the Mac signing certificate
+      - name: Sign what goes into the Mac app
         if: runner.os == 'macOS'
         env:
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -92,6 +92,7 @@ jobs:
         run: |
           if [ -z "$CERTIFICATE" ]; then
             echo "No Apple certificate: signing ad hoc."
+            APPLE_SIGNING_IDENTITY=- bash scripts/sign-macos.sh dist-backend/simpld-backend runtime/llama runtime/simpld-runtime
             exit 0
           fi
           for name in CERTIFICATE_PASSWORD IDENTITY NOTARY_ID NOTARY_PASSWORD NOTARY_TEAM; do

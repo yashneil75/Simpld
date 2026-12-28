@@ -199,6 +199,8 @@ every request needs a key (`sk-simpld-…`, shown once and stored only as a hash
     needs Tailscale installed and a free account) or Cloudflare. Cloudflare's quick link needs no account (`cloudflared` is
     downloaded the first time), but its address changes at each start and it doesn't support streaming; a tunnel on your
     own domain, connected with its token, does both.
+  - Tailscale's HTTPS addresses carry your computer's Tailscale name, which certificate logs make public. Rename the
+    computer in Tailscale first if its name is private.
 - The model runs on this computer, so the computer has to be on with Simpld open.
 
 ```python
