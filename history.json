@@ -1,0 +1,33 @@
+{
+ "2026-12-28": {
+  "installed-windows": 0,
+  "installed-mac": 0,
+  "installed-linux": 0,
+  "active-day": 0,
+  "active-week": 0,
+  "active-month": 0,
+  "tokens-1k": 0,
+  "tokens-2k": 0,
+  "tokens-4k": 0,
+  "tokens-8k": 0,
+  "tokens-16k": 0,
+  "tokens-32k": 0,
+  "tokens-64k": 0,
+  "tokens-128k": 0,
+  "tokens-256k": 0,
+  "tokens-512k": 0,
+  "tokens-1024k": 0,
+  "tokens-2048k": 0,
+  "tokens-4096k": 0,
+  "tokens-8192k": 0,
+  "tokens-16384k": 0,
+  "tokens-32768k": 0,
+  "tokens-65536k": 0,
+  "tokens-131072k": 0,
+  "reached-10k": 0,
+  "reached-100k": 0,
+  "reached-1m": 0,
+  "reached-10m": 0,
+  "reached-100m": 0
+ }
+}
