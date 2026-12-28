@@ -191,9 +191,14 @@ every request needs a key (`sk-simpld-…`, shown once and stored only as a hash
 
 - **Limits.** Requests at once and tokens per request (prompt and answer), for the server and for each key. Requests past
   the server's limit wait their turn; past a key's own limit they get a 429.
-- **Who can reach it.** This computer, your network, or a public link through a Cloudflare tunnel (`cloudflared` is
-  downloaded the first time). A quick link needs no account, but its address changes at each start, and Cloudflare
-  doesn't support streaming on it. For lasting use, connect a tunnel on your own domain with its token.
+- **Who can reach it.**
+  - *This computer*, or *My network* (unencrypted, for networks you trust).
+  - *My devices*: devices in your own [Tailscale](https://tailscale.com/download) network, from anywhere, encrypted
+    (`tailscale serve`).
+  - *Public link*, through Tailscale (`tailscale funnel`: a lasting address, streaming, decrypted only on your computer;
+    needs Tailscale installed and a free account) or Cloudflare. Cloudflare's quick link needs no account (`cloudflared` is
+    downloaded the first time), but its address changes at each start and it doesn't support streaming; a tunnel on your
+    own domain, connected with its token, does both.
 - The model runs on this computer, so the computer has to be on with Simpld open.
 
 ```python

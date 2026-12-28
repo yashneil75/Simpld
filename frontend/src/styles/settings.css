@@ -29,6 +29,8 @@
 label.set-row { cursor: pointer; }
 label.set-row:hover, .set-row:has(> .set-row-main):hover { background: var(--hover); }
 .set-row.is-top { align-items: flex-start; padding-block: 16px; }
+.set-row.is-stacked { flex-wrap: wrap; row-gap: 10px; }
+.set-row.is-stacked > .set-row-text { flex-basis: 100%; }
 .set-row-main { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 12px; margin: -10px 0 -10px -12px; padding: 10px 0 10px 12px; border-radius: var(--r); }
 .set-row-main:focus-visible { outline-offset: -2px; }
 .set-row-main > .chevron { width: 14px; height: 14px; color: var(--muted); transition: transform .15s; }

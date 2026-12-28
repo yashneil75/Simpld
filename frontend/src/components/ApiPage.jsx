@@ -8,10 +8,25 @@ import { PLUS } from './icons.jsx';
 const ACCESS = [
   ['local', 'This computer', 'Only programs on this computer can connect.'],
   ['network', 'My network', 'Devices on your Wi-Fi or network can connect. The connection isn’t encrypted, so use it on networks you trust. Your computer may ask you to allow it.'],
-  ['public', 'Public link', 'Anyone with a key can connect from anywhere, through Cloudflare. Requests pass through their network.'],
+  ['tailnet', 'My devices', 'Devices signed in to your Tailscale network can connect from anywhere, encrypted. Nothing is open to the internet.'],
+  ['public', 'Public link', 'Anyone with the link and a key can connect from anywhere.'],
+];
+const PROVIDERS = [
+  ['tailscale', 'Tailscale', 'The link stays the same, answers arrive word by word, and only your computer can read the requests. Needs a free Tailscale account. A new link can take 10 minutes to work everywhere.'],
+  ['cloudflare', 'Cloudflare', 'Needs no account. Requests pass through Cloudflare, which could read them.'],
 ];
 const CONTEXTS = [4096, 8192, 16384, 32768, 65536, 131072];
-const TUNNEL = { downloading: 'Getting Cloudflare’s tunnel program…', starting: 'Making your public link…' };
+const TUNNEL = { downloading: 'Getting Cloudflare’s tunnel program…', starting: 'Making your link…', approve: 'Waiting for your OK on Tailscale’s page.' };
+
+function Choice({ options, value, disabled, onChoose, labelledBy }) {
+  return (
+    <span className="segmented" role="radiogroup" aria-labelledby={labelledBy}>
+      {options.map(([id, label]) => (
+        <button key={id} type="button" role="radio" aria-checked={value === id} className="segment" disabled={disabled} onClick={() => onChoose(id)}>{label}</button>
+      ))}
+    </span>
+  );
+}
 
 function CopyButton({ text, label = 'Copy' }) {
   const [state, setState] = useState('');
@@ -201,8 +216,10 @@ export default function ApiPage({ confirm, actions }) {
   if (!data) return error ? <div className="notice is-bad" role="alert">{error}</div> : <p className="set-empty">One moment…</p>;
   const { tunnel } = data;
   const isPublic = data.access === 'public';
-  const quick = isPublic && !data.hostname;
-  const problem = data.error || (isPublic && tunnel.error);
+  const cloudflare = isPublic && data.provider === 'cloudflare';
+  const viaTailscale = data.access === 'tailnet' || (isPublic && !cloudflare);
+  const quick = cloudflare && !data.hostname;
+  const problem = data.error || tunnel.error;
   const example = data.url && `curl ${data.url}/chat/completions \\
   -H "Authorization: Bearer YOUR_KEY" \\
   -H "Content-Type: application/json" \\
@@ -214,8 +231,13 @@ export default function ApiPage({ confirm, actions }) {
   }
   async function choose(access) {
     if (access === data.access) return;
-    if (access === 'public' && data.enabled && !await confirm('Make a public link?', 'Anyone who has the link and one of your keys can use the AI on this computer, until you turn it off or delete the key. Simpld downloads Cloudflare’s tunnel program (20 to 56 MB) the first time.', false, 'Make the link')) return;
+    if (access === 'public' && data.enabled && !await confirm('Make a public link?', 'Anyone who has the link and one of your keys can use the AI on this computer, until you turn it off or delete the key.', false, 'Make the link')) return;
     change({ access });
+  }
+  async function chooseProvider(provider) {
+    if (provider === data.provider) return;
+    if (provider === 'cloudflare' && data.enabled && !await confirm('Use Cloudflare?', 'Simpld downloads Cloudflare’s tunnel program (20 to 56 MB) the first time. Your link will change.', false, 'Use Cloudflare')) return;
+    change({ provider });
   }
   async function removeKey(key) {
     if (await confirm('Delete this key?', `Anything using “${key.name}” stops working right away. This can’t be undone.`, false, 'Delete')) {
@@ -238,14 +260,25 @@ export default function ApiPage({ confirm, actions }) {
           <li><Row as="label" title="API server" wrap desc={data.running ? `On, using ${data.model_label}. ${data.active} running, ${data.waiting} waiting.` : 'Let other apps use the AI in Simpld. They can’t see your chats, files or settings.'}>
             <input className="switch" type="checkbox" role="switch" checked={data.enabled} disabled={busy} onChange={(event) => toggle(event.target.checked)} />
           </Row></li>
-          <Row title={<span id="access-label">Who can connect</span>} wrap desc={ACCESS.find(([value]) => value === data.access)[2]}>
-            <span className="segmented" role="radiogroup" aria-labelledby="access-label">
-              {ACCESS.map(([value, label]) => (
-                <button key={value} type="button" role="radio" aria-checked={data.access === value} className="segment" disabled={busy} onClick={() => choose(value)}>{label}</button>
-              ))}
-            </span>
+          <Row className="is-stacked" title={<span id="access-label">Who can connect</span>} wrap desc={ACCESS.find(([value]) => value === data.access)[2]}>
+            <Choice options={ACCESS} value={data.access} disabled={busy} onChoose={choose} labelledBy="access-label" />
           </Row>
           {isPublic && (
+            <Row title={<span id="provider-label">Link through</span>} wrap desc={PROVIDERS.find(([value]) => value === data.provider)[2]}>
+              <Choice options={PROVIDERS} value={data.provider} disabled={busy} onChoose={chooseProvider} labelledBy="provider-label" />
+            </Row>
+          )}
+          {viaTailscale && !data.tailscale_installed && (
+            <Row title="Get Tailscale" wrap desc={`Install it here and sign in${data.access === 'tailnet' ? ', then do the same on the devices you want to connect' : ''}. Come back and turn the API server on.`}>
+              <a className="btn" href="https://tailscale.com/download" target="_blank" rel="noreferrer">Download</a>
+            </Row>
+          )}
+          {tunnel.approve_url && (
+            <Row title="Allow it in Tailscale" wrap desc="Tailscale asks once before it makes links for your account.">
+              <a className="btn btn-primary" href={tunnel.approve_url} target="_blank" rel="noreferrer">Open Tailscale’s page</a>
+            </Row>
+          )}
+          {cloudflare && (
             <Row title={data.hostname ? 'Your own address' : 'Free link'} wrap
               desc={data.hostname ? data.hostname : 'For trying things out: it changes each time Simpld starts, and answers may arrive all at once instead of word by word. Use your own address for anything lasting.'}>
               <button type="button" className="btn" disabled={busy} onClick={() => setDialog({ kind: 'address' })}>{data.hostname ? 'Change' : 'Use my own'}</button>

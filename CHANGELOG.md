@@ -1,13 +1,13 @@
 # Changelog
 
-## 1.0.1 (2026-12-28)
+## 1.0.3 (2026-12-28)
 
 Your own models, and your AI in other apps.
 
 - **Add your own model.** In Settings → Models, paste a Hugging Face link or choose a GGUF file already on your computer. Your file stays where it is.
 - **Compare models.** Put two side by side in Settings → Models to see what you gain and give up in size, memory, speed and test scores.
 - **Choose the engine.** Run Simpld XL and XXL on Simpld’s engine or on llama.cpp, under the model’s Details. Mixture-of-experts models you add can use either too. On llama.cpp, XXL needs about 40 GB of memory.
-- **Use your AI from other apps.** Settings → API gives you an OpenAI-compatible address and keys. Set how many requests run at once and how long each can be, for the server and for each key. It can stay on this computer, or open to your network or a public link.
+- **Use your AI from other apps.** Settings → API gives you an OpenAI-compatible address and keys. Set how many requests run at once and how long each can be, for the server and for each key. It can stay on this computer, or open to your network, to your own devices anywhere through Tailscale, or to a public link through Tailscale or Cloudflare.
 - **Learn skills and connectors.** Each page now has a short guide with a sample you can add and try.
 - **Truer memory labels.** Simpld XL needs only about 6 GB of free memory on Simpld’s engine, and XXL about 8 GB, because they read from your SSD. The app no longer calls them too big for computers that run them, though they’re slower with less memory.
 - **Mac.** The app is now signed, to fix Macs calling it “damaged”. The download page has the steps for opening it the first time.

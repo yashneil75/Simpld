@@ -2,15 +2,16 @@
 
 import asyncio
 import json
+import socket
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from fastapi import FastAPI
 
-from backend import api_server, config, mcp_auth, tunnel
+from backend import api_server, config, mcp_auth, tailscale, tunnel
 from backend.api_server import Api, ApiError, ApiServer, Gate, build_request
 from backend.model import ModelManager, server_arguments
 from backend.store import Store
@@ -373,6 +374,81 @@ class TunnelTest(ApiCase):
                 patch("backend.tunnel.requests.get", return_value=Download()), self.assertRaisesRegex(RuntimeError, "correctly"):
             tunnel._install()
         self.assertFalse((config.MODEL_DIR / "cloudflared").exists())
+
+
+class TailscaleTest(ApiCase):
+    async def link(self, output, *, public=False, state="Running", ports=(), code=None, until=("ready", "failed", "approve")):
+        started = []
+
+        def spawn(program, arguments, log_path, env):
+            log_path.write_text(output)
+            process = TunnelTest.Process()
+            process.code = code
+            started.append((arguments, env, process, log_path))
+            return process
+
+        def ask(_path, command, *_arguments):
+            return {"BackendState": state} if command == "status" else {"TCP": {str(ports[0]): {}}, "Foreground": {
+                "other": {"TCP": {str(port): {} for port in ports[1:]}}}} if ports else {}
+        found = tailscale.Tailscale(public)
+        for patcher in (patch.object(tailscale, "program", return_value=Path("tailscale")), patch.object(tailscale, "_ask", ask),
+                        patch("backend.runtime._spawn", side_effect=spawn), patch.dict("os.environ", {"SIMPLD_BACKEND_TOKEN": "secret"})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addAsyncCleanup(found.stop)
+        await found.start(8420, None)
+        await self.reach(found, until)
+        return found, started
+
+    async def reach(self, found, states):
+        for _ in range(150):
+            if found.state in states:
+                return
+            await asyncio.sleep(0.02)
+        self.fail(found.state)
+
+    async def test_a_private_link_never_uses_funnel(self):
+        found, started = await self.link("Available within your tailnet:\n\nhttps://pc.blue-cat.ts.net/\n|-- proxy http://127.0.0.1:8420")
+        self.assertEqual((found.state, found.url), ("ready", "https://pc.blue-cat.ts.net"))
+        arguments, env, process, _ = started[0]
+        self.assertEqual(arguments, ["serve", "--https=443", "http://127.0.0.1:8420"])  # no --bg: it ends with Simpld
+        self.assertNotIn("SIMPLD_BACKEND_TOKEN", env)
+        await found.stop()
+        self.assertEqual((process.code, found.state, found.url), (0, "off", None))
+
+    async def test_a_public_link_leaves_the_persons_own_ports_alone(self):
+        found, started = await self.link("Available on the internet:\n\nhttps://pc.blue-cat.ts.net:10000/\n", public=True, ports=(443, 8443))
+        self.assertEqual(started[0][0][:2], ["funnel", "--https=10000"])
+        self.assertEqual(found.url, "https://pc.blue-cat.ts.net:10000")
+        full, started = await self.link("", ports=tailscale.PORTS)
+        self.assertEqual((full.state, started), ("failed", []))
+
+    async def test_waits_for_the_persons_approval(self):
+        page = "https://login.tailscale.com/f/funnel?node=abc"
+        found, started = await self.link(f"Funnel is not enabled.\n\n         {page}\n\n", public=True)
+        self.assertEqual((found.state, found.approve_url, found.url), ("approve", page, None))
+        started[0][3].write_text(f"{page}\nSuccess.\nAvailable on the internet:\n\nhttps://pc.blue-cat.ts.net/\n")
+        await self.reach(found, ("ready",))
+        self.assertIsNone(found.approve_url)
+
+    async def test_problems_say_what_to_do(self):
+        for state, words in (("NeedsLogin", "sign in"), ("Stopped", "turned off"), (None, "isn't running")):
+            found, started = await self.link("", state=state)
+            self.assertEqual((found.state, started), ("failed", []))
+            self.assertIn(words, found.error)
+        found, _ = await self.link("error: Access denied: serve config denied", code=1)
+        self.assertIn("--operator", found.error)
+
+    async def test_the_settings_choose_who_carries_the_link(self):
+        server = api_server.ApiServer(MagicMock(set_slots=AsyncMock()), MagicMock(setting=lambda _name: None))
+        self.addAsyncCleanup(server.close)
+        for settings, kind, public in (({"access": "tailnet"}, tailscale.Tailscale, False), ({"access": "public"}, tailscale.Tailscale, True),
+                                       ({"provider": "cloudflare"}, tunnel.Tunnel, None)):
+            with patch.object(tunnel.Tunnel, "start", AsyncMock()), patch.object(api_server, "_listen") as listen:
+                listen.side_effect = lambda host, _port: self.assertEqual(host, "127.0.0.1") or socket.create_server((host, 0))
+                await server.change({"enabled": True, **settings})
+                self.assertIs(type(server.tunnel), kind)
+                self.assertEqual(getattr(server.tunnel, "public", None), public)
 
 
 class SlotTest(unittest.TestCase):

@@ -32,7 +32,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
-from backend import config
+from backend import config, tailscale
 from backend.tunnel import Tunnel, save_token, saved_token
 
 log = logging.getLogger("simpld.api")
@@ -46,7 +46,8 @@ MODEL_ALIAS = "simpld"
 # A stream says it is alive this often, so tunnels and clients don't give up on a slow start.
 PING_SECONDS = 15
 
-DEFAULTS = {"enabled": False, "access": "local", "port": DEFAULT_PORT, "concurrency": 2, "context": 0, "hostname": ""}
+DEFAULTS = {"enabled": False, "access": "local", "port": DEFAULT_PORT, "concurrency": 2, "context": 0, "hostname": "",
+            "provider": "tailscale"}
 
 _NUMBERS = {"temperature": (0, 5), "top_p": (0, 1), "top_k": (0, 1000), "min_p": (0, 1), "presence_penalty": (-2, 2),
             "frequency_penalty": (-2, 2), "repeat_penalty": (0.1, 2), "seed": (-(2**31), 2**32 - 1)}
@@ -550,7 +551,10 @@ class ApiServer:
         self._server = _Server(uvicorn.Config(self.api.app, log_level="warning", access_log=False, lifespan="off",
                                               server_header=False, limit_concurrency=256, timeout_graceful_shutdown=1))
         self._task = asyncio.create_task(self._server.serve(sockets=[sock]))
-        if self.settings["access"] == "public":
+        access, through = self.settings["access"], self.settings["provider"]
+        if access in ("tailnet", "public"):
+            private = access == "tailnet"
+            self.tunnel = tailscale.Tailscale(public=not private) if private or through == "tailscale" else Tunnel()
             await self.tunnel.start(self.settings["port"], self.settings["hostname"] or None)
 
     async def _shut(self) -> None:
@@ -571,7 +575,7 @@ class ApiServer:
                 raise
             self.store.set_setting("api_server", json.dumps(self.settings))
             running = self._task is not None and not self._task.done()
-            moved = any(old[name] != self.settings[name] for name in ("access", "port", "hostname"))
+            moved = any(old[name] != self.settings[name] for name in ("access", "port", "hostname", "provider"))
             if running and (moved or not self.settings["enabled"]):
                 await self._shut()
                 running = False
@@ -585,9 +589,11 @@ class ApiServer:
         running = self._task is not None and not self._task.done()
         address = {"local": lambda: f"http://127.0.0.1:{port}",
                    "network": lambda: f"http://{network_address() or '127.0.0.1'}:{port}",
+                   "tailnet": lambda: self.tunnel.url,
                    "public": lambda: self.tunnel.url}[self.settings["access"]]()
         return {**self.settings, "running": running, "error": self.error,
                 "url": f"{address}/v1" if running and address else None, "tunnel": self.tunnel.status(),
+                "tailscale_installed": tailscale.program() is not None,
                 "has_token": saved_token() is not None, "model": self.manager.name,
                 "model_label": config.MODELS[self.manager.name]["label"], "model_context": config.MODELS[self.manager.name]["ctx"],
                 "one_at_a_time": self.manager.one_at_a_time, "active": self.api.gate.running,
@@ -598,7 +604,8 @@ class ApiServer:
 
 class SettingsBody(BaseModel):
     enabled: bool | None = None
-    access: Literal["local", "network", "public"] | None = None
+    access: Literal["local", "network", "tailnet", "public"] | None = None
+    provider: Literal["tailscale", "cloudflare"] | None = None  # who carries a public link
     port: int | None = Field(None, ge=1024, le=65535)
     concurrency: int | None = Field(None, ge=1, le=MAX_CONCURRENCY)
     context: int | None = Field(None, ge=0, le=10_000_000)

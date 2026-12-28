@@ -99,6 +99,9 @@ backend port, whose routes can run commands. Keys are `sk-simpld-…`, stored as
 server's and each key's concurrency; llama-server gets one more slot than the server's limit (`set_slots`,
 `--kv-unified`) so the person's own chat never waits. `build_request` rebuilds each request from a whitelist: never
 pass a body through (remote image URLs, slot and grammar fields), and responses lose paths and timings.
+`backend/tailscale.py` uses the person's installed Tailscale: `serve` for `access: "tailnet"` (never `funnel`), `funnel` for a
+public link with `provider: "tailscale"` (the default; else Cloudflare). It runs in the foreground, never `--bg`, so Tailscale
+drops the address when the process dies, and takes a port the person's own serve config doesn't use.
 The Simpld runtime has no token-count route, so `ModelManager.count` asks it for one token. `backend/tunnel.py` runs a pinned,
 SHA-checked `cloudflared` for the public link, only when the person turns it on; its token goes through the
 environment and is kept in `tunnel-token.json`, which `mcp_auth.is_private` hides from the model's file tools.
