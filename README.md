@@ -1,17 +1,17 @@
 # Simpld usage
 
-Updated 2027-01-01. Counted anonymously, by copies of Simpld that have usage counts turned on.
+Updated 2027-01-02. Counted anonymously, by copies of Simpld that have usage counts turned on.
 
 | | |
 |---|---:|
-| Installs | 36 |
-| Windows / Mac / Linux | 24 / 4 / 8 |
-| Active this week | 35 |
-| Active this month | 12 |
-| Tokens processed | 2,426,000 |
-| Average tokens per install | 67,388 |
-| Installs past 10,000 tokens | 10 |
-| Installs past 100,000 tokens | 6 |
+| Installs | 44 |
+| Windows / Mac / Linux | 29 / 7 / 8 |
+| Active this week | 43 |
+| Active this month | 23 |
+| Tokens processed | 2,908,000 |
+| Average tokens per install | 66,090 |
+| Installs past 10,000 tokens | 13 |
+| Installs past 100,000 tokens | 8 |
 | Installs past 1 million tokens | 0 |
 | Installs past 10 million tokens | 0 |
 | Installs past 100 million tokens | 0 |
